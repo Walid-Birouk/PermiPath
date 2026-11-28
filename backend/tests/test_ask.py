@@ -106,3 +106,25 @@ def test_guardrails_refuse_before_any_model_call(
     assert response.headers["retry-after"] == "3600"
     assert logs == []  # the agent did not run
     assert guard.seen == ["testclient"]
+
+
+def test_guard_and_query_log_share_the_api_engine(monkeypatch: pytest.MonkeyPatch) -> None:
+    from sqlalchemy.orm import Session
+
+    from app import ask
+
+    ask._default_guard.cache_clear()
+    used: list[object] = []
+    monkeypatch.setattr(Session, "__init__", lambda self, bind, **_: used.append(bind))
+    monkeypatch.setattr(Session, "__enter__", lambda self: self)
+    monkeypatch.setattr(Session, "__exit__", lambda self, *_: None)
+    monkeypatch.setattr(Session, "begin", lambda self: self)
+    monkeypatch.setattr(Session, "add", lambda self, _: None)
+    try:
+        ask._write_log({"latency_ms": 1})
+        ask._write_log({"latency_ms": 2})
+        guard = ask._default_guard()
+        assert used == [ask.api_engine(), ask.api_engine()]
+        assert guard.engine is ask.api_engine()  # type: ignore[attr-defined]
+    finally:
+        ask._default_guard.cache_clear()
