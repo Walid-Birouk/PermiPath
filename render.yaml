@@ -35,6 +35,8 @@ services:
       # --- plain settings ----------------------------------------------------------------
       - key: TRUST_FORWARDED_FOR # behind Render's proxy
         value: "true"
+      - key: WARM_START # build the agent at server start, not on the first question (D-024)
+        value: "true"
       - key: TRACING_MODE # no user text in production traces (D-021)
         value: metadata
       - key: LANGFUSE_BASE_URL
