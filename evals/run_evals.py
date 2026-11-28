@@ -167,7 +167,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAILED: {exc}", file=sys.stderr)
         return EXIT_RUN_ERROR
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    report_text = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
+    out.write_text(report_text, encoding="utf-8", newline="\n")  # LF on every OS
     _print_summary(report, out)
     return EXIT_OK
 

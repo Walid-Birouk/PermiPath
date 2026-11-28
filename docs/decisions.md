@@ -29,6 +29,7 @@ a superseded decision is marked as such and references the entry that replaces i
 | D-022 | Production database on Supabase, closed to the Data API | Accepted | 2026-11-27 |
 | D-023 | Backend host: Render free web service in Frankfurt | Accepted | 2026-11-27 |
 | D-024 | Agent built at server start (`WARM_START`) | Accepted | 2026-11-28 |
+| D-025 | Faithfulness judge: an LLM check of each sentence against its cited sources | Accepted | 2026-11-28 |
 
 ---
 
@@ -580,3 +581,41 @@ where Render holds the incoming request until the port is open: a visitor who wa
 still waits, but the keep-alive job (D-023) makes that rare. The first request still opens new
 connections to the database pooler and to Mistral (TLS handshakes); these are not pre-opened, as
 no measurement shows they matter.
+
+## D-025 — Faithfulness judge: an LLM check of each sentence against its cited sources
+
+**Context.** The citation checker (`rag.citations`, D-017) keeps a sentence when it cites
+retrieved sources and every figure it states appears in them. It does not check what a figure
+refers to, nor claims without figures. On F16734 (internship stipend), the figure 4,50 € is both
+the hourly minimum and the hourly amount below which the stipend is exempt from social
+contributions: "the exemption applies to internships longer than 2 months" passes the checker,
+since both figures are in the source. Faithfulness is one of the metrics CLAUDE.md requires and
+was not measured (docs/eval-results.md).
+
+**Decision.**
+
+| Part | Content |
+|---|---|
+| `rag.faithfulness` | `Judge` protocol; `MistralJudge` with structured output (`json_schema`); prompt `faithfulness.v1`. One call per answer: the question, the sources cited by at least one sentence (labelled S1..Sn), the numbered sentences with their labels. One verdict per sentence: `supported` or `unsupported`, with a reason; a sentence without a verdict is `unjudged` and excluded from the score. |
+| Judge model | `mistral-large-4-0` (Mistral Large 4, GA; $0.7 / $2.1 per million input / output tokens, docs.mistral.ai, read 2026-11-28). A different, larger model than the answer model, to limit self-preference. Mistral Medium 3.5 was rejected: deprecated since 2026-10-31. |
+| Source text | `citable_texts`, shared with the `check_citations` node: chunk title and text, rule text. Both checks see what the answer model saw. |
+| `evals.agent --judge` | Per item: `faithfulness`, supported, unsupported and unjudged counts, the unsupported sentences with the judge's reason, judge tokens. Summary: sentence-level faithfulness, items with an unsupported sentence. Langfuse score `faithfulness` with `--trace`. |
+| `evals.judge` | Calibration of the judge on `evals/golden/faithfulness.yaml`: verbatim source excerpts and sentences labelled by the maintainer, judged one per call. Accuracy, unsupported recall (missed errors), unsupported precision (false alarms), and the unsupported sentences the citation checker keeps. |
+| Golden set | g033 "Quelle gratification pour un stage de 3 mois ?" added as a draft; expected answer to be written by the maintainer. |
+
+The judge is an evaluation metric only. Its use as a guard in `/ask` (remove unsupported
+sentences before the response) is decided after a calibrated run on the golden set, on these
+measured numbers: unsupported recall and precision, added latency, cost per answer.
+
+**First calibration run** (2026-11-28, 10 draft items on F16734, labels not yet verified): accuracy
+1.0, unsupported recall 1.0, unsupported precision 1.0. The citation checker kept all 6
+deliberately wrong sentences. 8 886 prompt and 7 565 completion tokens (about $0.02). The items
+are few, come from one source and were written by the developer of the judge; the result shows
+the judge works on clear errors, not that it is reliable on real answers.
+
+**Consequences.** A judged agent run costs about one Large 4 call per answered item in addition
+to the answer. The calibration set needs real wrong sentences from agent runs and items from
+other sources (CESEDA articles, the agreement) before the judge is trusted as a guard. The
+sentence reported in the 2026-11-28 handoff as wrong ("the minimum stipend is 4,50 € per hour")
+is stated verbatim by F16734 ("Le montant minimum versé pour chaque heure de présence effective
+est de 4,50 €"); it is calibration item c001, labelled supported, pending the maintainer's check.
