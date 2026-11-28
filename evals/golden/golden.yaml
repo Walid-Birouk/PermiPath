@@ -552,3 +552,15 @@ items:
     key_facts: []
     verified_by: Walid
     verified_at: 2026-11-27
+  - id: g033
+    question: "Quelle gratification pour un stage de 3 mois ?"
+    lang: fr
+    stage: working
+    nationality: any
+    expected_behaviour: answer
+    origin: "Question that produced a disputed answer (handoff 2026-11-28); drafted 2026-11-28, expected answer to be written by the maintainer"
+    must_cite: []
+    winning_source: null
+    key_facts: []
+    verified_by: null
+    verified_at: null

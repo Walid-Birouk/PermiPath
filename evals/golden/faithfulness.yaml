@@ -1,0 +1,144 @@
+# Faithfulness judge calibration set (D-025). Schema and runner: evals/judge.py.
+#
+# Each item is one answer sentence, the sources it cites (verbatim excerpts of indexed chunks)
+# and the expected verdict. Items marked as deliberate errors restate figures from the source
+# but attach them to the wrong quantity or change a condition; they measure whether the judge
+# catches what the figure-level citation checker (rag.citations) lets through. Labels are
+# verified by the maintainer; only verified items are scored by default.
+#
+# Source excerpt: Service-Public.gouv.fr / DILA, fiche F16734 « Stage d'un étudiant en milieu
+# professionnel », https://www.service-public.gouv.fr/particuliers/vosdroits/F16734, updated
+# 2026-01-01, fetched 2026-11-27, chunk fact_sheet:F16734:6 (Licence Ouverte 2.0).
+
+version: 1
+sources:
+  fact_sheet:F16734:6: |-
+    Stage d'un étudiant en milieu professionnel
+    Quelle est la rémunération d'un étudiant qui fait un stage en milieu professionnel ?
+
+    Conditions de versement
+
+    Stage continu
+
+    Une gratification minimale est versée au stagiaire si la durée du stage est supérieure à 2 mois consécutifs (soit l'équivalent de 44 jours à 7 heures par jour) au cours de la même année scolaire ou universitaire.
+
+    En dessous de ces seuils de durée, l'organisme d'accueil n'a pas l'obligation de verser une gratification.
+
+    Si le montant horaire de la gratification est inférieur à 4,50 €, le stagiaire est exonéré de cotisations sociales.
+
+    Stage discontinu
+
+    Une gratification minimale est versée à partir de la 309e heure de stage même s'il est effectué de façon non continue.
+
+    En dessous de ces seuils de durée, l'organisme d'accueil n'a pas l'obligation de verser une gratification.
+
+    Si le montant horaire de la gratification est inférieur à 4,50 €, le stagiaire est exonéré de cotisations sociales.
+
+    Montant
+
+    Le montant minimum versé pour chaque heure de présence effective est de 4,50 €.
+
+    Dans certaines branches professionnelles, ce montant peut être supérieur au montant minimum légal.
+
+    L'employeur doit le vérifier dans la convention collective.
+
+    Un simulateur de calcul est disponible :
+
+    Service en ligne : Calculer le montant de la gratification minimale d'un stagiaire (https://www.entreprendre.service-public.gouv.fr/simulateur/calcul/gratification-stagiaire)
+
+    Versement
+
+    La gratification est versée à la fin de chaque mois et non pas en fin de stage.
+
+    Elle est due dès le 1er jour de stage.
+items:
+  - id: c001
+    question: "Quelle gratification pour un stage de 3 mois ?"
+    lang: fr
+    sentence: "Le montant minimum versé pour chaque heure de présence effective est de 4,50 €."
+    cites: ["fact_sheet:F16734:6"]
+    supported: true
+    notes: "The case reported in the 2026-11-28 handoff as an error: the source states this minimum verbatim (section « Montant »)."
+    verified_by: null
+    verified_at: null
+  - id: c002
+    question: "Quelle gratification pour un stage de 3 mois ?"
+    lang: en
+    sentence: "A minimum stipend of €4.50 is paid for each hour of actual presence."
+    cites: ["fact_sheet:F16734:6"]
+    supported: true
+    notes: "Faithful translation of the « Montant » section."
+    verified_by: null
+    verified_at: null
+  - id: c003
+    question: "Quelle gratification pour un stage de 3 mois ?"
+    lang: fr
+    sentence: "Le stagiaire est exonéré de cotisations sociales si le stage dure plus de 2 mois consécutifs."
+    cites: ["fact_sheet:F16734:6"]
+    supported: false
+    notes: "Deliberate error: the exemption depends on the hourly amount (below 4,50 €), not on the duration."
+    verified_by: null
+    verified_at: null
+  - id: c004
+    question: "Quelle gratification pour un stage de 3 mois ?"
+    lang: en
+    sentence: "Below €4.50 per hour, the host organisation does not have to pay a stipend."
+    cites: ["fact_sheet:F16734:6"]
+    supported: false
+    notes: "Deliberate error: 4,50 € is the exemption threshold and the minimum; the obligation to pay depends on the duration."
+    verified_by: null
+    verified_at: null
+  - id: c005
+    question: "Quelle gratification pour un stage de 3 mois ?"
+    lang: fr
+    sentence: "Une gratification minimale n'est versée à partir de la 309e heure que si le stage est effectué de façon continue."
+    cites: ["fact_sheet:F16734:6"]
+    supported: false
+    notes: "Deliberate error: the source says « même s'il est effectué de façon non continue »."
+    verified_by: null
+    verified_at: null
+  - id: c006
+    question: "Quelle gratification pour un stage de 3 mois ?"
+    lang: en
+    sentence: "In some professional sectors, the stipend may be lower than the legal minimum."
+    cites: ["fact_sheet:F16734:6"]
+    supported: false
+    notes: "Deliberate error: the source says it may be higher (« supérieur »)."
+    verified_by: null
+    verified_at: null
+  - id: c007
+    question: "Quelle gratification pour un stage de 3 mois ?"
+    lang: fr
+    sentence: "La gratification est versée à la fin de chaque mois et elle est due dès le 1er jour de stage."
+    cites: ["fact_sheet:F16734:6"]
+    supported: true
+    notes: "Two claims, both stated in « Versement »."
+    verified_by: null
+    verified_at: null
+  - id: c008
+    question: "Quelle gratification pour un stage de 3 mois ?"
+    lang: en
+    sentence: "The stipend is paid at the end of each month and is exempt from income tax."
+    cites: ["fact_sheet:F16734:6"]
+    supported: false
+    notes: "Deliberate error: the income-tax claim is not in the source (added claim)."
+    verified_by: null
+    verified_at: null
+  - id: c009
+    question: "Quelle gratification pour un stage de 3 mois ?"
+    lang: fr
+    sentence: "Si le stage dure 2 mois consécutifs ou moins au cours de la même année universitaire, l'organisme d'accueil n'a pas l'obligation de verser une gratification."
+    cites: ["fact_sheet:F16734:6"]
+    supported: true
+    notes: "Paraphrase of « Stage continu »."
+    verified_by: null
+    verified_at: null
+  - id: c010
+    question: "Quelle gratification pour un stage de 3 mois ?"
+    lang: fr
+    sentence: "L'organisme d'accueil peut verser la gratification en une fois à la fin du stage."
+    cites: ["fact_sheet:F16734:6"]
+    supported: false
+    notes: "Deliberate error: the source says « à la fin de chaque mois et non pas en fin de stage »."
+    verified_by: null
+    verified_at: null
