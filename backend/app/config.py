@@ -37,6 +37,9 @@ class Settings(BaseSettings):
     restart); set it in production."""
     trust_forwarded_for: bool = False
     """Read the client IP from the first `X-Forwarded-For` entry (behind the host's proxy)."""
+    warm_start: bool = False
+    """Build the agent and the request guard at server start instead of on the first `/ask`
+    (D-024). Production: true. Requires `MISTRAL_API_KEY`: startup fails without it."""
     # Mistral list prices, USD per million tokens (docs.mistral.ai/inference/pricing and the
     # model cards, read 2026-11-27). Counted 1:1 as EUR by the spend cap (D-020).
     price_chat_input_per_m: float = Field(default=0.15, ge=0)
