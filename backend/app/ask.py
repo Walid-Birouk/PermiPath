@@ -15,6 +15,7 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, StringConstraints
+from sqlalchemy import Engine
 
 from app.limits import DatabaseGuard, Guard, Prices
 from app.tracing import Tracing
@@ -94,10 +95,12 @@ def make_agent(
     rules: Literal["verified", "all", "none"] = "verified",
     tracing: Tracing | None = None,
     tags: tuple[str, ...] = ("api",),
+    engine: Engine | None = None,
 ) -> Agent:
     """The agent graph wired to the database, Mistral and (optionally) Langfuse. `rules`: rows
-    of the rules table the agent may use (`all` includes unverified rows, for evals). The
-    returned state carries `trace_id` when the question was traced."""
+    of the rules table the agent may use (`all` includes unverified rows, for evals). `engine`:
+    the database engine to use (a new one when absent). The returned state carries `trace_id`
+    when the question was traced."""
     from app.config import get_settings
     from app.tracing import OFF
     from db.session import make_engine
@@ -113,7 +116,7 @@ def make_agent(
     if settings.mistral_api_key is None:
         raise RuntimeError("MISTRAL_API_KEY is not set")
     key = settings.mistral_api_key.get_secret_value()
-    engine = make_engine(settings.database_url)
+    engine = engine or make_engine(settings.database_url)
     embedder = TracedEmbedder(MistralEmbedder(key), tracing.tracer)
     retriever = HybridRetriever(engine, embedder)
     tool = None if rules == "none" else RulesTool(engine, include_unverified=rules == "all")
@@ -138,11 +141,22 @@ def make_agent(
 
 
 @cache
+def api_engine() -> Engine:
+    """The API process's single database engine, shared by the agent, the guard and the query
+    log: one connection pool, reused across requests, instead of one per component (or, for
+    the query log, a new connection per request)."""
+    from app.config import get_settings
+    from db.session import make_engine
+
+    return make_engine(get_settings().database_url)
+
+
+@cache
 def _default_agent(rules: Literal["verified", "all", "none"] = "verified") -> Agent:
     """The API's agent; traced as `TRACING_MODE` says (`metadata` in production)."""
     from app.tracing import default_tracing
 
-    return make_agent(rules, default_tracing())
+    return make_agent(rules, default_tracing(), engine=api_engine())
 
 
 def get_agent() -> Agent:
@@ -152,16 +166,10 @@ def get_agent() -> Agent:
 def _write_log(entry: dict[str, Any]) -> None:
     from sqlalchemy.orm import Session
 
-    from app.config import get_settings
     from db.models import QueryLog
-    from db.session import make_engine
 
-    engine = make_engine(get_settings().database_url)
-    try:
-        with Session(engine) as session, session.begin():
-            session.add(QueryLog(**entry))
-    finally:
-        engine.dispose()
+    with Session(api_engine()) as session, session.begin():
+        session.add(QueryLog(**entry))
 
 
 def get_query_logger() -> QueryLogger:
@@ -193,7 +201,6 @@ def log_entry(state: dict[str, Any], stage: str | None, latency_ms: int) -> dict
 @cache
 def _default_guard() -> Guard:
     from app.config import get_settings
-    from db.session import make_engine
 
     settings = get_settings()
     secret = (
@@ -207,7 +214,7 @@ def _default_guard() -> Guard:
         settings.price_embed_input_per_m,
     )
     return DatabaseGuard(
-        make_engine(settings.database_url),
+        api_engine(),
         settings.daily_question_limit,
         settings.monthly_spend_cap_eur,
         prices,
