@@ -19,6 +19,16 @@ a superseded decision is marked as such and references the entry that replaces i
 | D-012 | Sources without machine-readable official text | Proposed | 2026-11-27 |
 | D-013 | Passage embeddings: mistral-embed through an own client | Accepted | 2026-11-27 |
 | D-014 | Evaluation harness: golden set, retrieval metrics and baseline | Accepted | 2026-11-27 |
+| D-015 | Sources added for golden-set coverage: included articles and case law | Accepted | 2026-11-27 |
+| D-016 | Hybrid retrieval: full-text and vector rankings fused with RRF | Accepted | 2026-11-27 |
+| D-017 | Decision logic outside the graph: scope, precedence, citations, abstain | Accepted | 2026-11-27 |
+| D-018 | Agent graph, answer model and structured output | Accepted | 2026-11-27 |
+| D-019 | Rules table and the read-only rules tool | Accepted | 2026-11-27 |
+| D-020 | Rate limit and spend cap | Accepted | 2026-11-27 |
+| D-021 | Tracing with Langfuse, without user text in production | Accepted | 2026-11-27 |
+| D-022 | Production database on Supabase, closed to the Data API | Accepted | 2026-11-27 |
+| D-023 | Backend host: Render free web service in Frankfurt | Accepted | 2026-11-27 |
+| D-024 | Agent built at server start (`WARM_START`) | Accepted | 2026-11-28 |
 
 ---
 
@@ -545,3 +555,28 @@ image applies migrations on start. A scheduled workflow (`keepalive.yml`) calls 
 them; for a portfolio service with a rate limit and a spend cap this is accepted. Moving to Fly.io
 or Cloud Run needs no code change (same image). The Dockerfile now copies files with `--chown`
 instead of a final `chown -R` (image 974 MB to 506 MB) and the tests are no longer in the image.
+
+## D-024 — Agent built at server start (`WARM_START`)
+
+**Context.** The agent graph and the request guard are built lazily and cached (`app.ask`).
+Building the agent imports LangGraph, the Mistral client and the retrieval modules: 3.0 s on a
+development machine (measured 2026-11-28), and a large part of the 14 s measured for the first
+`/ask` after a start on the Render free instance (0.1 CPU, D-023). Every restart or deploy
+therefore made one visitor wait for it.
+
+**Decision.** A setting `WARM_START` (default `false`). When `true`, the FastAPI lifespan builds
+the cached agent and guard before the server accepts requests, and logs the build time through
+the `uvicorn.error` logger. A build failure (for example `MISTRAL_API_KEY` unset) stops the
+startup. `render.yaml` sets `WARM_START=true`; local runs and tests keep the default, so they need
+no Mistral key and the test client's dependency overrides are unaffected.
+
+| Setting | Startup | First `/ask` | Missing `MISTRAL_API_KEY` |
+|---|---|---|---|
+| `WARM_START=false` | Imports the app only | Builds the agent | `/ask` fails (500) |
+| `WARM_START=true` | Builds agent and guard | Uses the built agent | Startup fails; Render keeps the previous deploy |
+
+**Consequences.** The build cost moves into the deploy or the wake-up of a sleeping instance,
+where Render holds the incoming request until the port is open: a visitor who wakes the instance
+still waits, but the keep-alive job (D-023) makes that rare. The first request still opens new
+connections to the database pooler and to Mistral (TLS handshakes); these are not pre-opened, as
+no measurement shows they matter.

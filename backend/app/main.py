@@ -1,5 +1,7 @@
 """FastAPI application entry point."""
 
+import logging
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -7,17 +9,33 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
+from app.ask import get_agent, get_guard
 from app.ask import router as ask_router
 from app.config import get_settings
 from app.tracing import shutdown_default_tracing
+
+# Uvicorn configures only its own loggers; this one reaches the host's log stream.
+log = logging.getLogger("uvicorn.error")
 
 
 class HealthResponse(BaseModel):
     status: str
 
 
+def warm_up() -> None:
+    """Build the cached agent and guard now, so the first `/ask` does not pay for importing
+    LangGraph and the Mistral client (D-024). Raises when they cannot be built (for example
+    `MISTRAL_API_KEY` unset): the server then fails to start instead of failing on `/ask`."""
+    started = time.perf_counter()
+    get_agent()
+    get_guard()
+    log.info("agent built at startup in %.1f s", time.perf_counter() - started)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    if get_settings().warm_start:
+        warm_up()
     yield
     # Sends traces still buffered (the SDK batches in the background).
     shutdown_default_tracing()
