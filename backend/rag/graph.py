@@ -30,6 +30,7 @@ from guardrails.scope import ScopeDecision, classify
 from rag.abstain import abstain_reason
 from rag.answer import Answerer, DraftAnswer
 from rag.citations import CheckedAnswer, check
+from rag.faithfulness import citable_texts
 from rag.retrieval import RetrievedChunk
 from rag.rules import RuleRow
 from rag.search import Retriever, SearchResult, search
@@ -204,9 +205,7 @@ def build_graph(deps: Deps) -> Any:
         return {"draft": draft}
 
     def check_citations(state: AskState) -> AskState:
-        # Titles carry figures too (e.g. the agreement's date); both are shown to the model.
-        citable = {c.id: f"{c.title}\n{c.text}" for c in state["search"].chunks}
-        citable |= {r.ref: r.text() for r in state.get("rules", [])}
+        citable = citable_texts(state["search"].chunks, state.get("rules", []))
         with tracer.observe(
             "check-citations",
             "guardrail",

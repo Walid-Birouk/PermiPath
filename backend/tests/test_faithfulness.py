@@ -1,0 +1,128 @@
+from typing import Any, ClassVar
+
+import pytest
+
+from rag import faithfulness
+from rag.citations import AnswerSentence
+from rag.faithfulness import (
+    JudgedAnswer,
+    MistralJudge,
+    SentenceVerdict,
+    StructuredVerdicts,
+    citable_texts,
+    render_prompt,
+    to_judged,
+)
+from tests.test_graph import RULE, SHEET, SHEET_2
+
+SOURCES = {
+    "fact_sheet:F1:0": "La carte fictive est valable 7 lunes.",
+    "fact_sheet:F2:0": "La demande fictive se fait en ligne.",
+}
+A = AnswerSentence("The fictional card is valid for 7 moons.", ("fact_sheet:F1:0",))
+B = AnswerSentence(
+    "The application is made online for 7 moons.", ("fact_sheet:F2:0", "fact_sheet:F1:0")
+)
+
+
+def verdicts(*items: tuple[int, bool]) -> StructuredVerdicts:
+    return StructuredVerdicts.model_validate(
+        {"verdicts": [{"sentence": n, "supported": s, "reason": f"r{n}"} for n, s in items]}
+    )
+
+
+def test_prompt_labels_cited_sources_in_order_of_first_citation() -> None:
+    prompt = render_prompt("Question fictive ?", [A, B], SOURCES)
+    assert "S1\nLa carte fictive est valable 7 lunes." in prompt
+    assert "S2\nLa demande fictive se fait en ligne." in prompt
+    assert "1. [S1] The fictional card is valid for 7 moons." in prompt
+    assert "2. [S2, S1] The application is made online for 7 moons." in prompt
+    assert "Question fictive ?" in prompt
+
+
+def test_prompt_lists_only_cited_sources_and_marks_unreadable_citations() -> None:
+    orphan = AnswerSentence("Something else.", ("fact_sheet:missing:0",))
+    prompt = render_prompt("Q?", [A, orphan], {**SOURCES, "law:unused": "Texte non cité."})
+    assert "Texte non cité." not in prompt
+    assert "La demande fictive" not in prompt
+    assert "2. [none] Something else." in prompt
+
+
+def test_verdicts_follow_sentence_order_and_missing_ones_are_unjudged() -> None:
+    judged = to_judged(verdicts((2, False), (9, True)), [A, B, A])
+    assert [v.verdict for v in judged] == ["unjudged", "unsupported", "unjudged"]
+    assert judged[1].reason == "r2"
+
+
+def test_first_verdict_wins_when_a_sentence_is_judged_twice() -> None:
+    judged = to_judged(verdicts((1, True), (1, False)), [A])
+    assert judged[0].verdict == "supported"
+
+
+def test_unparseable_output_leaves_every_sentence_unjudged() -> None:
+    assert [v.verdict for v in to_judged(None, [A, B])] == ["unjudged", "unjudged"]
+
+
+def test_score_ignores_unjudged_sentences() -> None:
+    answer = JudgedAnswer(
+        [
+            SentenceVerdict(A, "supported"),
+            SentenceVerdict(B, "unsupported"),
+            SentenceVerdict(A, "unjudged"),
+        ]
+    )
+    assert answer.score == 0.5
+    assert [v.sentence for v in answer.unsupported] == [B]
+    assert JudgedAnswer([SentenceVerdict(A, "unjudged")]).score is None
+    assert JudgedAnswer([]).score is None
+
+
+def test_citable_texts_match_what_the_answer_model_sees() -> None:
+    texts = citable_texts([SHEET, SHEET_2], [RULE])
+    assert texts[SHEET.id] == f"{SHEET.title}\n{SHEET.text}"
+    assert texts[RULE.ref] == RULE.text()
+
+
+class FakeStructured:
+    def __init__(self, result: Any) -> None:
+        self.result = result
+        self.prompts: list[str] = []
+
+    def invoke(self, prompt: str) -> Any:
+        self.prompts.append(prompt)
+        return self.result
+
+
+class Raw:
+    usage_metadata: ClassVar[dict[str, int]] = {"input_tokens": 120, "output_tokens": 30}
+
+
+def make_judge(monkeypatch: pytest.MonkeyPatch, result: Any) -> tuple[MistralJudge, FakeStructured]:
+    fake = FakeStructured(result)
+    monkeypatch.setattr(MistralJudge, "__init__", lambda self, *a, **k: None)
+    judge = MistralJudge("unused")
+    judge.model = faithfulness.JUDGE_MODEL
+    judge._structured = fake  # type: ignore[assignment]
+    return judge, fake
+
+
+def test_mistral_judge_maps_the_structured_output(monkeypatch: pytest.MonkeyPatch) -> None:
+    judge, fake = make_judge(monkeypatch, {"parsed": verdicts((1, True), (2, False)), "raw": Raw()})
+    result = judge.judge("Q?", [A, B], SOURCES)
+    assert [v.verdict for v in result.verdicts] == ["supported", "unsupported"]
+    assert (result.prompt_tokens, result.completion_tokens) == (120, 30)
+    assert result.prompt_version == faithfulness.PROMPT_VERSION
+    assert len(fake.prompts) == 1
+
+
+def test_mistral_judge_handles_a_parsing_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    judge, _ = make_judge(monkeypatch, {"parsed": None, "raw": Raw(), "parsing_error": "x"})
+    result = judge.judge("Q?", [A], SOURCES)
+    assert [v.verdict for v in result.verdicts] == ["unjudged"]
+    assert result.score is None
+
+
+def test_mistral_judge_makes_no_call_without_sentences(monkeypatch: pytest.MonkeyPatch) -> None:
+    judge, fake = make_judge(monkeypatch, {"parsed": verdicts(), "raw": Raw()})
+    assert judge.judge("Q?", [], SOURCES).verdicts == []
+    assert fake.prompts == []

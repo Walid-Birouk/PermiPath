@@ -1,9 +1,10 @@
 """End-to-end evaluation of the agent graph (`rag.graph`) on the golden set.
 
-    uv run --project backend python -m evals.agent [--set golden] [--include-drafts]
+    uv run --project backend python -m evals.agent [--set golden] [--include-drafts] [--judge]
 
 Calls the real retriever and model (`mistral-embed`, `mistral-small-2603`; billed). Writes
-`reports/<date>-agent.json` and prints a summary.
+`reports/<date>-agent.json` and prints a summary. With `--judge`, every answer is also checked
+by the faithfulness judge (`rag.faithfulness`, `mistral-large-4-0`; billed, one call per answer).
 
 Metrics:
 
@@ -18,9 +19,13 @@ Metrics:
 - Key-fact figure recall: answered answer items: share of the figures in `key_facts` (digits)
   that the answer states. A judge-free proxy for getting the figures right.
 - Items citing rules: answers citing at least one rules-table row.
-- Tokens and latency per question: embedding, prompt and completion tokens; wall time.
+- Faithfulness (`--judge`): share of the shown sentences that the judge finds supported by the
+  sources they cite, over all judged sentences; items with at least one unsupported sentence,
+  listed with the judge's reason (D-025).
+- Tokens and latency per question: embedding, prompt and completion tokens; wall time. Judge
+  tokens are counted separately and are not part of the latency.
 
-`key_facts` coverage and faithfulness need a judge and are not measured here.
+`key_facts` coverage needs a judge and is not measured here.
 """
 
 import argparse
@@ -34,11 +39,17 @@ from typing import Any
 from evals import REPO_ROOT
 from evals.golden_set import GoldenItem, load_golden_set, set_path
 from rag.citations import figures
+from rag.faithfulness import JudgedAnswer
 
 REPORT_SCHEMA = "permipath.agent-eval.v1"
 
 
-def score(item: GoldenItem, state: dict[str, Any], latency_ms: float) -> dict[str, Any]:
+def score(
+    item: GoldenItem,
+    state: dict[str, Any],
+    latency_ms: float,
+    judged: JudgedAnswer | None = None,
+) -> dict[str, Any]:
     response = state["response"]
     cited = [s["ref"] for s in response["sources"]] if response["kind"] == "answer" else []
     checked = state.get("checked")
@@ -81,6 +92,41 @@ def score(item: GoldenItem, state: dict[str, Any], latency_ms: float) -> dict[st
         "prompt_tokens": draft.prompt_tokens if draft else 0,
         "completion_tokens": draft.completion_tokens if draft else 0,
         "latency_ms": round(latency_ms, 1),
+        **judgement(judged),
+    }
+
+
+def judgement(judged: JudgedAnswer | None) -> dict[str, Any]:
+    """Per-item faithfulness fields; empty when the item was not judged."""
+    if judged is None:
+        return {}
+    return {
+        "faithfulness": None if judged.score is None else round(judged.score, 3),
+        "sentences_supported": sum(v.verdict == "supported" for v in judged.verdicts),
+        "sentences_unsupported": len(judged.unsupported),
+        "sentences_unjudged": sum(v.verdict == "unjudged" for v in judged.verdicts),
+        "unsupported": [{"text": v.sentence.text, "reason": v.reason} for v in judged.unsupported],
+        "judge_prompt_tokens": judged.prompt_tokens,
+        "judge_completion_tokens": judged.completion_tokens,
+    }
+
+
+def faithfulness_summary(items: list[dict[str, Any]]) -> dict[str, Any]:
+    judged = [i for i in items if "faithfulness" in i]
+    if not judged:
+        return {}
+    supported = sum(i["sentences_supported"] for i in judged)
+    unsupported = sum(i["sentences_unsupported"] for i in judged)
+    return {
+        "faithfulness": round(supported / (supported + unsupported), 3)
+        if supported + unsupported
+        else None,
+        "items_judged": len(judged),
+        "items_with_unsupported": [i["id"] for i in judged if i["sentences_unsupported"]],
+        "sentences_unjudged": sum(i["sentences_unjudged"] for i in judged),
+        "judge_tokens": {
+            k: sum(i[k] for i in judged) for k in ("judge_prompt_tokens", "judge_completion_tokens")
+        },
     }
 
 
@@ -116,12 +162,15 @@ def summarise(items: list[dict[str, Any]]) -> dict[str, Any]:
         "latency_ms_p95": latencies[max(0, round(0.95 * len(latencies)) - 1)]
         if latencies
         else None,
+        **faithfulness_summary(items),
     }
 
 
 def main(argv: list[str] | None = None) -> int:
     from app.ask import make_agent
+    from app.config import get_settings
     from app.tracing import OFF, build_tracing
+    from rag import faithfulness
     from rag.answer import ANSWER_MODEL, PROMPT_VERSION
 
     parser = argparse.ArgumentParser(prog="python -m evals.agent")
@@ -139,21 +188,39 @@ def main(argv: list[str] | None = None) -> int:
         default="verified",
         help="rules-table rows the agent may use: verified (default), all (drafts too), none",
     )
+    parser.add_argument(
+        "--judge",
+        action="store_true",
+        help=f"check every answer with the faithfulness judge ({faithfulness.JUDGE_MODEL}; billed)",
+    )
     args = parser.parse_args(argv)
 
     golden = load_golden_set(set_path(args.set))
     selected = [i for i in golden.items if args.include_drafts or i.verified]
     tracing = build_tracing("full") if args.trace else OFF
     agent = make_agent(args.rules, tracing, tags=("eval", f"golden-v{golden.version}"))
+    judge = None
+    if args.judge:
+        key = get_settings().mistral_api_key
+        if key is None:
+            raise SystemExit("MISTRAL_API_KEY is not set")
+        judge = faithfulness.MistralJudge(key.get_secret_value())
     today = datetime.now(UTC).date()
     items = []
     for item in selected:
         started = time.perf_counter()
         state = agent({"question": item.question, "on": today})
-        items.append(score(item, state, (time.perf_counter() - started) * 1000))
+        latency_ms = (time.perf_counter() - started) * 1000
+        judged = None
+        if judge is not None and state["response"]["kind"] == "answer" and state.get("checked"):
+            sources = faithfulness.citable_texts(state["search"].chunks, state.get("rules", []))
+            judged = judge.judge(item.question, state["checked"].kept, sources)
+        items.append(score(item, state, latency_ms, judged))
         if trace_id := state.get("trace_id"):
             items[-1]["trace_id"] = trace_id
             tracing.score(trace_id, "behaviour_correct", float(items[-1]["correct"]), item.id)
+            if items[-1].get("faithfulness") is not None:
+                tracing.score(trace_id, "faithfulness", items[-1]["faithfulness"], item.id)
             if items[-1]["key_fact_figure_recall"] is not None:
                 tracing.score(
                     trace_id, "key_fact_figure_recall", items[-1]["key_fact_figure_recall"], item.id
@@ -168,6 +235,14 @@ def main(argv: list[str] | None = None) -> int:
             "prompt": PROMPT_VERSION,
             "in_force_on": str(today),
             "rules": args.rules,
+            **(
+                {
+                    "judge_model": faithfulness.JUDGE_MODEL,
+                    "judge_prompt": faithfulness.PROMPT_VERSION,
+                }
+                if judge
+                else {}
+            ),
         },
         "summary": summarise(items),
         "items": items,
@@ -175,7 +250,8 @@ def main(argv: list[str] | None = None) -> int:
     tracing.flush()
     out = args.out or REPO_ROOT / "reports" / f"{today.isoformat()}-agent.json"
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    report_text = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
+    out.write_text(report_text, encoding="utf-8", newline="\n")  # LF on every OS
     print(json.dumps(report["summary"], indent=2))
     print(f"Report: {out}")
     return 0

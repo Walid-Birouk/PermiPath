@@ -55,7 +55,8 @@ def append_item(path: Path, item: GoldenItem) -> None:
         raise ValueError(f"{path.name}: no top-level 'items:' list")
     if not text.endswith("\n"):
         text += "\n"
-    path.write_text(text + item_block(item), encoding="utf-8")
+    # newline="\n": the default writes CRLF on Windows and rewrites every line of the file.
+    path.write_text(text + item_block(item), encoding="utf-8", newline="\n")
     load_golden_set(path)  # the file must still be valid
 
 
