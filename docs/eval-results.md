@@ -215,3 +215,33 @@ Key-fact figure recall: share of the numbers in `key_facts` that the answer stat
 proxy, see D-019 for its limits). Figures added with rules: internship stipend threshold (g008),
 6-month document limit (g006), diploma within 12 months (g010), 4-year limit after leaving
 France (g012).
+
+## Faithfulness (build step 6, 2026-11-28)
+
+`python -m evals.agent --judge`: prompt `answer.v4`, verified rules, 32 items; every answer
+checked by the faithfulness judge (`mistral-large-4-0`, prompt `faithfulness.v1`, D-025).
+Report: `evals/results/step-6/2026-11-28-agent-judge.json`.
+
+| Metric | Value |
+|---|---|
+| Behaviour accuracy | 1.000 |
+| Expected source cited | 0.958 |
+| Governing source cited first | 0.857 |
+| Sentences removed by the citation checker | 0.0 % |
+| **Faithfulness (supported sentences / judged sentences)** | **0.787** (122 / 155) |
+| Answers with at least one unsupported sentence | 16 / 24 |
+| Latency p50 / p95 (ms, answer only) | 1,929 / 3,555 |
+| Judge tokens (prompt / completion) | 55,636 / 152,686 |
+
+The citation checker removed no sentence; the judge flagged 33. Developer's reading of the 33
+reasons, pending the maintainer's labels:
+
+| Pattern | Sentences | Examples |
+|---|---|---|
+| Condition dropped: a rule limited to one case presented as general | 18 | Documents for European students given as the general renewal list (g004, g006); the 18-month internship cap of R426-16 2° given for every internship (g008); the 4-year deadline after leaving France given as general (g010, g012). |
+| Meaning changed or claim not in the source | 10 | "without authorisation" for the Algerian 50 % work limit, where the source requires the authorisation first (g007); "may be requested" for a required document (g006); employer obligations not stated by the cited sheet (g015). |
+| Probably too strict (judge false alarm) | 5 | "uniquement en ligne" when the source describes only an online procedure (g003); "the agreement provides no job-search permit", derived from the agreement's complete list of certificates, which the answer prompt allows (g020). |
+
+Judge cost: completion tokens average about 6,400 per call (about $0.36 for the run, against
+about $0.02 for the answers). The answer prompt does not ask the model to keep a rule's
+conditions; that is the main source of unsupported sentences.
