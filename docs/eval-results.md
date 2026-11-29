@@ -293,3 +293,22 @@ Observations:
   governs) in sentence 1 before citing the exact treaty article, whereas `golden.yaml` lists the
   treaty clause as `winning_source`. Every Algerian rights answer cited both the ruling and the
   governing treaty article.
+
+### Improved rules matching (2026-11-29, D-027)
+
+Report: `evals/results/step-6/2026-11-29-agent-v5-rules-judge.json` (`mistral-medium-2604`,
+`answer.v5`, judge `low`). Replacing the topic-only filter in `rag.rules.select_rows` with
+3-tier permit/topic fallback and accent-free prefix ranking raised rule offers from 7/24 to 22/24
+answer items:
+
+| Metric | Before (`2026-11-29-agent-v5-medium-div-judge.json`) | After (`2026-11-29-agent-v5-rules-judge.json`) | Delta |
+|---|---|---|---|
+| Key-fact figure recall | 0.500 | **0.692** | **+0.192** |
+| Items citing rules | 2 / 23 | **8 / 23** | **+6** |
+| Expected source cited | 0.957 | **1.000** | **+0.043** |
+| Citation precision (strict) | 0.649 | **0.714** | **+0.065** |
+| Governing source cited first | 0.571 | **0.714** | **+0.143** |
+| Behaviour accuracy | 0.969 | 0.969 | 0.000 |
+| Faithfulness | 0.946 | 0.937 | -0.009 |
+| Sentences removed by checker | 0.0 % | 0.0 % | 0.0 % |
+| Latency p50 (ms) | 2,132 | 2,511 | +379 |

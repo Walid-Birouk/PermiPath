@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { FormEvent, KeyboardEvent, ReactNode, useState } from "react";
 
 import {
@@ -156,19 +157,27 @@ export function AskClient({ statusSlot }: AskClientProps) {
     <div className="flex min-h-screen flex-col">
       <nav className="sticky top-0 z-20 border-b border-slate-200/80 bg-white/85 backdrop-blur-md dark:border-zinc-800/80 dark:bg-zinc-950/85">
         <div className="mx-auto flex h-14 w-full max-w-4xl items-center justify-between gap-4 px-5 sm:px-8">
-          <div className="flex items-center gap-2.5">
-            <span
-              className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-600 text-xs font-bold text-white shadow-xs dark:bg-indigo-500"
-              aria-hidden="true"
+          <div className="flex items-center gap-4">
+            <div className="flex items-center gap-2.5">
+              <span
+                className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-600 text-xs font-bold text-white shadow-xs dark:bg-indigo-500"
+                aria-hidden="true"
+              >
+                P
+              </span>
+              <span className="text-base font-semibold tracking-tight text-slate-950 dark:text-zinc-50">
+                PermiPath
+              </span>
+              <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700 dark:border-indigo-900/70 dark:bg-indigo-950/60 dark:text-indigo-300">
+                Beta
+              </span>
+            </div>
+            <Link
+              href="/metrics"
+              className="rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-950 dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
             >
-              P
-            </span>
-            <span className="text-base font-semibold tracking-tight text-slate-950 dark:text-zinc-50">
-              PermiPath
-            </span>
-            <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700 dark:border-indigo-900/70 dark:bg-indigo-950/60 dark:text-indigo-300">
-              Beta
-            </span>
+              {lang === "fr" ? "Métriques" : "Metrics"}
+            </Link>
           </div>
 
           <div className="flex items-center gap-2.5">

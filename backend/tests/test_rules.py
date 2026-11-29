@@ -17,7 +17,7 @@ from ingestion.rules import (
     normalise,
     sync_rules,
 )
-from rag.rules import RuleRow, RulesTool, match, select_rows
+from rag.rules import RuleRow, RulesTool, match, select_rows, terms
 
 SOURCE_TEXT = "Le plafond fictif est de 321 heures par an, soit douze lunes. Il faut payer 42 € ."
 NOW = datetime(2026, 11, 27, tzinfo=UTC)
@@ -157,6 +157,59 @@ def test_selection_needs_the_topic_the_permit_and_the_scope() -> None:
     assert [r.id for r in select_rows(rows, found, algerian=False)] == ["hours"]
     assert [r.id for r in select_rows(rows, found, algerian=True)] == ["alg-hours"]
     assert select_rows(rows, match("Bonjour"), algerian=False) == []
+
+
+def test_a_named_permit_without_a_topic_gets_that_permits_rows() -> None:
+    rows = [
+        _row(id="talent-pay", permit="talent_salarie_qualifie", topic="salary_threshold"),
+        _row(id="talent-length", permit="talent_salarie_qualifie", topic="duration"),
+        _row(id="student-hours"),
+    ]
+    question = "What is the talent card and who can apply after studies?"
+    selected = select_rows(rows, match(question), algerian=False, question=question)
+    assert [r.id for r in selected] == ["talent-length", "talent-pay"]
+
+
+def test_a_precise_permit_wins_over_the_generic_student_rows() -> None:
+    rows = [
+        _row(id="visa-deadline", permit="vls_ts_etudiant", topic="deadline"),
+        _row(id="visa-tax", permit="vls_ts_etudiant", topic="fee"),
+        _row(id="student-hours"),
+    ]
+    question = "Je viens d'arriver avec un visa long séjour étudiant : que faire ?"
+    selected = select_rows(rows, match(question), algerian=False, question=question)
+    assert [r.id for r in selected] == ["visa-deadline", "visa-tax"]
+
+
+def test_only_student_named_gives_the_student_rows_ranked_by_shared_words() -> None:
+    rows = [
+        _row(id="a-hours", label_fr="Durée de travail fictive", label_en="Fictive working time"),
+        _row(id="b-declare", label_fr="Déclaration fictive de l'emploi", label_en="Declaration"),
+    ]
+    question = "Un étudiant doit-il déclarer son emploi ?"
+    selected = select_rows(rows, match(question), algerian=False, question=question)
+    assert [r.id for r in selected] == ["b-declare", "a-hours"]
+
+
+def test_a_cross_permit_topic_falls_back_to_every_permits_rows() -> None:
+    rows = [
+        _row(id="rece-pay", permit="rece", topic="salary_threshold"),
+        _row(id="talent-pay", permit="talent_salarie_qualifie", topic="salary_threshold"),
+        _row(id="student-hours"),
+    ]
+    question = "Is there a minimum salary to change from student to employee status?"
+    selected = select_rows(rows, match(question), algerian=False, question=question)
+    assert {r.id for r in selected} == {"rece-pay", "talent-pay"}
+
+
+def test_a_non_cross_permit_topic_does_not_fall_back() -> None:
+    rows = [_row(id="rece-deadline", permit="rece", topic="deadline")]
+    question = "Quand demander la carte talent ?"
+    assert select_rows(rows, match(question), algerian=False, question=question) == []
+
+
+def test_terms_are_accent_free_prefixes_of_long_words() -> None:
+    assert terms("Renouvellement d'un titre étudiant") == {"renou", "titre", "etudi"}
 
 
 @pytest.mark.db

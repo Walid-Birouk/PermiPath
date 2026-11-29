@@ -1,16 +1,24 @@
-"""Read-only rules tool: sourced figures, deadlines, fees and documents (build step 5).
+"""Read-only rules tool: sourced figures, deadlines, fees and documents (build step 5, D-027).
 
 The `eligibility` node calls `RulesTool.lookup`. A question is matched to rule topics (what is
 asked: hours, fees, deadlines...) and permits (which card) with French and English patterns.
-A row is returned when its topic is asked; when the question names a permit, the row's permit
-must be one of them. Rows are scoped like retrieval: Algerian rows for an Algerian national,
-general rows otherwise (the agreement governs Algerian residence rights). Only verified rows
-are used unless `include_unverified` is set (evaluation of drafts).
+Rows are scoped like retrieval: Algerian rows for an Algerian national, general rows otherwise
+(the agreement governs Algerian residence rights). Selection, first non-empty step wins:
 
-The tool only reads: one SELECT on `rules`.
+1. rows whose topic is asked and, when the question names permits, whose permit is named;
+2. when a specific permit is named (anything more precise than "student"): that permit's rows,
+   whatever their topic ("what is the talent card?" gets its salary and duration rows); when
+   only "student" is named and no topic is asked: the student rows;
+3. rows of an asked topic that compares permits (`CROSS_PERMIT_TOPICS`): "is there a minimum
+   salary to change status?" gets the salary rows of every permit.
+
+Selected rows are ranked by permit precision, then by the words they share with the question,
+and capped at `MAX_ROWS`. Only verified rows are used unless `include_unverified` is set
+(evaluation of drafts). The tool only reads: one SELECT on `rules`.
 """
 
 import re
+import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -41,6 +49,7 @@ TOPICS: dict[str, re.Pattern[str]] = {
         r"date limite",
         r"\bavant (la )?fin\b",
         r"\bbefore\b",
+        r"\bexpir",
     ),
     "fee": _rx(
         r"\bco[ûu]t",
@@ -151,16 +160,49 @@ class RuleRow:
         return f"{self.label(lang)}: {self.value}\n{self.source_title}: « {self.quote} »"
 
 
-def select_rows(rows: Sequence[RuleRow], found: Match, algerian: bool) -> list[RuleRow]:
+GENERIC_PERMITS = frozenset({"cst_etudiant", "cr_etudiant"})
+"""Permits matched by the word "student" alone: too broad to select rows without a topic when a
+more precise permit is also named."""
+CROSS_PERMIT_TOPICS = frozenset({"salary_threshold"})
+"""Topics whose rows are compared across permits (step 3 of the selection)."""
+_WORD = re.compile(r"[a-z0-9]+")
+_PREFIX = 5
+_MIN_WORD = 4
+
+
+def terms(text: str) -> frozenset[str]:
+    """Accent-free word prefixes (5 letters) of the words of at least 4 letters: a crude,
+    language-agnostic stem (`renouvellement` and `renouveler` share `renou`)."""
+    plain = unicodedata.normalize("NFKD", text.lower()).encode("ascii", "ignore").decode()
+    return frozenset(w[:_PREFIX] for w in _WORD.findall(plain) if len(w) >= _MIN_WORD)
+
+
+def _row_terms(row: RuleRow) -> frozenset[str]:
+    return terms(f"{row.label_fr} {row.label_en} {row.value}")
+
+
+def select_rows(
+    rows: Sequence[RuleRow], found: Match, algerian: bool, question: str = ""
+) -> list[RuleRow]:
     scope = "algerian" if algerian else "all"
-    selected = [
-        r
-        for r in rows
-        if r.nationality_scope == scope
-        and r.topic in found.topics
-        and (not found.permits or r.permit in found.permits)
-    ]
-    return selected[:MAX_ROWS]
+    scoped = [r for r in rows if r.nationality_scope == scope]
+    specific = found.permits - GENERIC_PERMITS
+    generic = found.permits & GENERIC_PERMITS
+
+    def tier(row: RuleRow) -> int:
+        return 2 if row.permit in specific else 1 if row.permit in generic else 0
+
+    on_topic = [r for r in scoped if r.topic in found.topics]
+    selected = [r for r in on_topic if tier(r)] if found.permits else on_topic
+    if not selected and specific:
+        selected = [r for r in scoped if r.permit in specific]
+    if not selected and generic and not found.topics:
+        selected = [r for r in scoped if r.permit in generic]
+    if not selected:
+        selected = [r for r in on_topic if r.topic in CROSS_PERMIT_TOPICS]
+    asked = terms(question)
+    ranked = sorted(selected, key=lambda r: (-tier(r), -len(asked & _row_terms(r)), r.id))
+    return ranked[:MAX_ROWS]
 
 
 @dataclass
@@ -170,14 +212,14 @@ class RulesTool:
 
     def lookup(self, question: str, algerian: bool) -> list[RuleRow]:
         found = match(question)
-        if not found.topics:
+        if not found.topics and not found.permits:
             return []
-        query = select(Rule).where(Rule.topic.in_(sorted(found.topics))).order_by(Rule.id)
+        query = select(Rule).order_by(Rule.id)
         if not self.include_unverified:
             query = query.where(Rule.verified_at.is_not(None))
         with Session(self.engine) as session:
             rows = [_row(r) for r in session.execute(query).scalars()]
-        return select_rows(rows, found, algerian)
+        return select_rows(rows, found, algerian, question)
 
 
 def _row(rule: Rule) -> RuleRow:
