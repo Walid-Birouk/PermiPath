@@ -18,8 +18,14 @@ export async function ApiStatus() {
   await connection();
   const healthy = await fetchHealth();
   return (
-    <p className="text-sm text-zinc-500">
-      API: {healthy ? "online" : "unreachable (it may be waking up)"}
-    </p>
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
+      <span
+        className={`h-2 w-2 rounded-full ${
+          healthy ? "bg-emerald-500" : "bg-amber-500 animate-pulse"
+        }`}
+        aria-hidden="true"
+      />
+      {healthy ? "API online" : "API waking up"}
+    </span>
   );
 }
