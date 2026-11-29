@@ -5,21 +5,53 @@ residence permits, from the student visa to the change of status to an employee 
 Answers are generated only from official sources (Légifrance, Service-Public.gouv.fr, ANEF)
 and always cite them. The service provides general information, not legal advice.
 
-> Status: under construction. See `PLAN.md` for the build plan.
+> Bilingual (FR/EN) RAG agent live on Vercel Services + Supabase (EU). Public evaluation dashboard at `/metrics`.
 
 Algerian nationals are covered with explicit source precedence: the Franco-Algerian agreement of
 27 December 1968 governs their residence rights; CESEDA and service-public govern procedure.
+
+## Evaluation summary (golden set v1, 32 verified items)
+
+Every metric is exported from archived reports in `evals/results/` (`docs/eval-results.md`,
+public `/metrics` page).
+
+### Retrieval (`hybrid-precedence` vs. Service-Public pre-vectorised baseline)
+
+| Metric | Baseline (`bge-m3`, DINUM dataset) | Current (`mistral-embed`, hybrid + precedence + diversity) | Delta |
+|--------|------------------------------------|------------------------------------------------------------|-------|
+| Source recall@5 | 0.563 | **0.799** | +0.236 |
+| Source recall@10 | 0.563 | **0.875** | +0.312 |
+| MRR | 0.767 | **0.849** | +0.082 |
+| Algerian right-source-wins | 0.143 | **1.000** | +0.857 |
+
+### End-to-end agent (`mistral-large-4-0` faithfulness judge)
+
+| Metric | Judged baseline (`mistral-small-2603`, `v4`) | Production (`mistral-medium-2604`, `v5` + diversity + rules) | Delta |
+|--------|----------------------------------------------|--------------------------------------------------------------|-------|
+| Faithfulness (supported / judged sentences) | 0.787 (122/155) | **0.937** (`0.946` prior to rules expansion) | +0.150 |
+| Key-fact figure recall | 0.529 | **0.692** | +0.163 |
+| Expected source cited | 0.958 | **1.000** | +0.042 |
+| Items citing verified rules | 1 / 24 | **8 / 23** | +7 |
+| Behaviour accuracy | 1.000 | **0.969** | -0.031 |
+| Sentences removed by citation checker | 0.0 % | **0.0 %** | 0.0 % |
+| Latency p50 (ms) | 1,929 | 2,511 | +582 |
+
+> Caveat: prompts, hybrid weights and precedence rules were tuned on the 32 items of golden v1.
+> A held-out golden v2 split is planned to measure out-of-sample generalization.
 
 ## Repository layout
 
 | Path | Contents |
 |------|----------|
-| `backend/` | FastAPI app (`app/`), ingestion, RAG pipeline, guardrails, database (`db/`) |
-| `frontend/` | Next.js (App Router, TypeScript, Tailwind) |
+| `backend/` | FastAPI app (`app/`), ingestion, LangGraph RAG pipeline (`rag/`), guardrails (`scope`, `nationality`, `injection`), database (`db/`) |
+| `frontend/` | Next.js 16 (App Router, TypeScript, Tailwind v4, Light/Dark mode, FR/EN UI, `/metrics` page, server-side `/api/ask` proxy) |
+| `vercel.json` | Vercel Services multi-service config (`frontend` public on `/(.*)`, `backend` internal via `BACKEND_URL` binding) |
+| `render.yaml` | Optional standalone Render Blueprint for `backend/` |
 | `infra/` | Docker Compose stack and Dockerfiles |
-| `evals/` | Golden question set and evaluation harness |
-| `docs/` | Architecture, decision log, evaluation results |
-| `.github/workflows/` | CI and scheduled jobs |
+| `sources/` | Source manifest (`manifest.yaml`), Franco-Algerian consolidation, verified rules (`rules.yaml`) |
+| `evals/` | Golden set, retrieval/agent/judge runners, `export_metrics.py`, archived reports (`results/`) |
+| `docs/` | Architecture (`architecture.md`), decision log (`decisions.md`, D-001–D-027), evaluation results (`eval-results.md`) |
+| `.github/workflows/` | CI (`ci.yml`), nightly source refresh + smoke eval (`nightly.yml`), Render keepalive (`keepalive.yml`) |
 
 ## Local development
 
@@ -129,7 +161,9 @@ uv run --project backend python -m evals.compare reports/BASE.json reports/NEW.j
 | `run_evals --pipeline baseline-sp` | Runs the baseline: questions embedded locally with BAAI/bge-m3 on CPU (optional dependency group `baseline`, about 2.2 GB of model files on first use), ranked against the dataset's own vectors. |
 | `run_evals --pipeline bge-m3-index` | Model comparison: the index's chunks embedded locally with bge-m3 (cached in `reports/cache/`; the first run embeds every chunk on CPU, several minutes), ranked like `vector`. Needs `--group baseline`. |
 | `evals.grid` | Embeds three corpora (`service-public` dataset chunks, the index's chunks of the same sheets, the whole index) with `mistral-embed` and local bge-m3, runs the golden set on each of the six cells and prints one table. Passage vectors are cached in `reports/cache/grid-*.json`; index vectors for `mistral-embed` come from the database. |
-| `evals.agent` | Runs every verified item through the agent graph (`mistral-embed`, `mistral-small-2603`; billed) and writes `reports/<date>-agent.json`: behaviour accuracy, cited sources, governing source first, key-fact figure recall, sentences removed, tokens, latency. `--rules verified\|all\|none` selects the rules-table rows the agent may use. |
+| `evals.agent` | Runs every verified item through the agent graph (`mistral-embed`, `mistral-medium-2604`; billed) and writes `reports/<date>-agent.json`: behaviour accuracy, cited sources, governing source first, key-fact figure recall, sentences removed, tokens, latency. Flags: `--rules verified\|all\|none`, `--judge` (`mistral-large-4-0`, `--judge-reasoning low\|medium\|high`), `--provider mistral\|deepseek` (offline comparison only), `--model MODEL`. |
+| `evals.judge` | Calibrates the faithfulness judge (`rag.faithfulness`) against labelled sentences in `evals/golden/faithfulness.yaml` (`--reasoning low\|medium\|high`). |
+| `evals.export_metrics` | Exports curated archived runs from `evals/results/` into `frontend/src/app/metrics/data.json` for the public `/metrics` page. |
 | `evals.compare` | Renders the summary metrics of two reports and their difference as a markdown table. |
 
 Metrics and report format: D-014 in `docs/decisions.md`; published comparisons:
@@ -174,7 +208,16 @@ where its value comes from and where it is set. Empty values count as unset.
 | `CORS_ORIGINS` | backend | Production | JSON list of allowed browser origins (the Vercel domain). |
 | `TRACING_MODE` | local, backend | No | `off`, `full` (local, evals) or `metadata` (production, no text; D-021). |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL`, `LANGFUSE_ENVIRONMENT` | local, backend | With tracing | Langfuse project keys, region URL and environment name. |
-| `API_URL` | Vercel | Yes | Backend URL for the frontend (server side only). |
+| `WARM_START` | backend | No | `true` to build the agent at server startup instead of on the first `/ask` (D-024). |
+| `DEEPSEEK_API_KEY` | local | No | Optional evaluation-only key (`evals.agent --provider deepseek`); never used for user traffic (D-026). |
+| `BACKEND_URL` | Vercel Services | Auto | Injected automatically on `frontend` by the `backend` service binding in `vercel.json`. Do not set manually. |
+| `API_URL` | local, standalone frontend | Fallback | Fallback backend URL when running outside Vercel Services (server side only). |
+
+## Deployment and scheduled jobs
+
+- **Vercel Services (`vercel.json`):** deploys `frontend` (Next.js, public on `/(.*)`) and `backend` (FastAPI `app.main:app`, internal-only) in a single project. `frontend` calls `backend` privately through the `BACKEND_URL` service binding. Run locally with `vercel dev`.
+- **Database (Supabase, EU):** Postgres + pgvector over the Session pooler (`?sslmode=require`), with RLS enabled and Data API roles revoked (migration `0007`, D-022).
+- **Nightly refresh (`.github/workflows/nightly.yml`):** scheduled at `03:00 UTC` when `vars.NIGHTLY_ENABLED=true` (or manually via `workflow_dispatch`). Runs migrations, ingests all official sources, embeds only new/modified chunks, validates golden source references, and uploads a retrieval smoke-eval artifact.
 
 ## Data sources and licences
 
