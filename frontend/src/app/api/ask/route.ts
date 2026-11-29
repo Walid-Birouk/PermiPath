@@ -1,0 +1,49 @@
+import { NextRequest, NextResponse } from "next/server";
+
+const API_URL = (process.env.API_URL ?? "http://localhost:8000").replace(/\/+$/, "");
+
+export async function POST(request: NextRequest) {
+  let payload: unknown;
+  try {
+    payload = await request.json();
+  } catch {
+    return NextResponse.json({ detail: "invalid_json" }, { status: 400 });
+  }
+
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+  };
+  const forwardedFor = request.headers.get("x-forwarded-for");
+  if (forwardedFor) {
+    headers["x-forwarded-for"] = forwardedFor;
+  }
+
+  let upstream: Response;
+  try {
+    upstream = await fetch(`${API_URL}/ask`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload),
+      cache: "no-store",
+    });
+  } catch {
+    return NextResponse.json({ detail: "backend_unreachable" }, { status: 502 });
+  }
+
+  const responseHeaders = new Headers();
+  const retryAfter = upstream.headers.get("retry-after");
+  if (retryAfter) {
+    responseHeaders.set("Retry-After", retryAfter);
+  }
+
+  const text = await upstream.text();
+  try {
+    const data: unknown = JSON.parse(text);
+    return NextResponse.json(data, { status: upstream.status, headers: responseHeaders });
+  } catch {
+    return NextResponse.json(
+      { detail: "invalid_upstream_response" },
+      { status: 502, headers: responseHeaders },
+    );
+  }
+}
