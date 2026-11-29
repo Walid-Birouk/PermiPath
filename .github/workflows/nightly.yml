@@ -1,0 +1,91 @@
+# Nightly source refresh and retrieval smoke evaluation (build step 6).
+#
+# Runs daily at 03:00 UTC (after DILA's daily Service-Public XML update) when the repository
+# variable NIGHTLY_ENABLED is set to "true", or on manual workflow_dispatch.
+#
+# Required repository secrets (Settings > Secrets and variables > Actions > Secrets):
+#   DATABASE_URL          Supabase Session pooler URL (with ?sslmode=require)
+#   MISTRAL_API_KEY       Mistral API key (embeds only new/modified chunks + 32 smoke queries)
+#   PISTE_CLIENT_ID       PISTE OAuth client id
+#   PISTE_CLIENT_SECRET   PISTE OAuth client secret
+#
+# Optional repository variables (Settings > Secrets and variables > Actions > Variables):
+#   NIGHTLY_ENABLED       "true" to enable the 03:00 UTC schedule
+#   PISTE_ENV             "prod" (recommended) or "sandbox" (default)
+name: nightly
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run (load and chunk without writing to the database or embedding)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-ingestion
+  cancel-in-progress: false
+
+jobs:
+  ingest-and-eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    if: ${{ vars.NIGHTLY_ENABLED == 'true' || github.event_name == 'workflow_dispatch' }}
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
+      PISTE_CLIENT_ID: ${{ secrets.PISTE_CLIENT_ID }}
+      PISTE_CLIENT_SECRET: ${{ secrets.PISTE_CLIENT_SECRET }}
+      PISTE_ENV: ${{ vars.PISTE_ENV || 'sandbox' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          working-directory: backend
+      - name: Install backend dependencies
+        working-directory: backend
+        run: uv sync --frozen --no-dev
+
+      - name: Apply database migrations
+        if: ${{ inputs.dry_run != true }}
+        working-directory: backend
+        run: uv run alembic upgrade head
+
+      - name: Ingest official sources
+        working-directory: backend
+        run: |
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            uv run python -m ingestion run --all --dry-run
+          else
+            uv run python -m ingestion run --all
+          fi
+
+      - name: Embed new or modified chunks
+        if: ${{ inputs.dry_run != true }}
+        working-directory: backend
+        run: uv run python -m ingestion embed
+
+      - name: Validate golden set against index
+        if: ${{ inputs.dry_run != true }}
+        run: uv run --project backend python -m evals.validate --check-sources
+
+      - name: Retrieval smoke eval
+        if: ${{ inputs.dry_run != true }}
+        run: >-
+          uv run --project backend python -m evals.run_evals
+          --pipeline hybrid-precedence
+          --out reports/nightly-retrieval.json
+
+      - name: Upload smoke eval report
+        if: ${{ inputs.dry_run != true && always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-retrieval-report
+          path: reports/nightly-retrieval.json
+          retention-days: 14
+          if-no-files-found: ignore
