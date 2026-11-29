@@ -205,7 +205,7 @@ def build_graph(deps: Deps) -> Any:
         return {"draft": draft}
 
     def check_citations(state: AskState) -> AskState:
-        citable = citable_texts(state["search"].chunks, state.get("rules", []))
+        citable = citable_texts(state["search"].chunks, state.get("rules", []), state["lang"])
         with tracer.observe(
             "check-citations",
             "guardrail",

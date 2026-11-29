@@ -21,6 +21,7 @@ class Settings(BaseSettings):
         description="Postgres connection URL. `postgresql://` is normalised to psycopg 3.",
     )
     mistral_api_key: SecretStr | None = None
+    deepseek_api_key: SecretStr | None = None
     piste_client_id: str | None = None
     piste_client_secret: SecretStr | None = None
     daily_question_limit: int = Field(default=20, ge=1)

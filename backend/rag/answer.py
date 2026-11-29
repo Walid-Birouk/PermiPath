@@ -12,21 +12,29 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from rag.citations import AnswerSentence
 from rag.precedence import PrecedenceDecision
 from rag.retrieval import RetrievedChunk
 from rag.rules import RuleRow
 
-PROMPT_VERSION = "answer.v4"
-"""Prompt history (each version is kept for the reports made with it; all 2026-11-27):
-v1 first version; v2 sources labelled S1..Sn (long chunk ids were mangled by the model),
-partial and "does not apply" answers allowed; v3 a related rule is not an answer (decline when
-no source states what is asked, e.g. statistics or one prefecture's practice); v4 rules from the
-rules table, labelled R1..Rn (build step 5)."""
+PROMPT_VERSION = "answer.v5"
+"""Prompt history (each version is kept for the reports made with it):
+v1 first version (2026-11-27); v2 sources labelled S1..Sn (long chunk ids were mangled by the
+model), partial and "does not apply" answers allowed; v3 a related rule is not an answer (decline
+when no source states what is asked, e.g. statistics or one prefecture's practice); v4 rules from
+the rules table, labelled R1..Rn (build step 5); v5 preserve every condition, scope limit,
+prerequisite and obligation/permission strength (2026-11-29, after the first judged run)."""
 PROMPT_PATH = Path(__file__).parent / "prompts" / f"{PROMPT_VERSION}.md"
-ANSWER_MODEL = "mistral-small-2603"
+ANSWER_MODEL = "mistral-medium-2604"
+DEEPSEEK_MODEL = "deepseek-chat"
+DEEPSEEK_BASE_URL = "https://api.deepseek.com"
+_JSON_SYSTEM = (
+    "Return a JSON object matching this exact structure and nothing else:\n"
+    '{"declined": false, "sentences": [{"text": "One sentence.", "source_ids": ["S1"]}]}\n'
+    'When declining, return: {"declined": true, "sentences": []}'
+)
 EXCERPT_CHARS = 1800
 LANG_NAMES = {"fr": "French", "en": "English"}
 
@@ -188,3 +196,72 @@ def _tokens(usage: dict[str, Any] | None) -> dict[str, int]:
         "prompt_tokens": int(usage.get("input_tokens", 0)),
         "completion_tokens": int(usage.get("output_tokens", 0)),
     }
+
+
+class DeepSeekAnswerer:
+    """OpenAI-compatible DeepSeek answerer for evaluation comparisons (`httpx2`, D-010)."""
+
+    def __init__(
+        self,
+        api_key: str,
+        model: str = DEEPSEEK_MODEL,
+        temperature: float = 0.0,
+        base_url: str = DEEPSEEK_BASE_URL,
+        client: Any = None,
+    ) -> None:
+        import httpx2
+
+        self.model = model
+        self.temperature = temperature
+        self._client = client or httpx2.Client(
+            base_url=base_url.rstrip("/"),
+            headers={"Authorization": f"Bearer {api_key}"},
+            timeout=120.0,
+        )
+
+    def answer(
+        self,
+        question: str,
+        lang: Literal["fr", "en"],
+        chunks: Sequence[RetrievedChunk],
+        decision: PrecedenceDecision,
+        rules: Sequence[RuleRow] = (),
+    ) -> DraftAnswer:
+        prompt = render_prompt(question, lang, chunks, decision, rules)
+        response = self._client.post(
+            "/chat/completions",
+            json={
+                "model": self.model,
+                "temperature": self.temperature,
+                "response_format": {"type": "json_object"},
+                "messages": [
+                    {"role": "system", "content": _JSON_SYSTEM},
+                    {"role": "user", "content": prompt},
+                ],
+            },
+        )
+        response.raise_for_status()
+        body = response.json()
+        raw_usage = body.get("usage") or {}
+        usage = {
+            "input_tokens": int(raw_usage.get("prompt_tokens", 0)),
+            "output_tokens": int(raw_usage.get("completion_tokens", 0)),
+        }
+        content = ""
+        choices = body.get("choices") or []
+        if choices:
+            content = str((choices[0].get("message") or {}).get("content") or "").strip()
+        try:
+            parsed = StructuredAnswer.model_validate_json(content) if content else None
+        except ValidationError:
+            parsed = None
+        if parsed is None:
+            draft = DraftAnswer(
+                declined=False,
+                sentences=[],
+                prompt_tokens=usage["input_tokens"],
+                completion_tokens=usage["output_tokens"],
+            )
+        else:
+            draft = to_draft(parsed, usage, chunks, rules)
+        return replace(draft, model=self.model, prompt=prompt, prompt_version=PROMPT_VERSION)

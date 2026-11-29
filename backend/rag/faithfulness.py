@@ -27,6 +27,10 @@ PROMPT_VERSION = "faithfulness.v1"
 """Prompt history: v1 first version (2026-11-28)."""
 PROMPT_PATH = Path(__file__).parent / "prompts" / f"{PROMPT_VERSION}.md"
 JUDGE_MODEL = "mistral-large-4-0"
+ReasoningEffort = Literal["low", "medium", "high"]
+JUDGE_REASONING_EFFORT: ReasoningEffort = "low"
+"""Mistral Large 4 defaults to `high` when omitted (~6,400 completion tokens per call in the
+2026-11-28 baseline run); `low` limits reasoning tokens billed as output."""
 
 Verdict = Literal["supported", "unsupported", "unjudged"]
 """`unjudged`: the judge returned no verdict for the sentence (excluded from the score)."""
@@ -66,11 +70,15 @@ class Judge(Protocol):
     ) -> JudgedAnswer: ...
 
 
-def citable_texts(chunks: Sequence[RetrievedChunk], rules: Sequence[RuleRow]) -> dict[str, str]:
+def citable_texts(
+    chunks: Sequence[RetrievedChunk],
+    rules: Sequence[RuleRow],
+    lang: Literal["fr", "en"] = "fr",
+) -> dict[str, str]:
     """Source id -> the text a sentence citing it may rely on (as shown to the answer model:
-    titles carry figures too, e.g. the agreement's date)."""
+    titles carry figures too, e.g. the agreement's date, and rules use the answer language)."""
     texts = {c.id: f"{c.title}\n{c.text}" for c in chunks}
-    texts |= {r.ref: r.text() for r in rules}
+    texts |= {r.ref: r.text(lang) for r in rules}
     return texts
 
 
@@ -128,11 +136,22 @@ def to_judged(
 
 
 class MistralJudge:
-    def __init__(self, api_key: str, model: str = JUDGE_MODEL) -> None:
+    def __init__(
+        self,
+        api_key: str,
+        model: str = JUDGE_MODEL,
+        reasoning_effort: ReasoningEffort = JUDGE_REASONING_EFFORT,
+    ) -> None:
         from langchain_mistralai import ChatMistralAI
 
-        chat = ChatMistralAI(model=model, api_key=api_key, temperature=0.0)
+        chat = ChatMistralAI(
+            model=model,
+            api_key=api_key,
+            temperature=0.0,
+            reasoning_effort=reasoning_effort,
+        )
         self.model = model
+        self.reasoning_effort = reasoning_effort
         self._structured = chat.with_structured_output(
             StructuredVerdicts, method="json_schema", include_raw=True
         )
