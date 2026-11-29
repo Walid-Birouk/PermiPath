@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 
-const API_URL = (process.env.API_URL ?? "http://localhost:8000").replace(/\/+$/, "");
+function backendEndpoint(path: string): URL {
+  const base = process.env.BACKEND_URL ?? process.env.API_URL ?? "http://localhost:8000";
+  return new URL(path, base.endsWith("/") ? base : `${base}/`);
+}
 
 export async function POST(request: NextRequest) {
   let payload: unknown;
@@ -20,7 +23,7 @@ export async function POST(request: NextRequest) {
 
   let upstream: Response;
   try {
-    upstream = await fetch(`${API_URL}/ask`, {
+    upstream = await fetch(backendEndpoint("ask"), {
       method: "POST",
       headers,
       body: JSON.stringify(payload),

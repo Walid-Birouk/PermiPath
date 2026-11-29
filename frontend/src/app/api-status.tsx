@@ -1,10 +1,13 @@
 import { connection } from "next/server";
 
-const API_URL = process.env.API_URL ?? "http://localhost:8000";
+function backendHealthUrl(): URL {
+  const base = process.env.BACKEND_URL ?? process.env.API_URL ?? "http://localhost:8000";
+  return new URL("health", base.endsWith("/") ? base : `${base}/`);
+}
 
 async function fetchHealth(): Promise<boolean> {
   try {
-    const response = await fetch(`${API_URL}/health`, { cache: "no-store" });
+    const response = await fetch(backendHealthUrl(), { cache: "no-store" });
     return response.ok;
   } catch {
     return false;
