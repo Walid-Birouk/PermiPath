@@ -667,3 +667,37 @@ because Mistral Large 4 defaults to `reasoning_effort="high"` when the parameter
 DeepSeek's `0.946` faithfulness while answering 23/24 answer items. Update `PRICE_CHAT_INPUT_PER_M`
 and `PRICE_CHAT_OUTPUT_PER_M` in deployment settings if Mistral Medium list prices differ from
 Mistral Small defaults.
+
+## D-027 — Permit-aware rules matching (`rag.rules`) and public `/metrics` export
+
+**Context.** Under the original topic-only filter in `rag.rules`, only 7 of 24 golden answer
+items received any rules-table row and only 2 cited one; `key_fact_figure_recall` sat at `0.500`.
+Questions naming a permit without an explicit topic keyword (e.g. "What is the talent card?",
+"I arrived with a VLS-TS") or comparing salaries across permits received zero rows. Separately,
+the evaluation progression lived only in markdown and JSON files under `evals/results/`, not in
+the web application.
+
+**Decision.**
+
+1. **Three-tier rules selection (`rag.rules.select_rows`)**:
+   - Step 1: rows matching both an asked topic and (when named) a named permit.
+   - Step 2: when a specific permit is named (more precise than generic `cst_etudiant` /
+     `cr_etudiant`), return that permit's rows regardless of topic; when only the generic student
+     permit is named and no topic is asked, return student rows.
+   - Step 3: for cross-permit comparison topics (`CROSS_PERMIT_TOPICS = {"salary_threshold"}`),
+     return rows across permits.
+   - Selected rows are ranked by permit specificity, then shared accent-free 5-letter word
+     prefixes (`terms`), capped at `MAX_ROWS = 5`.
+2. **Public `/metrics` page (`evals/export_metrics.py`, `frontend/src/app/metrics/`)**:
+   - `python -m evals.export_metrics` reads the archived reports in `evals/results/` and writes a
+     static JSON snapshot to `frontend/src/app/metrics/data.json`, so the Next.js frontend
+     deployed with `root: "frontend"` renders real evaluation numbers with zero invented figures.
+
+**Measured results (2026-11-29, golden v1, `mistral-medium-2604`, `answer.v5`, judge `low`).**
+`key_fact_figure_recall` rose from `0.500` to `0.692` (+0.192), `items_citing_rules` from `2` to
+`8`, `expected_source_cited` to `1.000`, `citation_precision` from `0.649` to `0.714`, and
+`governing_source_cited_first` from `0.571` to `0.714`, with faithfulness at `0.937` and `0.0 %`
+removed sentences.
+
+**Consequences.** Re-run `uv run --project backend python -m evals.export_metrics` whenever a new
+milestone report is archived in `evals/results/` to refresh `/metrics`.

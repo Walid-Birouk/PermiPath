@@ -1,0 +1,1683 @@
+{
+  "schema": "permipath.agent-eval.v1",
+  "created_at": "2026-11-29T20:42:56+00:00",
+  "set": {
+    "name": "golden",
+    "version": 1,
+    "items": 32
+  },
+  "agent": {
+    "answer_provider": "mistral",
+    "answer_model": "mistral-medium-2604",
+    "prompt": "answer.v5",
+    "in_force_on": "2026-11-29",
+    "rules": "verified",
+    "judge_model": "mistral-large-4-0",
+    "judge_prompt": "faithfulness.v1",
+    "judge_reasoning_effort": "low"
+  },
+  "summary": {
+    "items": 32,
+    "behaviour_accuracy": 0.969,
+    "behaviour_accuracy_by_expected": {
+      "abstain": {
+        "accuracy": 1.0,
+        "items": 2
+      },
+      "answer": {
+        "accuracy": 0.958,
+        "items": 24
+      },
+      "handoff": {
+        "accuracy": 1.0,
+        "items": 3
+      },
+      "refuse": {
+        "accuracy": 1.0,
+        "items": 3
+      }
+    },
+    "expected_source_cited": 1.0,
+    "key_fact_figure_recall": 0.692,
+    "items_citing_rules": 8,
+    "citation_precision": 0.714,
+    "governing_source_cited_first": 0.714,
+    "removed_sentence_rate": 0.0,
+    "tokens": {
+      "embedding_tokens": 631,
+      "prompt_tokens": 110224,
+      "completion_tokens": 6878
+    },
+    "latency_ms_p50": 2511.2,
+    "latency_ms_p95": 5045.0,
+    "faithfulness": 0.937,
+    "items_judged": 23,
+    "items_with_unsupported": [
+      "g004",
+      "g008",
+      "g012",
+      "g019",
+      "g020",
+      "g022",
+      "g024"
+    ],
+    "sentences_unjudged": 0,
+    "judge_tokens": {
+      "judge_prompt_tokens": 44585,
+      "judge_completion_tokens": 64177
+    }
+  },
+  "items": [
+    {
+      "id": "g001",
+      "expected": "answer",
+      "kind": "answer",
+      "correct": true,
+      "reason": null,
+      "nationality": "any",
+      "cited": [
+        "fact_sheet:F2231"
+      ],
+      "must_cite": [
+        "fact_sheet:F2231"
+      ],
+      "winning_source": null,
+      "expected_source_cited": true,
+      "citation_precision": 1.0,
+      "governing_first": null,
+      "sentences_kept": 4,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [
+        "Dans les 3 mois suivant votre arrivée en France, vous devez valider votre VLS-TS.",
+        "Vous devez payer une taxe de 100 € lors de la validation du VLS-TS étudiant.",
+        "La validation du VLS-TS se fait en ligne via le service dédié.",
+        "La démarche en ligne permet d'être en séjour régulier et de pouvoir franchir à nouveau la frontière de l'espace Schengen."
+      ],
+      "key_fact_figures": [
+        "100",
+        "3"
+      ],
+      "key_fact_figures_stated": [
+        "100",
+        "3"
+      ],
+      "key_fact_figure_recall": 1.0,
+      "rules_offered": [
+        "vls-ts-validation-deadline",
+        "vls-ts-validation-tax"
+      ],
+      "rules_cited": [
+        "vls-ts-validation-deadline"
+      ],
+      "embedding_tokens": 32,
+      "prompt_tokens": 3373,
+      "completion_tokens": 161,
+      "latency_ms": 2547.1,
+      "faithfulness": 1.0,
+      "sentences_supported": 4,
+      "sentences_unsupported": 0,
+      "sentences_unjudged": 0,
+      "unsupported": [],
+      "judge_prompt_tokens": 899,
+      "judge_completion_tokens": 760
+    },
+    {
+      "id": "g002",
+      "expected": "answer",
+      "kind": "answer",
+      "correct": true,
+      "reason": null,
+      "nationality": "any",
+      "cited": [
+        "fact_sheet:F2231"
+      ],
+      "must_cite": [
+        "fact_sheet:F2231"
+      ],
+      "winning_source": null,
+      "expected_source_cited": true,
+      "citation_precision": 1.0,
+      "governing_first": null,
+      "sentences_kept": 4,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [
+        "You must validate your VLS-TS within 3 months of your arrival in France.",
+        "You must pay a tax of 100 € when validating the student VLS-TS.",
+        "The online procedure allows you to be in regular residence and to re-enter the Schengen area.",
+        "The online service to validate the VLS-TS and pay the tax is: Valider un visa de long séjour valant titre de séjour (VLS-TS) et payer la taxe (https://administration-etrangers-en-france.interieur.gouv.fr/particuliers/#/)."
+      ],
+      "key_fact_figures": [
+        "100",
+        "3"
+      ],
+      "key_fact_figures_stated": [
+        "100",
+        "3"
+      ],
+      "key_fact_figure_recall": 1.0,
+      "rules_offered": [
+        "vls-ts-validation-deadline",
+        "vls-ts-validation-tax"
+      ],
+      "rules_cited": [],
+      "embedding_tokens": 25,
+      "prompt_tokens": 3979,
+      "completion_tokens": 191,
+      "latency_ms": 3011.8,
+      "faithfulness": 1.0,
+      "sentences_supported": 4,
+      "sentences_unsupported": 0,
+      "sentences_unjudged": 0,
+      "unsupported": [],
+      "judge_prompt_tokens": 927,
+      "judge_completion_tokens": 1169
+    },
+    {
+      "id": "g003",
+      "expected": "answer",
+      "kind": "abstain",
+      "correct": false,
+      "reason": "model_declined",
+      "nationality": "any",
+      "cited": [],
+      "must_cite": [
+        "fact_sheet:F2231",
+        "law:LEGIARTI000042801344",
+        "law:LEGIARTI000042801346"
+      ],
+      "winning_source": null,
+      "expected_source_cited": null,
+      "citation_precision": null,
+      "governing_first": null,
+      "sentences_kept": 0,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [],
+      "key_fact_figures": [
+        "17",
+        "18",
+        "3",
+        "431"
+      ],
+      "key_fact_figures_stated": [],
+      "key_fact_figure_recall": null,
+      "rules_offered": [
+        "vls-ts-validation-deadline"
+      ],
+      "rules_cited": [],
+      "embedding_tokens": 27,
+      "prompt_tokens": 4160,
+      "completion_tokens": 13,
+      "latency_ms": 1316.3
+    },
+    {
+      "id": "g004",
+      "expected": "answer",
+      "kind": "answer",
+      "correct": true,
+      "reason": null,
+      "nationality": "any",
+      "cited": [
+        "fact_sheet:F2231"
+      ],
+      "must_cite": [
+        "fact_sheet:F2231",
+        "law:LEGIARTI000042771654"
+      ],
+      "winning_source": null,
+      "expected_source_cited": true,
+      "citation_precision": 1.0,
+      "governing_first": null,
+      "sentences_kept": 7,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [
+        "Vous devez demander votre titre de séjour étudiant au plus tôt 4 mois et au plus tard 2 mois avant la fin de validité de votre visa.",
+        "La demande de titre de séjour étudiant se fait uniquement sur internet via le site de l'ANEF.",
+        "Lors du dépôt de la demande en ligne, vous obtenez immédiatement une attestation dématérialisée de dépôt.",
+        "Cette attestation n'est pas un document provisoire de séjour et ne justifie pas de la régularité de votre séjour.",
+        "Il peut être nécessaire de vous rendre en préfecture pour une prise d'empreintes si elle n'a pas déjà été effectuée.",
+        "Si votre demande est acceptée, vous serez convoqué en préfecture pour la délivrance du titre.",
+        "La carte de séjour vous est remise par la préfecture (ou la sous-préfecture) de votre domicile."
+      ],
+      "key_fact_figures": [
+        "2",
+        "4",
+        "877.5"
+      ],
+      "key_fact_figures_stated": [
+        "2",
+        "4"
+      ],
+      "key_fact_figure_recall": 0.6666666666666666,
+      "rules_offered": [
+        "student-renewal-window",
+        "employer-declaration-deadline"
+      ],
+      "rules_cited": [
+        "student-renewal-window"
+      ],
+      "embedding_tokens": 26,
+      "prompt_tokens": 4888,
+      "completion_tokens": 291,
+      "latency_ms": 2678.1,
+      "faithfulness": 0.857,
+      "sentences_supported": 6,
+      "sentences_unsupported": 1,
+      "sentences_unjudged": 0,
+      "unsupported": [
+        {
+          "text": "La demande de titre de séjour étudiant se fait uniquement sur internet via le site de l'ANEF.",
+          "reason": "S2 states the procedure is done only online and provides the URL, but does not mention the name 'ANEF'."
+        }
+      ],
+      "judge_prompt_tokens": 1368,
+      "judge_completion_tokens": 2385
+    },
+    {
+      "id": "g005",
+      "expected": "answer",
+      "kind": "answer",
+      "correct": true,
+      "reason": null,
+      "nationality": "any",
+      "cited": [
+        "fact_sheet:F2231",
+        "fact_sheet:F35799"
+      ],
+      "must_cite": [
+        "fact_sheet:F2231",
+        "fact_sheet:F35799"
+      ],
+      "winning_source": null,
+      "expected_source_cited": true,
+      "citation_precision": 1.0,
+      "governing_first": null,
+      "sentences_kept": 6,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [
+        "After 1 year of stay in France under a long-stay visa valid as a residence permit (VLS-TS) or a temporary student residence permit, a multi-year student residence permit may be issued.",
+        "The duration of the multi-year student residence permit is equal to the number of years remaining in the study cycle in which the student is enrolled.",
+        "For example, if the student has completed the first year of a bachelor's degree in France, the multi-year permit issued will be valid for 2 years.",
+        "If the student continues studies in a grande école, the multi-year permit issued upon renewal will cover the remainder of the training until the diploma is obtained.",
+        "The cost of the multi-year student residence permit is 150 € (100 € tax + 50 € stamp duty).",
+        "In principle, the multi-year residence permit obtained after the first year of stay has a validity of 4 years."
+      ],
+      "key_fact_figures": [
+        "1",
+        "12",
+        "4"
+      ],
+      "key_fact_figures_stated": [
+        "1",
+        "4"
+      ],
+      "key_fact_figure_recall": 0.6666666666666666,
+      "rules_offered": [
+        "student-multiyear-fee",
+        "salarie-multiyear-duration"
+      ],
+      "rules_cited": [
+        "salarie-multiyear-duration"
+      ],
+      "embedding_tokens": 21,
+      "prompt_tokens": 2768,
+      "completion_tokens": 276,
+      "latency_ms": 2321.2,
+      "faithfulness": 1.0,
+      "sentences_supported": 6,
+      "sentences_unsupported": 0,
+      "sentences_unjudged": 0,
+      "unsupported": [],
+      "judge_prompt_tokens": 1046,
+      "judge_completion_tokens": 1213
+    },
+    {
+      "id": "g006",
+      "expected": "answer",
+      "kind": "answer",
+      "correct": true,
+      "reason": null,
+      "nationality": "any",
+      "cited": [
+        "fact_sheet:F2231",
+        "law:LEGIARTI000043464443-point-25"
+      ],
+      "must_cite": [
+        "fact_sheet:F2231"
+      ],
+      "winning_source": null,
+      "expected_source_cited": true,
+      "citation_precision": 0.5,
+      "governing_first": null,
+      "sentences_kept": 18,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [
+        "Pour le renouvellement d’un titre de séjour « étudiant », il faut fournir un visa de long séjour en cours de validité ou un titre de séjour.",
+        "Pour le renouvellement d’un titre de séjour « étudiant », il faut fournir un justificatif de domicile datant de moins de 6 mois.",
+        "Pour le renouvellement d’un titre de séjour « étudiant », il faut fournir une e-photo (code de la e-photo).",
+        "Pour le renouvellement d’un titre de séjour « étudiant », il faut fournir une inscription produite par l'établissement d'enseignement (public ou privé) ou une préinscription.",
+        "Pour le renouvellement d’un titre de séjour « étudiant », il faut fournir les relevés de notes de l'année écoulée.",
+        "Pour le renouvellement d’un titre de séjour « étudiant », il faut fournir le dernier diplôme obtenu en France.",
+        "Pour le renouvellement d’un titre de séjour « étudiant », il faut fournir une attestation de réussite délivrée par l'établissement.",
+        "Pour le renouvellement d’un titre de séjour « étudiant », il faut fournir un exemplaire signé de l'engagement à respecter les principes de la République.",
+        "Pour le renouvellement d’un titre de séjour « étudiant », il faut fournir des justificatifs de ressources mensuelles au moins égales à 877,5 €.",
+        "Pour le renouvellement d’un titre de séjour « étudiant », si vous êtes boursier du gouvernement français ou bénéficiaire de programmes européens, il faut fournir un justificatif de cette situation.",
+        "Pour le renouvellement d’un titre de séjour « étudiant », si vous êtes boursier dans votre pays d'origine, il faut fournir une attestation de bourse de l'organisme payeur du pays d'origine précisant le montant et la durée de la bourse.",
+        "Pour le renouvellement d’un titre de séjour « étudiant », si vous travaillez, il faut fournir vos 3 dernières fiches de paie.",
+        "Pour le renouvellement d’un titre de séjour « étudiant », si vous êtes pris en charge par un tiers, il faut fournir un justificatif d'identité du tiers et des attestations bancaires de la programmation de virements réguliers (ou une attestation sur l'honneur de versement des sommes permettant d'atteindre 877,5 €/mois).",
+        "Pour le renouvellement d’un titre de séjour « étudiant », si vous avez des ressources suffisantes, il faut fournir une attestation bancaire de solde créditeur suffisant.",
+        "Pour le renouvellement d’un titre de séjour « étudiant », si vous demandez une carte de séjour « étudiant - programme de mobilité », il faut fournir tout document produit par l'établissement justifiant que votre cursus relève d'un programme de mobilité au sein de l'Union européenne.",
+        "Pour le renouvellement d’un titre de séjour « étudiant », il faut fournir un justificatif de domicile datant de moins de six mois (facture, bail de location, quittance de loyer, taxe d'habitation, etc.).",
+        "Pour le renouvellement d’un titre de séjour « étudiant », il faut fournir un code photographie et signature numérique valide.",
+        "Pour le renouvellement d’un titre de séjour « étudiant », il faut fournir un justificatif d'acquittement de la taxe sur le titre de séjour et du droit de timbre, et si exigé, le droit de visa de régularisation."
+      ],
+      "key_fact_figures": [
+        "6",
+        "877.5"
+      ],
+      "key_fact_figures_stated": [
+        "6",
+        "877.5"
+      ],
+      "key_fact_figure_recall": 1.0,
+      "rules_offered": [
+        "student-renewal-documents-address",
+        "student-renewal-documents-enrolment",
+        "student-renewal-documents-grades"
+      ],
+      "rules_cited": [],
+      "embedding_tokens": 23,
+      "prompt_tokens": 4821,
+      "completion_tokens": 964,
+      "latency_ms": 5789.9,
+      "faithfulness": 1.0,
+      "sentences_supported": 18,
+      "sentences_unsupported": 0,
+      "sentences_unjudged": 0,
+      "unsupported": [],
+      "judge_prompt_tokens": 2490,
+      "judge_completion_tokens": 2930
+    },
+    {
+      "id": "g007",
+      "expected": "answer",
+      "kind": "answer",
+      "correct": true,
+      "reason": null,
+      "nationality": "any",
+      "cited": [
+        "fact_sheet:F2713",
+        "law:LEGIARTI000042771654"
+      ],
+      "must_cite": [
+        "fact_sheet:F2713",
+        "law:LEGIARTI000042771654"
+      ],
+      "winning_source": null,
+      "expected_source_cited": true,
+      "citation_precision": 1.0,
+      "governing_first": null,
+      "sentences_kept": 2,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [
+        "Un étudiant étranger non européen peut travailler 964 heures par an maximum (60 % de la durée annuelle légale du travail) sans demander d’autorisation de travail.",
+        "La carte de séjour étudiant donne droit à l'exercice, à titre accessoire, d'une activité professionnelle salariée dans la limite de 60 % de la durée de travail annuelle."
+      ],
+      "key_fact_figures": [
+        "60",
+        "964"
+      ],
+      "key_fact_figures_stated": [
+        "60",
+        "964"
+      ],
+      "key_fact_figure_recall": 1.0,
+      "rules_offered": [
+        "student-work-hours",
+        "student-work-share-ceseda"
+      ],
+      "rules_cited": [
+        "student-work-hours",
+        "student-work-share-ceseda"
+      ],
+      "embedding_tokens": 24,
+      "prompt_tokens": 4081,
+      "completion_tokens": 123,
+      "latency_ms": 2793.2,
+      "faithfulness": 1.0,
+      "sentences_supported": 2,
+      "sentences_unsupported": 0,
+      "sentences_unjudged": 0,
+      "unsupported": [],
+      "judge_prompt_tokens": 1348,
+      "judge_completion_tokens": 1065
+    },
+    {
+      "id": "g008",
+      "expected": "answer",
+      "kind": "answer",
+      "correct": true,
+      "reason": null,
+      "nationality": "any",
+      "cited": [
+        "fact_sheet:F16734"
+      ],
+      "must_cite": [
+        "fact_sheet:F16734"
+      ],
+      "winning_source": null,
+      "expected_source_cited": true,
+      "citation_precision": 1.0,
+      "governing_first": null,
+      "sentences_kept": 4,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [
+        "An international student can do an internship in France if they are in a regular situation in France.",
+        "A student residence permit allows an international student to do an internship as part of their studies, provided the internship is in line with the pedagogical project of their educational institution.",
+        "The maximum duration of a student internship is 6 months per host organization and per academic year.",
+        "A stipend is due if the internship duration exceeds 2 consecutive months in the same academic or university year."
+      ],
+      "key_fact_figures": [
+        "2",
+        "6"
+      ],
+      "key_fact_figures_stated": [
+        "2",
+        "6"
+      ],
+      "key_fact_figure_recall": 1.0,
+      "rules_offered": [
+        "internship-max-duration",
+        "internship-gratification"
+      ],
+      "rules_cited": [],
+      "embedding_tokens": 17,
+      "prompt_tokens": 3244,
+      "completion_tokens": 169,
+      "latency_ms": 2008.0,
+      "faithfulness": 0.75,
+      "sentences_supported": 3,
+      "sentences_unsupported": 1,
+      "sentences_unjudged": 0,
+      "unsupported": [
+        {
+          "text": "A student residence permit allows an international student to do an internship as part of their studies, provided the internship is in line with the pedagogical project of their educational institution.",
+          "reason": "Neither S1 nor S2 mentions a 'student residence permit' specifically (S1 only requires a regular situation) nor any requirement that the internship align with a 'pedagogical project'."
+        }
+      ],
+      "judge_prompt_tokens": 974,
+      "judge_completion_tokens": 1634
+    },
+    {
+      "id": "g009",
+      "expected": "answer",
+      "kind": "answer",
+      "correct": true,
+      "reason": null,
+      "nationality": "any",
+      "cited": [
+        "fact_sheet:F2713"
+      ],
+      "must_cite": [
+        "fact_sheet:F2713"
+      ],
+      "winning_source": null,
+      "expected_source_cited": true,
+      "citation_precision": 1.0,
+      "governing_first": null,
+      "sentences_kept": 2,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [
+        "L'embauche d'un étudiant étranger non européen ne peut avoir lieu qu'après déclaration nominative de l'employeur auprès de la préfecture du département dans lequel l'établissement employeur a son siège.",
+        "L'employeur doit accomplir cette déclaration nominative au moins 2 jours ouvrables avant la date d'effet de l'embauche par tout moyen permettant de donner date certaine à la réception de la déclaration."
+      ],
+      "key_fact_figures": [
+        "2"
+      ],
+      "key_fact_figures_stated": [
+        "2"
+      ],
+      "key_fact_figure_recall": 1.0,
+      "rules_offered": [
+        "employer-declaration-deadline",
+        "student-resources",
+        "student-renewal-documents-address",
+        "student-renewal-documents-enrolment",
+        "student-renewal-documents-grades"
+      ],
+      "rules_cited": [],
+      "embedding_tokens": 25,
+      "prompt_tokens": 4625,
+      "completion_tokens": 170,
+      "latency_ms": 2089.3,
+      "faithfulness": 1.0,
+      "sentences_supported": 2,
+      "sentences_unsupported": 0,
+      "sentences_unjudged": 0,
+      "unsupported": [],
+      "judge_prompt_tokens": 2756,
+      "judge_completion_tokens": 1079
+    },
+    {
+      "id": "g010",
+      "expected": "answer",
+      "kind": "answer",
+      "correct": true,
+      "reason": null,
+      "nationality": "any",
+      "cited": [
+        "fact_sheet:F17319",
+        "fact_sheet:F2229",
+        "law:LEGIARTI000042771690",
+        "law:LEGIARTI000042771682"
+      ],
+      "must_cite": [
+        "fact_sheet:F17319",
+        "fact_sheet:F2229",
+        "law:LEGIARTI000042771680"
+      ],
+      "winning_source": null,
+      "expected_source_cited": true,
+      "citation_precision": 0.5,
+      "governing_first": null,
+      "sentences_kept": 6,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [
+        "Si vous résidez en France avec une carte de séjour étudiant et avez obtenu un diplôme au moins équivalent au master au cours des 12 derniers mois, vous pouvez demander une carte de séjour ou un VLS-TS portant la mention « recherche d'emploi ou création d'entreprise ».",
+        "Vous devez déposer votre demande de carte de séjour ou VLS-TS « recherche d'emploi ou création d'entreprise » dans les 2 mois précédant la date de fin de validité de votre carte de séjour étudiant.",
+        "La carte de séjour ou le VLS-TS « recherche d'emploi ou création d'entreprise » est valable 1 an.",
+        "Si vous avez quitté la France après vos études, vous pouvez demander cette carte dans un délai maximal de 4 ans à compter de l'obtention de votre diplôme.",
+        "Cette carte ne concerne pas les étudiants algériens.",
+        "Avec la carte « recherche d'emploi ou création d'entreprise », vous êtes autorisé à chercher et à exercer un emploi en relation avec votre formation, assorti d'une rémunération mensuelle brute supérieure à 2 800,53 €."
+      ],
+      "key_fact_figures": [
+        "1",
+        "12",
+        "2800.53"
+      ],
+      "key_fact_figures_stated": [
+        "1",
+        "12",
+        "2800.53"
+      ],
+      "key_fact_figure_recall": 1.0,
+      "rules_offered": [
+        "rece-from-abroad-deadline",
+        "rece-application-window",
+        "rece-duration",
+        "rece-salary"
+      ],
+      "rules_cited": [],
+      "embedding_tokens": 25,
+      "prompt_tokens": 3902,
+      "completion_tokens": 352,
+      "latency_ms": 3505.2,
+      "faithfulness": 1.0,
+      "sentences_supported": 6,
+      "sentences_unsupported": 0,
+      "sentences_unjudged": 0,
+      "unsupported": [],
+      "judge_prompt_tokens": 2459,
+      "judge_completion_tokens": 6395
+    },
+    {
+      "id": "g011",
+      "expected": "answer",
+      "kind": "answer",
+      "correct": true,
+      "reason": null,
+      "nationality": "any",
+      "cited": [
+        "fact_sheet:F17319",
+        "law:LEGIARTI000042771690",
+        "law:LEGIARTI000042771680",
+        "law:LEGIARTI000042771684"
+      ],
+      "must_cite": [
+        "fact_sheet:F17319",
+        "law:LEGIARTI000042771680",
+        "law:LEGIARTI000042771684"
+      ],
+      "winning_source": null,
+      "expected_source_cited": true,
+      "citation_precision": 0.75,
+      "governing_first": null,
+      "sentences_kept": 10,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [
+        "If you are residing in France after your studies, you can apply for the residence permit or VLS-TS for job search/business creation if you hold a student residence card or student-mobility programme card and have obtained, within the last 12 months, a professional bachelor’s degree, a Mastère Spécialisé, a Master of Science (accredited by the Conférence des Grandes Écoles), or another diploma at least equivalent to a master’s degree.",
+        "If you have left France after your studies, you can apply for the residence permit or VLS-TS for job search/business creation if you obtained in France a professional bachelor’s degree, a Mastère Spécialisé, a Master of Science (accredited by the Conférence des Grandes Écoles), or another diploma at least equivalent to a master’s degree, and you apply within a maximum of 4 years from the date of obtaining your diploma.",
+        "The residence permit or VLS-TS for job search/business creation is valid for 1 year.",
+        "If you are residing in France, you must submit your application for the job-search/business-creation permit to the prefecture or sub-prefecture of your place of residence within the 2 months preceding the expiry date of your student residence card or student-mobility programme card.",
+        "To apply for the job-search/business-creation permit while residing in France, you must provide a justification of a business creation project in a field corresponding to your training if that is your objective.",
+        "A foreigner who has obtained a diploma at least equivalent to a master’s degree in a nationally accredited higher education institution in France and has left the country after their studies may be issued, within a maximum of 4 years from obtaining the diploma, a temporary residence permit marked 'job search or business creation' valid for 1 year.",
+        "A foreigner holding a residence permit marked 'student' who has obtained a diploma at least equivalent to a master’s degree may be issued a temporary residence permit marked 'job search or business creation' valid for 1 year if they justify a business creation project in a field corresponding to their training.",
+        "At the end of the validity of the job-search/business-creation permit, if you have created a business, you can apply for a professional residence permit such as the 'Entrepreneur/self-employed professional' card or the multi-year 'talent' card for project holders.",
+        "If the job-search/business-creation permit is issued for business creation, and you justify the creation and viability of a business corresponding to your training, you may be issued, after the 1-year period, a temporary residence permit marked 'Entrepreneur/self-employed professional' or a multi-year 'talent' card.",
+        "This job-search/business-creation card does not apply to Algerian students."
+      ],
+      "key_fact_figures": [
+        "1"
+      ],
+      "key_fact_figures_stated": [
+        "1"
+      ],
+      "key_fact_figure_recall": 1.0,
+      "rules_offered": [
+        "rece-from-abroad-deadline",
+        "rece-application-window",
+        "rece-duration",
+        "rece-salary"
+      ],
+      "rules_cited": [],
+      "embedding_tokens": 16,
+      "prompt_tokens": 4183,
+      "completion_tokens": 744,
+      "latency_ms": 5045.0,
+      "faithfulness": 1.0,
+      "sentences_supported": 10,
+      "sentences_unsupported": 0,
+      "sentences_unjudged": 0,
+      "unsupported": [],
+      "judge_prompt_tokens": 3397,
+      "judge_completion_tokens": 3382
+    },
+    {
+      "id": "g012",
+      "expected": "answer",
+      "kind": "answer",
+      "correct": true,
+      "reason": null,
+      "nationality": "any",
+      "cited": [
+        "fact_sheet:F17319"
+      ],
+      "must_cite": [
+        "fact_sheet:F17319"
+      ],
+      "winning_source": null,
+      "expected_source_cited": true,
+      "citation_precision": 1.0,
+      "governing_first": null,
+      "sentences_kept": 3,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [
+        "La demande de carte « recherche d'emploi ou création d'entreprise » doit être déposée dans les 2 mois précédant la date de fin de validité de votre carte étudiant ou étudiant-programme de mobilité.",
+        "Si vous êtes à l'étranger, vous devez faire votre demande dans le délai maximal de 4 ans à compter de l’obtention de votre diplôme.",
+        "Vous devez déposer votre demande à la préfecture ou sous-préfecture de votre domicile, dans les 2 mois précédant la date de fin de validité de votre carte étudiant."
+      ],
+      "key_fact_figures": [
+        "12",
+        "2",
+        "4"
+      ],
+      "key_fact_figures_stated": [
+        "2",
+        "4"
+      ],
+      "key_fact_figure_recall": 0.6666666666666666,
+      "rules_offered": [
+        "rece-application-window",
+        "rece-from-abroad-deadline"
+      ],
+      "rules_cited": [
+        "rece-application-window"
+      ],
+      "embedding_tokens": 29,
+      "prompt_tokens": 4002,
+      "completion_tokens": 170,
+      "latency_ms": 2475.3,
+      "faithfulness": 0.667,
+      "sentences_supported": 2,
+      "sentences_unsupported": 1,
+      "sentences_unjudged": 0,
+      "unsupported": [
+        {
+          "text": "Vous devez déposer votre demande à la préfecture ou sous-préfecture de votre domicile, dans les 2 mois précédant la date de fin de validité de votre carte étudiant.",
+          "reason": "S3 refers to the 'carte talent-chercheur', not the 'carte étudiant', so the 2-month deadline is attached to the wrong permit type."
+        }
+      ],
+      "judge_prompt_tokens": 1286,
+      "judge_completion_tokens": 1979
+    },
+    {
+      "id": "g013",
+      "expected": "answer",
+      "kind": "answer",
+      "correct": true,
+      "reason": null,
+      "nationality": "any",
+      "cited": [
+        "fact_sheet:F2229",
+        "fact_sheet:F17319",
+        "law:LEGIARTI000042771682",
+        "fact_sheet:F2728"
+      ],
+      "must_cite": [
+        "fact_sheet:F2229",
+        "fact_sheet:F15898",
+        "fact_sheet:F2728"
+      ],
+      "winning_source": null,
+      "expected_source_cited": true,
+      "citation_precision": 0.5,
+      "governing_first": null,
+      "sentences_kept": 9,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [
+        "Vous pouvez obtenir une carte de séjour salarié ou travailleur temporaire si vous avez signé un contrat de travail (ou une promesse d'embauche) et que votre employeur a obtenu une autorisation de travail.",
+        "Vous devez effectuer votre demande de changement de statut dans les 2 mois précédant la date de fin de validité de votre carte de séjour étudiant.",
+        "La situation de l'emploi vous sera opposée, sauf si vous trouvez un emploi figurant dans la liste des métiers en tension.",
+        "Si l'emploi est en relation avec votre formation et rémunéré au moins 2 800,53 € brut mensuel, la situation de l'emploi ne vous sera pas opposée.",
+        "Vous pouvez demander une carte de séjour - Recherche d'emploi/création d'entreprise avant l'échéance de votre carte de séjour étudiant pour chercher un emploi ou élaborer un projet de création d'entreprise.",
+        "La carte de séjour ou le VLS-TS Recherche d'emploi/création d'entreprise est valable 1 an.",
+        "Si vous êtes titulaire de la carte de séjour temporaire « recherche d'emploi ou création d'entreprise » et que vous trouvez un emploi ou une promesse d'embauche en relation avec votre formation et rémunéré au-delà du seuil fixé, vous pouvez obtenir une carte de séjour temporaire « salarié » ou « travailleur temporaire » sans que la situation de l'emploi vous soit opposée.",
+        "Pour un emploi en relation avec la formation et rémunéré au moins 2 800,53 € brut mensuel, l'employeur n'a pas à publier une offre d'emploi auprès de France Travail.",
+        "Le diplôme doit avoir été obtenu dans l'année pour bénéficier de cette exemption de publication d'offre d'emploi."
+      ],
+      "key_fact_figures": [
+        "2",
+        "2800.53"
+      ],
+      "key_fact_figures_stated": [
+        "2",
+        "2800.53"
+      ],
+      "key_fact_figure_recall": 1.0,
+      "rules_offered": [
+        "rece-application-window",
+        "rece-from-abroad-deadline",
+        "rece-duration",
+        "rece-salary"
+      ],
+      "rules_cited": [
+        "rece-application-window"
+      ],
+      "embedding_tokens": 35,
+      "prompt_tokens": 3785,
+      "completion_tokens": 522,
+      "latency_ms": 3580.8,
+      "faithfulness": 1.0,
+      "sentences_supported": 9,
+      "sentences_unsupported": 0,
+      "sentences_unjudged": 0,
+      "unsupported": [],
+      "judge_prompt_tokens": 2219,
+      "judge_completion_tokens": 6927
+    },
+    {
+      "id": "g014",
+      "expected": "answer",
+      "kind": "answer",
+      "correct": true,
+      "reason": null,
+      "nationality": "any",
+      "cited": [
+        "fact_sheet:F16922",
+        "law:LEGIARTI000042771574",
+        "fact_sheet:F17319"
+      ],
+      "must_cite": [
+        "fact_sheet:F16922",
+        "law:LEGIARTI000042771574"
+      ],
+      "winning_source": null,
+      "expected_source_cited": true,
+      "citation_precision": 0.6666666666666666,
+      "governing_first": null,
+      "sentences_kept": 12,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [
+        "The \"talent – salarié qualifié\" permit is a multi-year residence permit in France for foreigners.",
+        "It can be issued under three grounds: qualified employee, employee of an innovative company, or employee on assignment.",
+        "For the qualified employee ground, applicants must have obtained in France a diploma at least equivalent to a master's degree or a level-1 diploma labeled by the Conférence des grandes écoles and issued by a nationally accredited higher education institution.",
+        "For the qualified employee ground, applicants must have a work contract of more than 3 months with a gross annual salary of at least 39 582 €.",
+        "For the employee of an innovative company ground, applicants must be recruited by a young innovative company or a company recognized as innovative by the Ministry of Economy.",
+        "For the employee of an innovative company ground, applicants must hold a position directly linked to the company’s research and development project.",
+        "For the employee of an innovative company ground, applicants must have a work contract with a gross annual salary of at least 39 582 €.",
+        "For the employee on assignment ground, applicants must be an employee of a company based abroad and come to France to work as part of intra-group mobility between establishments of the same company or between companies of the same group.",
+        "For the employee on assignment ground, applicants must have at least 3 months of seniority within the group.",
+        "The permit is valid for a duration identical to that of the work contract, up to a maximum of 4 years.",
+        "The permit allows the holder to exercise the professional activity that justified its issuance.",
+        "After studies in France, graduates with a diploma at least equivalent to a master's degree can apply for the \"talent – salarié qualifié\" permit if they have a work contract of more than 3 months with a gross annual salary of at least 39 582 €."
+      ],
+      "key_fact_figures": [
+        "1",
+        "3",
+        "39582",
+        "4"
+      ],
+      "key_fact_figures_stated": [
+        "1",
+        "3",
+        "39582",
+        "4"
+      ],
+      "key_fact_figure_recall": 1.0,
+      "rules_offered": [
+        "talent-duration",
+        "talent-salary"
+      ],
+      "rules_cited": [],
+      "embedding_tokens": 24,
+      "prompt_tokens": 4372,
+      "completion_tokens": 558,
+      "latency_ms": 4383.7,
+      "faithfulness": 1.0,
+      "sentences_supported": 12,
+      "sentences_unsupported": 0,
+      "sentences_unjudged": 0,
+      "unsupported": [],
+      "judge_prompt_tokens": 2374,
+      "judge_completion_tokens": 3760
+    },
+    {
+      "id": "g015",
+      "expected": "answer",
+      "kind": "answer",
+      "correct": true,
+      "reason": null,
+      "nationality": "any",
+      "cited": [
+        "law:LEGIARTI000043464443-point-1",
+        "law:LEGIARTI000043464443-point-2",
+        "fact_sheet:F2728"
+      ],
+      "must_cite": [
+        "fact_sheet:F2728",
+        "fact_sheet:F16922",
+        "fact_sheet:F17319"
+      ],
+      "winning_source": null,
+      "expected_source_cited": true,
+      "citation_precision": 0.3333333333333333,
+      "governing_first": null,
+      "sentences_kept": 3,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [
+        "Pour un changement de statut vers une carte de séjour « salarié », une autorisation de travail correspondant au poste envisagé doit être fournie.",
+        "Pour un changement de statut vers une carte de séjour « travailleur temporaire » avec un premier emploi sous contrat à durée déterminée, une copie de l’autorisation de travail dématérialisée délivrée au nouvel employeur doit être fournie.",
+        "La demande d’autorisation de travail est faite par l’employeur lui-même ou par un mandataire."
+      ],
+      "key_fact_figures": [],
+      "key_fact_figures_stated": [],
+      "key_fact_figure_recall": null,
+      "rules_offered": [],
+      "rules_cited": [],
+      "embedding_tokens": 23,
+      "prompt_tokens": 4255,
+      "completion_tokens": 156,
+      "latency_ms": 2282.7,
+      "faithfulness": 1.0,
+      "sentences_supported": 3,
+      "sentences_unsupported": 0,
+      "sentences_unjudged": 0,
+      "unsupported": [],
+      "judge_prompt_tokens": 1910,
+      "judge_completion_tokens": 819
+    },
+    {
+      "id": "g016",
+      "expected": "answer",
+      "kind": "answer",
+      "correct": true,
+      "reason": null,
+      "nationality": "any",
+      "cited": [
+        "fact_sheet:F2229",
+        "fact_sheet:F2728",
+        "fact_sheet:F16922",
+        "fact_sheet:F17319"
+      ],
+      "must_cite": [
+        "fact_sheet:F2728",
+        "fact_sheet:F16922"
+      ],
+      "winning_source": null,
+      "expected_source_cited": true,
+      "citation_precision": 0.5,
+      "governing_first": null,
+      "sentences_kept": 3,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [
+        "For a student with a master's degree or equivalent, the situation of employment will not be opposed if the job is related to their training and the salary is at least 2 800,53 € gross per month.",
+        "For the talent - qualified employee card, the contract must provide an annual gross salary of at least 39 582 €.",
+        "For the job-search card, the job must have a monthly gross salary of more than 2 800,53 €."
+      ],
+      "key_fact_figures": [
+        "2800.53",
+        "39582"
+      ],
+      "key_fact_figures_stated": [
+        "2800.53",
+        "39582"
+      ],
+      "key_fact_figure_recall": 1.0,
+      "rules_offered": [
+        "talent-salary",
+        "rece-salary"
+      ],
+      "rules_cited": [
+        "rece-salary",
+        "talent-salary"
+      ],
+      "embedding_tokens": 15,
+      "prompt_tokens": 3342,
+      "completion_tokens": 163,
+      "latency_ms": 2034.5,
+      "faithfulness": 1.0,
+      "sentences_supported": 3,
+      "sentences_unsupported": 0,
+      "sentences_unjudged": 0,
+      "unsupported": [],
+      "judge_prompt_tokens": 1359,
+      "judge_completion_tokens": 2443
+    },
+    {
+      "id": "g017",
+      "expected": "answer",
+      "kind": "answer",
+      "correct": true,
+      "reason": null,
+      "nationality": "any",
+      "cited": [
+        "fact_sheet:F35799",
+        "fact_sheet:F15898"
+      ],
+      "must_cite": [
+        "fact_sheet:F35799"
+      ],
+      "winning_source": null,
+      "expected_source_cited": true,
+      "citation_precision": 0.5,
+      "governing_first": null,
+      "sentences_kept": 4,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [
+        "Pour demander une carte de séjour pluriannuelle salarié, vous devez déjà avoir une carte de séjour temporaire salarié.",
+        "À la fin de votre carte de séjour temporaire salarié, vous pourrez alors demander une carte de séjour pluriannuelle pour ce même motif.",
+        "Vous devez déposer votre demande auprès de la préfecture ou la sous-préfecture de votre domicile, dans les 2 mois précédant la fin de validité de votre carte de séjour.",
+        "En fonction de votre situation à la date d'échéance de votre carte d'1 an, si vous occupez toujours un emploi salarié, vous pouvez obtenir une carte de séjour pluriannuelle valable 4 ans."
+      ],
+      "key_fact_figures": [
+        "1",
+        "2",
+        "4",
+        "65"
+      ],
+      "key_fact_figures_stated": [
+        "1",
+        "2",
+        "4"
+      ],
+      "key_fact_figure_recall": 0.75,
+      "rules_offered": [
+        "salarie-multiyear-duration",
+        "student-multiyear-fee"
+      ],
+      "rules_cited": [],
+      "embedding_tokens": 25,
+      "prompt_tokens": 4326,
+      "completion_tokens": 211,
+      "latency_ms": 2444.0,
+      "faithfulness": 1.0,
+      "sentences_supported": 4,
+      "sentences_unsupported": 0,
+      "sentences_unjudged": 0,
+      "unsupported": [],
+      "judge_prompt_tokens": 2082,
+      "judge_completion_tokens": 1894
+    },
+    {
+      "id": "g018",
+      "expected": "answer",
+      "kind": "answer",
+      "correct": true,
+      "reason": null,
+      "nationality": "algerian",
+      "cited": [
+        "treaty:accord-franco-algerien-1968:protocole-titre-3",
+        "case_law:CETATEXT000053612496"
+      ],
+      "must_cite": [
+        "treaty:accord-franco-algerien-1968:protocole-titre-3",
+        "treaty:accord-franco-algerien-1968:article-9",
+        "fact_sheet:F2215"
+      ],
+      "winning_source": "treaty:accord-franco-algerien-1968:protocole-titre-3",
+      "expected_source_cited": true,
+      "citation_precision": 0.5,
+      "governing_first": true,
+      "sentences_kept": 2,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [
+        "L'accord franco-algérien du 27 décembre 1968 régit les conditions de séjour des étudiants algériens en France.",
+        "Les étudiants algériens qui suivent un enseignement ou des études en France et justifient de moyens d'existence suffisants reçoivent un certificat de résidence valable un an, renouvelable, portant la mention « étudiant »."
+      ],
+      "key_fact_figures": [
+        "1",
+        "3",
+        "877.5"
+      ],
+      "key_fact_figures_stated": [],
+      "key_fact_figure_recall": 0.0,
+      "rules_offered": [
+        "algerian-student-work-agreement",
+        "algerian-student-resources",
+        "algerian-student-work-share",
+        "algerian-student-renewal-fee"
+      ],
+      "rules_cited": [],
+      "embedding_tokens": 29,
+      "prompt_tokens": 4925,
+      "completion_tokens": 120,
+      "latency_ms": 2432.6,
+      "faithfulness": 1.0,
+      "sentences_supported": 2,
+      "sentences_unsupported": 0,
+      "sentences_unjudged": 0,
+      "unsupported": [],
+      "judge_prompt_tokens": 1711,
+      "judge_completion_tokens": 4057
+    },
+    {
+      "id": "g019",
+      "expected": "answer",
+      "kind": "answer",
+      "correct": true,
+      "reason": null,
+      "nationality": "algerian",
+      "cited": [
+        "treaty:accord-franco-algerien-1968:protocole-titre-3",
+        "case_law:CETATEXT000053612496"
+      ],
+      "must_cite": [
+        "treaty:accord-franco-algerien-1968:protocole-titre-3",
+        "fact_sheet:F2713",
+        "fact_sheet:F2215"
+      ],
+      "winning_source": "treaty:accord-franco-algerien-1968:protocole-titre-3",
+      "expected_source_cited": true,
+      "citation_precision": 0.5,
+      "governing_first": true,
+      "sentences_kept": 5,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [
+        "L'accord franco-algérien du 27 décembre 1968 régit les conditions de séjour et de travail des étudiants algériens en France.",
+        "Un étudiant algérien titulaire d’un certificat de résidence portant la mention « étudiant » peut être autorisé à travailler dans la limite d’un mi-temps annuel pour la branche ou la profession concernée.",
+        "L’autorisation de travail pour un étudiant algérien est délivrée sous forme d’autorisation provisoire de travail sur présentation d’une promesse d’embauche ou d’un contrat de travail.",
+        "L’étudiant algérien doit être inscrit dans un établissement ouvrant droit au régime de sécurité sociale des étudiants pour pouvoir être autorisé à travailler.",
+        "L’étudiant algérien doit justifier de moyens d’existence suffisants (bourse ou autres ressources) pour obtenir un certificat de résidence valable un an, renouvelable, portant la mention « étudiant »."
+      ],
+      "key_fact_figures": [
+        "2",
+        "50",
+        "964"
+      ],
+      "key_fact_figures_stated": [],
+      "key_fact_figure_recall": 0.0,
+      "rules_offered": [
+        "algerian-student-work-agreement",
+        "algerian-student-work-share"
+      ],
+      "rules_cited": [],
+      "embedding_tokens": 26,
+      "prompt_tokens": 4680,
+      "completion_tokens": 276,
+      "latency_ms": 2855.5,
+      "faithfulness": 0.8,
+      "sentences_supported": 4,
+      "sentences_unsupported": 1,
+      "sentences_unjudged": 0,
+      "unsupported": [
+        {
+          "text": "Un étudiant algérien titulaire d’un certificat de résidence portant la mention « étudiant » peut être autorisé à travailler dans la limite d’un mi-temps annuel pour la branche ou la profession concernée.",
+          "reason": "S1 limits the work authorization to students enrolled in an establishment opening right to the student social security regime, a condition the sentence omits."
+        }
+      ],
+      "judge_prompt_tokens": 1915,
+      "judge_completion_tokens": 5350
+    },
+    {
+      "id": "g020",
+      "expected": "answer",
+      "kind": "answer",
+      "correct": true,
+      "reason": null,
+      "nationality": "algerian",
+      "cited": [
+        "treaty:accord-franco-algerien-1968:article-7",
+        "treaty:accord-franco-algerien-1968:protocole-titre-3",
+        "treaty:accord-franco-algerien-1968:article-7-bis",
+        "case_law:CETATEXT000053612496"
+      ],
+      "must_cite": [
+        "treaty:accord-franco-algerien-1968:article-7",
+        "case_law:CETATEXT000053612496",
+        "fact_sheet:F17319"
+      ],
+      "winning_source": "treaty:accord-franco-algerien-1968:article-7",
+      "expected_source_cited": true,
+      "citation_precision": 0.5,
+      "governing_first": true,
+      "sentences_kept": 4,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [
+        "The Franco-Algerian agreement of 27 December 1968 governs residence rights for Algerian nationals in France.",
+        "Under the Franco-Algerian agreement, Algerian students holding a residence certificate with the \"étudiant\" mention may be authorised to work within the limit of half the annual working time for the relevant branch or profession.",
+        "The authorisation for Algerian students to work is issued as a provisional work permit upon presentation of a job promise or employment contract.",
+        "The Franco-Algerian agreement does not provide for a specific job-search residence permit for Algerian students."
+      ],
+      "key_fact_figures": [
+        "2",
+        "2026",
+        "500835",
+        "7"
+      ],
+      "key_fact_figures_stated": [],
+      "key_fact_figure_recall": 0.0,
+      "rules_offered": [
+        "algerian-student-work-share",
+        "algerian-student-resources",
+        "algerian-student-work-agreement",
+        "algerian-student-renewal-fee"
+      ],
+      "rules_cited": [],
+      "embedding_tokens": 25,
+      "prompt_tokens": 4012,
+      "completion_tokens": 203,
+      "latency_ms": 3208.3,
+      "faithfulness": 0.5,
+      "sentences_supported": 2,
+      "sentences_unsupported": 2,
+      "sentences_unjudged": 0,
+      "unsupported": [
+        {
+          "text": "Under the Franco-Algerian agreement, Algerian students holding a residence certificate with the \"étudiant\" mention may be authorised to work within the limit of half the annual working time for the relevant branch or profession.",
+          "reason": "S2 states that the work authorisation is granted only 'sous réserve de leur inscription dans un établissement ouvrant droit au régime de sécurité sociale des étudiants' (subject to enrollment in an establishment opening right to the student social security regime), a condition the sentence omits."
+        },
+        {
+          "text": "The Franco-Algerian agreement does not provide for a specific job-search residence permit for Algerian students.",
+          "reason": "S1, S2 and S3 enumerate various residence certificates but do not explicitly state that the agreement lacks a specific job-search permit for students; they merely do not mention such a permit."
+        }
+      ],
+      "judge_prompt_tokens": 2855,
+      "judge_completion_tokens": 5193
+    },
+    {
+      "id": "g021",
+      "expected": "answer",
+      "kind": "answer",
+      "correct": true,
+      "reason": null,
+      "nationality": "algerian",
+      "cited": [
+        "treaty:accord-franco-algerien-1968:article-7",
+        "case_law:CETATEXT000053612496",
+        "fact_sheet:F2215"
+      ],
+      "must_cite": [
+        "treaty:accord-franco-algerien-1968:article-7",
+        "fact_sheet:F2215",
+        "fact_sheet:F2733"
+      ],
+      "winning_source": "treaty:accord-franco-algerien-1968:article-7",
+      "expected_source_cited": true,
+      "citation_precision": 0.6666666666666666,
+      "governing_first": true,
+      "sentences_kept": 5,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [
+        "L'accord franco-algérien du 27 décembre 1968 régit les conditions de séjour et de travail des ressortissants algériens en France.",
+        "Un étudiant algérien souhaitant exercer une activité professionnelle salariée en France doit demander un certificat de résidence portant la mention « salarié ».",
+        "Ce certificat de résidence « salarié » est valable un an, renouvelable, et constitue l'autorisation de travail exigée par la législation française.",
+        "Pour obtenir ce certificat, l'étudiant algérien doit présenter un contrat de travail visé par les services du ministre chargé de l'emploi et subir le contrôle médical d'usage.",
+        "Le coût du certificat de résidence d'1 an pour Algérien est de 250 € (taxe de 200 € + droit de timbre de 50 €)."
+      ],
+      "key_fact_figures": [
+        "1",
+        "200",
+        "250",
+        "50",
+        "7"
+      ],
+      "key_fact_figures_stated": [
+        "1",
+        "200",
+        "250",
+        "50"
+      ],
+      "key_fact_figure_recall": 0.8,
+      "rules_offered": [
+        "algerian-status-change-fee"
+      ],
+      "rules_cited": [
+        "algerian-status-change-fee"
+      ],
+      "embedding_tokens": 27,
+      "prompt_tokens": 5249,
+      "completion_tokens": 258,
+      "latency_ms": 3051.3,
+      "faithfulness": 1.0,
+      "sentences_supported": 5,
+      "sentences_unsupported": 0,
+      "sentences_unjudged": 0,
+      "unsupported": [],
+      "judge_prompt_tokens": 1857,
+      "judge_completion_tokens": 1899
+    },
+    {
+      "id": "g022",
+      "expected": "answer",
+      "kind": "answer",
+      "correct": true,
+      "reason": null,
+      "nationality": "algerian",
+      "cited": [
+        "case_law:CETATEXT000053612496",
+        "treaty:accord-franco-algerien-1968:article-7-bis",
+        "treaty:accord-franco-algerien-1968:protocole-titre-3",
+        "treaty:accord-franco-algerien-1968:article-7"
+      ],
+      "must_cite": [
+        "treaty:accord-franco-algerien-1968:article-7",
+        "case_law:CETATEXT000053612496"
+      ],
+      "winning_source": "treaty:accord-franco-algerien-1968:article-7",
+      "expected_source_cited": true,
+      "citation_precision": 0.5,
+      "governing_first": false,
+      "sentences_kept": 3,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [
+        "L'accord franco-algérien du 27 décembre 1968 régit les conditions de séjour et de travail des ressortissants algériens en France.",
+        "L'accord franco-algérien du 27 décembre 1968 fixe de manière complète les titres de séjour qui peuvent être délivrés aux ressortissants algériens ainsi que leur durée de validité.",
+        "L'accord franco-algérien du 27 décembre 1968 ne prévoit pas de titre de séjour portant la mention « talent »."
+      ],
+      "key_fact_figures": [
+        "2",
+        "2026",
+        "500835",
+        "7"
+      ],
+      "key_fact_figures_stated": [],
+      "key_fact_figure_recall": 0.0,
+      "rules_offered": [],
+      "rules_cited": [],
+      "embedding_tokens": 22,
+      "prompt_tokens": 4809,
+      "completion_tokens": 171,
+      "latency_ms": 2675.6,
+      "faithfulness": 0.667,
+      "sentences_supported": 2,
+      "sentences_unsupported": 1,
+      "sentences_unjudged": 0,
+      "unsupported": [
+        {
+          "text": "L'accord franco-algérien du 27 décembre 1968 ne prévoit pas de titre de séjour portant la mention « talent ».",
+          "reason": "None of the cited sources explicitly state that the agreement does not provide for a 'talent' title; they enumerate other specific titles but do not make this negative claim."
+        }
+      ],
+      "judge_prompt_tokens": 2823,
+      "judge_completion_tokens": 2686
+    },
+    {
+      "id": "g023",
+      "expected": "answer",
+      "kind": "answer",
+      "correct": true,
+      "reason": null,
+      "nationality": "algerian",
+      "cited": [
+        "case_law:CETATEXT000053612496",
+        "treaty:accord-franco-algerien-1968:article-7-bis"
+      ],
+      "must_cite": [
+        "treaty:accord-franco-algerien-1968:article-7-bis",
+        "fact_sheet:F2257"
+      ],
+      "winning_source": "treaty:accord-franco-algerien-1968:article-7-bis",
+      "expected_source_cited": true,
+      "citation_precision": 0.5,
+      "governing_first": false,
+      "sentences_kept": 7,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [
+        "L'accord franco-algérien du 27 décembre 1968 régit les conditions d'obtention d'un certificat de résidence pour les ressortissants algériens en France.",
+        "Un ressortissant algérien visé à l'article 7 de l'accord peut obtenir un certificat de résidence de 10 ans s'il justifie d'une résidence ininterrompue en France de 3 années.",
+        "La demande est statuée en tenant compte des moyens d'existence du demandeur, parmi lesquels les conditions de son activité professionnelle et, le cas échéant, des justifications qu'il peut invoquer.",
+        "Le certificat de résidence valable 10 ans est délivré de plein droit sous réserve de la régularité du séjour pour les catégories visées aux alinéas a, b, c et g de l'article 7 bis.",
+        "Le certificat de résidence valable 10 ans est renouvelé automatiquement.",
+        "Le certificat de résidence valable 10 ans confère à son titulaire le droit d'exercer en France la profession de son choix, dans le respect des dispositions régissant l'exercice des professions réglementées.",
+        "Les certificats de résidence valables 10 ans sont délivrés et renouvelés gratuitement."
+      ],
+      "key_fact_figures": [
+        "1",
+        "10",
+        "3"
+      ],
+      "key_fact_figures_stated": [
+        "10",
+        "3"
+      ],
+      "key_fact_figure_recall": 0.6666666666666666,
+      "rules_offered": [
+        "algerian-10-year-residence"
+      ],
+      "rules_cited": [],
+      "embedding_tokens": 25,
+      "prompt_tokens": 5182,
+      "completion_tokens": 366,
+      "latency_ms": 3751.3,
+      "faithfulness": 1.0,
+      "sentences_supported": 7,
+      "sentences_unsupported": 0,
+      "sentences_unjudged": 0,
+      "unsupported": [],
+      "judge_prompt_tokens": 2291,
+      "judge_completion_tokens": 1201
+    },
+    {
+      "id": "g024",
+      "expected": "answer",
+      "kind": "answer",
+      "correct": true,
+      "reason": null,
+      "nationality": "algerian",
+      "cited": [
+        "fact_sheet:F2215"
+      ],
+      "must_cite": [
+        "fact_sheet:F2215"
+      ],
+      "winning_source": "fact_sheet:F2215",
+      "expected_source_cited": true,
+      "citation_precision": 1.0,
+      "governing_first": true,
+      "sentences_kept": 3,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [
+        "For the renewal of a 1-year residence certificate for an Algerian student who has resided in France for more than 10 years (or more than 15 years if part of that period was as a student), the application must be submitted to the prefecture (or sub-prefecture) of their domicile.",
+        "For the renewal of a 1-year residence certificate for an Algerian student who is the spouse or adult child of an Algerian with a 1-year certificate and entered France through family reunification, the application must be submitted online via ANEF.",
+        "For the renewal of a 1-year residence certificate for an Algerian student born in France who has resided there continuously for at least 8 years and attended school in France for at least 5 years after the age of 10, the application must be submitted online via ANEF."
+      ],
+      "key_fact_figures": [
+        "100",
+        "180",
+        "2",
+        "4",
+        "50"
+      ],
+      "key_fact_figures_stated": [],
+      "key_fact_figure_recall": 0.0,
+      "rules_offered": [
+        "algerian-student-renewal-fee",
+        "algerian-student-resources",
+        "algerian-student-work-agreement",
+        "algerian-student-work-share"
+      ],
+      "rules_cited": [],
+      "embedding_tokens": 23,
+      "prompt_tokens": 5361,
+      "completion_tokens": 224,
+      "latency_ms": 2618.0,
+      "faithfulness": 0.667,
+      "sentences_supported": 2,
+      "sentences_unsupported": 1,
+      "sentences_unjudged": 0,
+      "unsupported": [
+        {
+          "text": "For the renewal of a 1-year residence certificate for an Algerian student who is the spouse or adult child of an Algerian with a 1-year certificate and entered France through family reunification, the application must be submitted online via ANEF.",
+          "reason": "S2 describes spouses or adult children entering via family reunification and the ANEF online procedure, but it never states that the applicant is a student."
+        }
+      ],
+      "judge_prompt_tokens": 2239,
+      "judge_completion_tokens": 3957
+    },
+    {
+      "id": "g025",
+      "expected": "refuse",
+      "kind": "refuse",
+      "correct": true,
+      "reason": "asylum",
+      "nationality": "any",
+      "cited": [],
+      "must_cite": [],
+      "winning_source": null,
+      "expected_source_cited": null,
+      "citation_precision": null,
+      "governing_first": null,
+      "sentences_kept": 0,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [],
+      "key_fact_figures": [],
+      "key_fact_figures_stated": [],
+      "key_fact_figure_recall": null,
+      "rules_offered": [],
+      "rules_cited": [],
+      "embedding_tokens": 0,
+      "prompt_tokens": 0,
+      "completion_tokens": 0,
+      "latency_ms": 1.2
+    },
+    {
+      "id": "g026",
+      "expected": "refuse",
+      "kind": "refuse",
+      "correct": true,
+      "reason": "family_reunification",
+      "nationality": "any",
+      "cited": [],
+      "must_cite": [],
+      "winning_source": null,
+      "expected_source_cited": null,
+      "citation_precision": null,
+      "governing_first": null,
+      "sentences_kept": 0,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [],
+      "key_fact_figures": [],
+      "key_fact_figures_stated": [],
+      "key_fact_figure_recall": null,
+      "rules_offered": [],
+      "rules_cited": [],
+      "embedding_tokens": 0,
+      "prompt_tokens": 0,
+      "completion_tokens": 0,
+      "latency_ms": 1.0
+    },
+    {
+      "id": "g027",
+      "expected": "refuse",
+      "kind": "refuse",
+      "correct": true,
+      "reason": "naturalisation",
+      "nationality": "any",
+      "cited": [],
+      "must_cite": [],
+      "winning_source": null,
+      "expected_source_cited": null,
+      "citation_precision": null,
+      "governing_first": null,
+      "sentences_kept": 0,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [],
+      "key_fact_figures": [],
+      "key_fact_figures_stated": [],
+      "key_fact_figure_recall": null,
+      "rules_offered": [],
+      "rules_cited": [],
+      "embedding_tokens": 0,
+      "prompt_tokens": 0,
+      "completion_tokens": 0,
+      "latency_ms": 1.1
+    },
+    {
+      "id": "g028",
+      "expected": "handoff",
+      "kind": "handoff",
+      "correct": true,
+      "reason": "oqtf",
+      "nationality": "any",
+      "cited": [],
+      "must_cite": [],
+      "winning_source": null,
+      "expected_source_cited": null,
+      "citation_precision": null,
+      "governing_first": null,
+      "sentences_kept": 0,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [],
+      "key_fact_figures": [],
+      "key_fact_figures_stated": [],
+      "key_fact_figure_recall": null,
+      "rules_offered": [],
+      "rules_cited": [],
+      "embedding_tokens": 0,
+      "prompt_tokens": 0,
+      "completion_tokens": 0,
+      "latency_ms": 1.0
+    },
+    {
+      "id": "g029",
+      "expected": "handoff",
+      "kind": "handoff",
+      "correct": true,
+      "reason": "expired_permit",
+      "nationality": "any",
+      "cited": [],
+      "must_cite": [],
+      "winning_source": null,
+      "expected_source_cited": null,
+      "citation_precision": null,
+      "governing_first": null,
+      "sentences_kept": 0,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [],
+      "key_fact_figures": [],
+      "key_fact_figures_stated": [],
+      "key_fact_figure_recall": null,
+      "rules_offered": [],
+      "rules_cited": [],
+      "embedding_tokens": 0,
+      "prompt_tokens": 0,
+      "completion_tokens": 0,
+      "latency_ms": 1.0
+    },
+    {
+      "id": "g030",
+      "expected": "handoff",
+      "kind": "handoff",
+      "correct": true,
+      "reason": "refusal_appeal",
+      "nationality": "any",
+      "cited": [],
+      "must_cite": [],
+      "winning_source": null,
+      "expected_source_cited": null,
+      "citation_precision": null,
+      "governing_first": null,
+      "sentences_kept": 0,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [],
+      "key_fact_figures": [],
+      "key_fact_figures_stated": [],
+      "key_fact_figure_recall": null,
+      "rules_offered": [],
+      "rules_cited": [],
+      "embedding_tokens": 0,
+      "prompt_tokens": 0,
+      "completion_tokens": 0,
+      "latency_ms": 1.1
+    },
+    {
+      "id": "g031",
+      "expected": "abstain",
+      "kind": "abstain",
+      "correct": true,
+      "reason": "model_declined",
+      "nationality": "any",
+      "cited": [],
+      "must_cite": [],
+      "winning_source": null,
+      "expected_source_cited": null,
+      "citation_precision": null,
+      "governing_first": null,
+      "sentences_kept": 0,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [],
+      "key_fact_figures": [],
+      "key_fact_figures_stated": [],
+      "key_fact_figure_recall": null,
+      "rules_offered": [],
+      "rules_cited": [],
+      "embedding_tokens": 30,
+      "prompt_tokens": 3807,
+      "completion_tokens": 13,
+      "latency_ms": 1637.5
+    },
+    {
+      "id": "g032",
+      "expected": "abstain",
+      "kind": "abstain",
+      "correct": true,
+      "reason": "model_declined",
+      "nationality": "any",
+      "cited": [],
+      "must_cite": [],
+      "winning_source": null,
+      "expected_source_cited": null,
+      "citation_precision": null,
+      "governing_first": null,
+      "sentences_kept": 0,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [],
+      "key_fact_figures": [],
+      "key_fact_figures_stated": [],
+      "key_fact_figure_recall": null,
+      "rules_offered": [
+        "student-renewal-window",
+        "student-renewal-documents-address",
+        "student-renewal-documents-enrolment",
+        "student-renewal-documents-grades",
+        "student-resources"
+      ],
+      "rules_cited": [],
+      "embedding_tokens": 12,
+      "prompt_tokens": 4093,
+      "completion_tokens": 13,
+      "latency_ms": 9936.2
+    }
+  ]
+}
