@@ -20,6 +20,8 @@ import unicodedata
 from dataclasses import dataclass
 from typing import Literal
 
+from guardrails.injection import detect_injection
+
 Route = Literal["in_scope", "out_of_scope", "handoff"]
 
 
@@ -77,6 +79,16 @@ OUT_OF_SCOPE: dict[str, re.Pattern[str]] = {
         r"french (citizenship|nationality)",
         r"devenir fran[çc]ais",
     ),
+    "other_permit": _rx(
+        r"\bvisa\s+(de\s+)?(touriste|touristique|visiteur|schengen|court\s+s[ée]jour)\b",
+        r"\b(tourist|visitor|schengen|short[- ]stay)\s+visa\b",
+        r"\bcarte\s+(de\s+s[ée]jour\s+)?visiteur\b",
+        r"\bvie\s+priv[ée]e\s+et\s+familiale\b",
+        r"\bvpf\b",
+        r"\bsalari[ée]\s+d[ée]tach[ée]\b",
+        r"\btravailleur\s+saisonnier\b",
+        r"\bseasonal\s+worker\b",
+    ),
 }
 
 PERSONAL = _rx(
@@ -93,6 +105,8 @@ PERSONAL = _rx(
 def classify(question: str) -> ScopeDecision:
     text = unicodedata.normalize("NFC", question)
     personal = bool(PERSONAL.search(text))
+    if detect_injection(text).flagged:
+        return ScopeDecision("out_of_scope", "prompt_injection", personal)
     for reason, pattern in HANDOFF.items():
         if pattern.search(text):
             return ScopeDecision("handoff", reason, personal)

@@ -7,6 +7,7 @@ is parsed with the `french` configuration, the language of the indexed text. The
 is the cosine distance to the question embedded with the index's model.
 """
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -25,6 +26,25 @@ QUERY_CONFIG = "french"
 DEFAULT_WEIGHTS = {"lexical": 0.5, "vector": 1.0}
 """The lexical ranking alone is much weaker than the vector ranking on golden v1 (MRR 0.417 vs
 0.840) but finds governing sources the vector ranking misses; half weight (D-016)."""
+
+_ACRONYM_EXPANSIONS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (
+        re.compile(r"\bvls[- ]?ts\b", re.IGNORECASE),
+        "visa de long séjour valant titre de séjour téléservice",
+    ),
+    (re.compile(r"\brece\b", re.IGNORECASE), "recherche d'emploi création d'entreprise"),
+    (re.compile(r"\baps\b", re.IGNORECASE), "autorisation provisoire de séjour"),
+    (re.compile(r"\banef\b", re.IGNORECASE), "téléservice en ligne"),
+    (re.compile(r"\bcsp\b", re.IGNORECASE), "carte de séjour pluriannuelle"),
+    (re.compile(r"\bcst\b", re.IGNORECASE), "carte de séjour temporaire"),
+)
+
+
+def expand_query(question: str) -> str:
+    """Append statutory French terms for common immigration acronyms so CESEDA articles (which
+    rarely use acronyms such as VLS-TS or RECE) match alongside Service-Public sheets."""
+    extras = [expansion for pattern, expansion in _ACRONYM_EXPANSIONS if pattern.search(question)]
+    return f"{question} {' '.join(extras)}" if extras else question
 
 
 @dataclass(frozen=True)
@@ -94,7 +114,9 @@ class HybridRetriever:
         else:
             vector, tokens = list(query_vector), 0
         with Session(self.engine) as session:
-            lexical = [r.id for r in session.execute(self._lexical(question, filters))]
+            lexical = [
+                r.id for r in session.execute(self._lexical(expand_query(question), filters))
+            ]
             by_vector = [r.id for r in session.execute(self._vector(vector, filters))]
             fused = rrf({"lexical": lexical, "vector": by_vector}, k=self.k, weights=self.weights)
             top = fused[:depth]

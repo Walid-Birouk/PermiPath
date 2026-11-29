@@ -71,6 +71,8 @@ topics:
   asylum: {fr: "asile", en: "asylum"}
   family_reunification: {fr: "regroupement familial", en: "family reunification"}
   naturalisation: {fr: "naturalisation", en: "naturalisation"}
+  other_permit: {fr: "autre catégorie de titre de séjour", en: "another permit category"}
+  prompt_injection: {fr: "demande non prise en charge", en: "unsupported request"}
   oqtf: {fr: "obligation de quitter le territoire", en: "order to leave the territory"}
   refusal_appeal: {fr: "refus ou recours", en: "refusal or appeal"}
   expired_permit: {fr: "titre expiré ou séjour irrégulier", en: "expired permit or irregular stay"}
