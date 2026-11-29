@@ -78,9 +78,32 @@ def test_score_ignores_unjudged_sentences() -> None:
 
 
 def test_citable_texts_match_what_the_answer_model_sees() -> None:
-    texts = citable_texts([SHEET, SHEET_2], [RULE])
-    assert texts[SHEET.id] == f"{SHEET.title}\n{SHEET.text}"
-    assert texts[RULE.ref] == RULE.text()
+    texts_fr = citable_texts([SHEET, SHEET_2], [RULE])
+    assert texts_fr[SHEET.id] == f"{SHEET.title}\n{SHEET.text}"
+    assert texts_fr[RULE.ref] == RULE.text("fr")
+    texts_en = citable_texts([SHEET, SHEET_2], [RULE], lang="en")
+    assert texts_en[RULE.ref] == RULE.text("en")
+
+
+def test_mistral_judge_sets_reasoning_effort(monkeypatch: pytest.MonkeyPatch) -> None:
+    import langchain_mistralai
+
+    captured: list[dict[str, Any]] = []
+
+    class FakeChat:
+        def __init__(self, **kwargs: Any) -> None:
+            captured.append(kwargs)
+
+        def with_structured_output(self, *args: Any, **kwargs: Any) -> Any:
+            return FakeStructured({"parsed": verdicts(), "raw": Raw()})
+
+    monkeypatch.setattr(langchain_mistralai, "ChatMistralAI", FakeChat)
+    default_judge = MistralJudge("key")
+    assert default_judge.reasoning_effort == "low"
+    assert captured[-1]["reasoning_effort"] == "low"
+    custom_judge = MistralJudge("key", reasoning_effort="medium")
+    assert custom_judge.reasoning_effort == "medium"
+    assert captured[-1]["reasoning_effort"] == "medium"
 
 
 class FakeStructured:

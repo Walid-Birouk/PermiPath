@@ -171,12 +171,25 @@ def main(argv: list[str] | None = None) -> int:
     from app.config import get_settings
     from app.tracing import OFF, build_tracing
     from rag import faithfulness
-    from rag.answer import ANSWER_MODEL, PROMPT_VERSION
+    from rag.answer import (
+        ANSWER_MODEL,
+        DEEPSEEK_MODEL,
+        PROMPT_VERSION,
+        DeepSeekAnswerer,
+        MistralAnswerer,
+    )
 
     parser = argparse.ArgumentParser(prog="python -m evals.agent")
     parser.add_argument("--set", default="golden")
     parser.add_argument("--include-drafts", action="store_true")
     parser.add_argument("--out", type=Path)
+    parser.add_argument(
+        "--provider",
+        choices=("mistral", "deepseek"),
+        default="mistral",
+        help="answer model provider: mistral (default) or deepseek (eval comparison)",
+    )
+    parser.add_argument("--model", help="override the provider's default answer model")
     parser.add_argument(
         "--trace",
         action="store_true",
@@ -193,18 +206,41 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help=f"check every answer with the faithfulness judge ({faithfulness.JUDGE_MODEL}; billed)",
     )
+    parser.add_argument(
+        "--judge-reasoning",
+        choices=("low", "medium", "high"),
+        default=faithfulness.JUDGE_REASONING_EFFORT,
+        help="reasoning_effort for the faithfulness judge (default: low)",
+    )
     args = parser.parse_args(argv)
 
     golden = load_golden_set(set_path(args.set))
     selected = [i for i in golden.items if args.include_drafts or i.verified]
     tracing = build_tracing("full") if args.trace else OFF
-    agent = make_agent(args.rules, tracing, tags=("eval", f"golden-v{golden.version}"))
+    settings = get_settings()
+    if args.provider == "deepseek":
+        if settings.deepseek_api_key is None:
+            raise SystemExit("DEEPSEEK_API_KEY is not set")
+        answer_model = args.model or DEEPSEEK_MODEL
+        answerer: Any = DeepSeekAnswerer(
+            settings.deepseek_api_key.get_secret_value(), model=answer_model
+        )
+    else:
+        if settings.mistral_api_key is None:
+            raise SystemExit("MISTRAL_API_KEY is not set")
+        answer_model = args.model or ANSWER_MODEL
+        answerer = MistralAnswerer(settings.mistral_api_key.get_secret_value(), model=answer_model)
+    agent = make_agent(
+        args.rules, tracing, tags=("eval", f"golden-v{golden.version}"), answerer=answerer
+    )
     judge = None
     if args.judge:
-        key = get_settings().mistral_api_key
+        key = settings.mistral_api_key
         if key is None:
             raise SystemExit("MISTRAL_API_KEY is not set")
-        judge = faithfulness.MistralJudge(key.get_secret_value())
+        judge = faithfulness.MistralJudge(
+            key.get_secret_value(), reasoning_effort=args.judge_reasoning
+        )
     today = datetime.now(UTC).date()
     items = []
     for item in selected:
@@ -213,7 +249,9 @@ def main(argv: list[str] | None = None) -> int:
         latency_ms = (time.perf_counter() - started) * 1000
         judged = None
         if judge is not None and state["response"]["kind"] == "answer" and state.get("checked"):
-            sources = faithfulness.citable_texts(state["search"].chunks, state.get("rules", []))
+            sources = faithfulness.citable_texts(
+                state["search"].chunks, state.get("rules", []), state["lang"]
+            )
             judged = judge.judge(item.question, state["checked"].kept, sources)
         items.append(score(item, state, latency_ms, judged))
         if trace_id := state.get("trace_id"):
@@ -231,7 +269,8 @@ def main(argv: list[str] | None = None) -> int:
         "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "set": {"name": args.set, "version": golden.version, "items": len(selected)},
         "agent": {
-            "answer_model": ANSWER_MODEL,
+            "answer_provider": args.provider,
+            "answer_model": answer_model,
             "prompt": PROMPT_VERSION,
             "in_force_on": str(today),
             "rules": args.rules,
@@ -239,6 +278,7 @@ def main(argv: list[str] | None = None) -> int:
                 {
                     "judge_model": faithfulness.JUDGE_MODEL,
                     "judge_prompt": faithfulness.PROMPT_VERSION,
+                    "judge_reasoning_effort": judge.reasoning_effort,
                 }
                 if judge
                 else {}

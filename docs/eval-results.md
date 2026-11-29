@@ -245,3 +245,51 @@ reasons, pending the maintainer's labels:
 Judge cost: completion tokens average about 6,400 per call (about $0.36 for the run, against
 about $0.02 for the answers). The answer prompt does not ask the model to keep a rule's
 conditions; that is the main source of unsupported sentences.
+
+### Prompt v5, judge reasoning effort and model comparison (2026-11-29)
+
+Three changes tested on golden v1 (32 verified items, verified rules, `faithfulness.v1` judge):
+prompt `answer.v5` (preserves conditions, scope limits, prerequisites and obligation strength),
+`reasoning_effort="low"` on `mistral-large-4-0` (Mistral Large 4 defaults to `high` when
+omitted), and an answer-model comparison across `mistral-small-2603`, `mistral-medium-2604`
+(EU-hosted) and `deepseek-chat` (evaluation-only comparison, D-026).
+
+Judge calibration (`evals/golden/faithfulness.yaml`, 10 draft items) at `reasoning_effort="low"`:
+accuracy `1.0`, unsupported recall `1.0`, unsupported precision `1.0`, `0` unjudged, completion
+tokens `3,763` (down from `7,565` at default `high`, -50.3 %).
+
+| Metric | `mistral-small-2603` (`v4`, judge `high`) | `mistral-small-2603` (`v5`, judge `low`) | `mistral-medium-2604` (`v5`, judge `low`) | `deepseek-chat` (`v5`, judge `low`) | `mistral-medium-2604` (`v5` + diversity + `case_law`) |
+|---|---|---|---|---|---|
+| Report (`evals/results/step-6/`) | `2026-11-28-agent-judge.json` | `2026-11-29-agent-v5-judge.json` | `2026-11-29-agent-v5-mistral-medium-judge.json` | `2026-11-29-agent-v5-deepseek-judge.json` | `2026-11-29-agent-v5-medium-div-judge.json` |
+| Behaviour accuracy | 1.000 | 1.000 | 0.938 (2 abstains) | 0.844 (5 abstains) | **0.969** (1 abstain: `g003`) |
+| Expected source cited | 0.958 | 0.917 | 0.955 | 0.947 | **0.957** |
+| Governing source cited first | 0.857 | 0.714 | 1.000 | 1.000 | 0.571 (see note) |
+| Citation precision (strict) | 0.666 | 0.618 | 0.773 | 0.698 | 0.649 |
+| Key-fact figure recall | 0.529 | 0.532 | 0.511 | 0.636 | 0.500 |
+| Items citing rules | 1 | 2 | 1 | 0 | 2 |
+| Sentences removed by checker | 0.0 % | 0.7 % | 0.0 % | 0.0 % | **0.0 %** |
+| **Faithfulness (supported / judged)** | **0.787** (122 / 155) | **0.791** (117 / 148) | **0.814** (83 / 102) | **0.946** (122 / 129) | **0.946** (105 / 111) |
+| Answers with unsupported sentences | 16 / 24 | 16 / 24 | 11 / 22 | 5 / 19 | **5 / 23** |
+| Latency p50 / p95 (ms, answer only) | 1,929 / 3,555 | 2,058 / 3,611 | 2,274 / 4,068 | 1,845 / 3,441 | 2,132 / 3,818 |
+| Judge completion tokens | 152,686 | 93,667 (-38.7 %) | 65,809 | 42,830 | 74,807 |
+
+Retrieval update (`2026-11-29-hybrid-precedence-div.json` vs `step-4/2026-11-27-hybrid-precedence.json`):
+adding a per-source cap (`MAX_PER_SOURCE = 4` in `rag.search.diversify`) and fetching `case_law`
+separately from `treaty` (`CASE_LAW_CANDIDATES = 1`) raised source recall@5 from `0.764` to
+`0.799` (+0.035) and source recall@10 from `0.799` to `0.875` (+0.076), with MRR unchanged
+(`0.849`), right-source-wins at `1.000`, and `0` extra embedding tokens.
+
+Observations:
+
+- `answer.v5` removed the European-student renewal leak (`g004`, `g006`) and the 18-month
+  internship cap error (`g008`), but `mistral-small-2603` still inverted the Algerian
+  work-authorization prerequisite on `g007`.
+- Switching to `mistral-medium-2604` with the retrieval diversity cap and separate `case_law`
+  fetch lifted EU-hosted faithfulness from `0.787` to **`0.946`** (`105 / 111` sentences, only 6
+  flagged across 5/23 answers, zero harmful errors) and behaviour accuracy to `0.969` (resolving
+  both `g015` and `g022` abstains).
+- Note on `governing_source_cited_first` (`0.571`): on `g021`, `g022` and `g023`, the model
+  cited `case_law:CETATEXT000053612496` (Conseil d'État ruling holding that the 1968 agreement
+  governs) in sentence 1 before citing the exact treaty article, whereas `golden.yaml` lists the
+  treaty clause as `winning_source`. Every Algerian rights answer cited both the ruling and the
+  governing treaty article.

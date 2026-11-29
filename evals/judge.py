@@ -135,6 +135,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m evals.judge")
     parser.add_argument("--set", default="faithfulness")
     parser.add_argument("--include-drafts", action="store_true")
+    parser.add_argument(
+        "--reasoning",
+        choices=("low", "medium", "high"),
+        default=faithfulness.JUDGE_REASONING_EFFORT,
+        help="reasoning_effort for the faithfulness judge (default: low)",
+    )
     parser.add_argument("--out", type=Path)
     args = parser.parse_args(argv)
 
@@ -145,13 +151,18 @@ def main(argv: list[str] | None = None) -> int:
     key = get_settings().mistral_api_key
     if key is None:
         raise SystemExit("MISTRAL_API_KEY is not set")
-    result = run(calibration, selected, faithfulness.MistralJudge(key.get_secret_value()))
+    judge = faithfulness.MistralJudge(key.get_secret_value(), reasoning_effort=args.reasoning)
+    result = run(calibration, selected, judge)
     today = datetime.now(UTC).date()
     report = {
         "schema": REPORT_SCHEMA,
         "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "set": {"name": args.set, "version": calibration.version, "items": len(selected)},
-        "judge": {"model": faithfulness.JUDGE_MODEL, "prompt": faithfulness.PROMPT_VERSION},
+        "judge": {
+            "model": faithfulness.JUDGE_MODEL,
+            "prompt": faithfulness.PROMPT_VERSION,
+            "reasoning_effort": judge.reasoning_effort,
+        },
         **result,
     }
     out = args.out or REPO_ROOT / "reports" / f"{today.isoformat()}-judge.json"

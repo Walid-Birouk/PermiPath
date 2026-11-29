@@ -30,9 +30,10 @@ _PROCEDURE = re.compile(
 
 AGREEMENT_FIRST = ("treaty", "case_law")
 GOVERNING_CANDIDATES = 3
-"""When the agreement governs, the best chunks of the agreement and case law are retrieved
-separately and merged, so the governing source is in the pool even when the hybrid ranking
-misses it."""
+CASE_LAW_CANDIDATES = 1
+"""When the agreement governs, the best chunks of the agreement (`treaty`) and `case_law` are
+retrieved separately and merged, so neither crowds out the other and both are in the pool even
+when the hybrid ranking misses them."""
 
 
 class Ranked(Protocol):

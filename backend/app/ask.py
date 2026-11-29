@@ -96,10 +96,12 @@ def make_agent(
     tracing: Tracing | None = None,
     tags: tuple[str, ...] = ("api",),
     engine: Engine | None = None,
+    answerer: Any = None,
 ) -> Agent:
     """The agent graph wired to the database, Mistral and (optionally) Langfuse. `rules`: rows
     of the rules table the agent may use (`all` includes unverified rows, for evals). `engine`:
-    the database engine to use (a new one when absent). The returned state carries `trace_id`
+    the database engine to use (a new one when absent). `answerer`: optional override of the
+    default `MistralAnswerer` (for evaluation comparisons). The returned state carries `trace_id`
     when the question was traced."""
     from app.config import get_settings
     from app.tracing import OFF
@@ -120,7 +122,7 @@ def make_agent(
     embedder = TracedEmbedder(MistralEmbedder(key), tracing.tracer)
     retriever = HybridRetriever(engine, embedder)
     tool = None if rules == "none" else RulesTool(engine, include_unverified=rules == "all")
-    graph = build_graph(Deps(retriever, MistralAnswerer(key), tool, tracing.tracer))
+    graph = build_graph(Deps(retriever, answerer or MistralAnswerer(key), tool, tracing.tracer))
 
     def run(request: dict[str, Any]) -> dict[str, Any]:
         trace_input = text(

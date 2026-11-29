@@ -619,3 +619,51 @@ other sources (CESEDA articles, the agreement) before the judge is trusted as a 
 sentence reported in the 2026-11-28 handoff as wrong ("the minimum stipend is 4,50 € per hour")
 is stated verbatim by F16734 ("Le montant minimum versé pour chaque heure de présence effective
 est de 4,50 €"); it is calibration item c001, labelled supported, pending the maintainer's check.
+
+## D-026 — Prompt `answer.v5`, judge `reasoning_effort="low"`, and answer-model comparison
+
+**Context.** The first judged run (D-025, `2026-11-28-agent-judge.json`) scored `0.787`
+faithfulness (33/155 sentences unsupported), mostly because `answer.v4` did not require preserving
+conditions and scope limits ("European students", "after obtaining work authorisation", "after
+leaving France"). In addition, `mistral-large-4-0` emitted ~6,362 completion tokens per judge call
+because Mistral Large 4 defaults to `reasoning_effort="high"` when the parameter is omitted.
+
+**Decision.**
+
+1. **Prompt `answer.v5`** (`backend/rag/prompts/answer.v5.md`): adds explicit rules to keep every
+   condition, scope limit, prerequisite and obligation/permission strength stated by the source.
+2. **Judge reasoning effort** (`rag.faithfulness.JUDGE_REASONING_EFFORT = "low"`): passed to
+   `ChatMistralAI(reasoning_effort=...)` and configurable via `--reasoning` / `--judge-reasoning`
+   in `evals.judge` and `evals.agent`. Calibration on `faithfulness.yaml` kept `1.0` accuracy,
+   recall and precision while cutting judge completion tokens by 50.3 % (`7,565` to `3,763`).
+3. **Rule language consistency** (`rag.faithfulness.citable_texts`): takes `lang` so
+   `check_citations` and the faithfulness judge inspect the same rule text (`fr` or `en`) shown to
+   the answer model.
+4. **Evaluation-only DeepSeek comparison** (`rag.answer.DeepSeekAnswerer`, `evals.agent --provider
+   deepseek`): implemented over `httpx2` with `response_format={"type": "json_object"}` (no new
+   dependency). Used exclusively for offline evaluation comparisons; production `/ask` remains
+   EU-hosted (GDPR, CLAUDE.md rule 5).
+5. **Retrieval diversity cap and separate `case_law` fetch** (`rag.search.diversify`,
+   `MAX_PER_SOURCE = 4`, `rag.precedence.CASE_LAW_CANDIDATES = 1`): caps chunks per `source_ref`
+   when other sources are available (preventing large sheets such as `F2728` from crowding out
+   all 10 slots on `g015`) and fetches `case_law` separately from `treaty` when the agreement
+   governs (preventing 3 treaty articles from crowding out `CETATEXT000053612496` on `g022`).
+   Source recall@5 rose from `0.764` to `0.799`, recall@10 from `0.799` to `0.875`.
+6. **Production answer model (`mistral-medium-2604`)**: promoted from `mistral-small-2603`
+   (`rag.answer.ANSWER_MODEL`). EU-hosted, distinct from the `mistral-large-4-0` judge, and
+   eliminates the `g007` work-authorization inversion.
+
+**Measured results (2026-11-29, golden v1, `answer.v5`, judge `low`).** Full table in
+`docs/eval-results.md`:
+
+- `mistral-small-2603`: faithfulness `0.791` (117/148), behaviour `1.000`, `g007` still wrong.
+- `deepseek-chat` (eval-only): faithfulness `0.946` (122/129), behaviour `0.844` (5 abstains).
+- `mistral-medium-2604` (EU-hosted, with retrieval diversity + `case_law` fetch): faithfulness
+  **`0.946`** (105/111, only 6 sentences flagged across 5/23 answers, zero harmful errors),
+  behaviour **`0.969`** (only `g003` abstained), expected source cited `0.957`, latency p50
+  `2,132 ms`.
+
+**Consequences.** Production `/ask` now uses `mistral-medium-2604` (EU-hosted), matching
+DeepSeek's `0.946` faithfulness while answering 23/24 answer items. Update `PRICE_CHAT_INPUT_PER_M`
+and `PRICE_CHAT_OUTPUT_PER_M` in deployment settings if Mistral Medium list prices differ from
+Mistral Small defaults.
