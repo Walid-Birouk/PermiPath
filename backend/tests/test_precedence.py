@@ -74,3 +74,37 @@ def test_merge_appends_only_new_chunks() -> None:
     extra = [C("agreement", "treaty", "algerian"), C("other-article", "treaty", "algerian")]
     merged = merge(CHUNKS[:2], [*extra, CHUNKS[0]])
     assert [c.name for c in merged] == ["sheet", "ceseda", "agreement", "other-article"]
+
+
+def test_diversify_caps_chunks_per_source_and_backfills_if_needed() -> None:
+    from rag.retrieval import RetrievedChunk
+    from rag.search import diversify
+
+    def chunk(source_id: str, idx: int) -> RetrievedChunk:
+        return RetrievedChunk(
+            f"fact_sheet:{source_id}:{idx}",
+            "fact_sheet",
+            source_id,
+            source_id,
+            f"https://example.test/{source_id}",
+            "text",
+            "all",
+            "official",
+            1.0 - idx * 0.01,
+            idx + 1,
+            idx + 1,
+        )
+
+    flood = [chunk("F2728", i) for i in range(6)] + [chunk("F2229", 0), chunk("F16922", 0)]
+    result = diversify(flood, limit=6, max_per_source=4)
+    assert [c.id for c in result] == [
+        "fact_sheet:F2728:0",
+        "fact_sheet:F2728:1",
+        "fact_sheet:F2728:2",
+        "fact_sheet:F2728:3",
+        "fact_sheet:F2229:0",
+        "fact_sheet:F16922:0",
+    ]
+    # Backfills from overflow when fewer than `limit` chunks pass the cap.
+    only_one_source = [chunk("F2728", i) for i in range(6)]
+    assert len(diversify(only_one_source, limit=6, max_per_source=4)) == 6

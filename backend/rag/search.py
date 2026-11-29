@@ -13,6 +13,28 @@ from rag import precedence
 from rag.retrieval import Filters, RetrievalResult, RetrievedChunk
 
 DEPTH = 10
+MAX_PER_SOURCE = 4
+"""At most this many chunks from one source (`source_ref`) in the final pool when other sources
+are available: prevents large fact sheets (e.g. F2728, 55 chunks) from crowding out other
+relevant sheets."""
+
+
+def diversify(
+    chunks: Sequence[RetrievedChunk], limit: int, max_per_source: int = MAX_PER_SOURCE
+) -> list[RetrievedChunk]:
+    """Keep at most `max_per_source` chunks per `source_ref`, preserving rank order; backfill
+    from overflow only if fewer than `limit` chunks pass the cap."""
+    kept: list[RetrievedChunk] = []
+    overflow: list[RetrievedChunk] = []
+    counts: dict[str, int] = {}
+    for chunk in chunks:
+        n = counts.get(chunk.source_ref, 0)
+        if n < max_per_source:
+            kept.append(chunk)
+            counts[chunk.source_ref] = n + 1
+        else:
+            overflow.append(chunk)
+    return [*kept, *overflow][:limit]
 
 
 class Retriever(Protocol):
@@ -44,14 +66,18 @@ def search(
     chunks = result.chunks
     tokens = result.embedding_tokens
     if decision.governing == "agreement":
-        governing = retriever.retrieve(
+        treaty = retriever.retrieve(
             question,
-            Filters(
-                nationality_scopes=scopes, source_types=precedence.AGREEMENT_FIRST, in_force_on=on
-            ),
+            Filters(nationality_scopes=scopes, source_types=("treaty",), in_force_on=on),
             depth=precedence.GOVERNING_CANDIDATES,
             query_vector=result.query_vector,
         )
-        chunks = precedence.merge(chunks, governing.chunks)
-        tokens += governing.embedding_tokens
-    return SearchResult(precedence.order(chunks, decision)[:depth], decision, tokens)
+        case_law = retriever.retrieve(
+            question,
+            Filters(nationality_scopes=scopes, source_types=("case_law",), in_force_on=on),
+            depth=precedence.CASE_LAW_CANDIDATES,
+            query_vector=result.query_vector,
+        )
+        chunks = precedence.merge(chunks, [*treaty.chunks, *case_law.chunks])
+        tokens += treaty.embedding_tokens + case_law.embedding_tokens
+    return SearchResult(diversify(precedence.order(chunks, decision), depth), decision, tokens)
