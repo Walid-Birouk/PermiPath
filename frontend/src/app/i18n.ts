@@ -40,7 +40,9 @@ export interface AskResponse {
 }
 
 export interface Copy {
+  heroTitle: string;
   tagline: string;
+  trustPoints: [string, string, string];
   privacyNote: string;
   questionLabel: string;
   questionPlaceholder: string;
@@ -51,6 +53,7 @@ export interface Copy {
   stages: Record<JourneyStage, string>;
   askButton: string;
   askingButton: string;
+  clearButton: string;
   loadingMessage: string;
   examplesLabel: string;
   examples: { question: string; nationality?: Nationality; stage?: JourneyStage }[];
@@ -75,31 +78,38 @@ export interface Copy {
 
 export const COPY: Record<Lang, Copy> = {
   fr: {
+    heroTitle: "Vos démarches de titre de séjour étudiant, sourcées à l’article près.",
     tagline:
-      "Informations officielles sur les titres de séjour des étudiants internationaux en France, citées à l’article près.",
+      "Règles officielles du CESEDA, de Service-Public.gouv.fr et de l’accord franco-algérien du 27 décembre 1968 — sans conseil juridique personnalisé.",
+    trustPoints: [
+      "Sources officielles uniquement",
+      "Citations à l’article près",
+      "Zéro compte · zéro historique",
+    ],
     privacyNote:
       "Aucun compte requis. Vos questions ne sont jamais enregistrées ni conservées.",
     questionLabel: "Votre question",
     questionPlaceholder:
       "Ex. : Quels documents fournir pour renouveler ma carte de séjour étudiant ?",
-    nationalityLabel: "Nationalité",
+    nationalityLabel: "Régime / nationalité",
     nationalityOptions: {
       unknown: "Non précisée",
-      other: "Autre nationalité (hors UE/EEE, hors Algérie)",
-      algerian: "Algérienne (accord franco-algérien du 27 déc. 1968)",
+      other: "Hors UE/EEE (CESEDA)",
+      algerian: "Algérienne (Accord 1968)",
     },
-    stageLabel: "Étape du parcours (optionnel)",
-    stageAny: "Toutes les étapes",
+    stageLabel: "Étape du parcours",
+    stageAny: "Toutes",
     stages: {
       arriving: "Arrivée (VLS-TS)",
       renewing: "Renouvellement",
-      working: "Travailler pendant les études",
+      working: "Travailler",
       finishing: "Fin d’études (RECE)",
-      job_offer: "Offre d’emploi / changement de statut",
-      settling: "S’installer durablement",
+      job_offer: "Changement de statut",
+      settling: "Long séjour",
     },
     askButton: "Obtenir une réponse sourcée",
     askingButton: "Recherche en cours…",
+    clearButton: "Nouvelle question",
     loadingMessage: "Recherche dans les sources officielles (Légifrance, Service-Public.gouv.fr)…",
     examplesLabel: "Exemples de questions",
     examples: [
@@ -155,30 +165,37 @@ export const COPY: Record<Lang, Copy> = {
       "Sources publiques sous Licence Ouverte 2.0 : Service-Public.gouv.fr / DILA et Légifrance / DILA.",
   },
   en: {
+    heroTitle: "French student residence permit rules, cited at article level.",
     tagline:
-      "Official-source answers on French student residence permits, cited at article level.",
+      "Grounded strictly in CESEDA, Service-Public.gouv.fr, and the Franco-Algerian Agreement of 27 December 1968 — general information, never legal advice.",
+    trustPoints: [
+      "Official sources only",
+      "Article-level citations",
+      "No account · zero stored queries",
+    ],
     privacyNote: "No account required. Your questions are never stored or logged.",
     questionLabel: "Your question",
     questionPlaceholder:
       "e.g. What documents are required to renew a student residence permit?",
-    nationalityLabel: "Nationality",
+    nationalityLabel: "Regime / nationality",
     nationalityOptions: {
       unknown: "Not specified",
-      other: "Other nationality (non-EU/EEA, non-Algerian)",
-      algerian: "Algerian (Franco-Algerian agreement of 27 Dec. 1968)",
+      other: "Non-EU/EEA (CESEDA)",
+      algerian: "Algerian (1968 Agreement)",
     },
-    stageLabel: "Journey stage (optional)",
-    stageAny: "Any stage",
+    stageLabel: "Journey stage",
+    stageAny: "All",
     stages: {
       arriving: "Arriving (VLS-TS)",
       renewing: "Renewing",
-      working: "Working while studying",
-      finishing: "Finishing studies (RECE)",
-      job_offer: "Job offer / change of status",
-      settling: "Settling long term",
+      working: "Working",
+      finishing: "Finishing (RECE)",
+      job_offer: "Change of status",
+      settling: "Long term",
     },
     askButton: "Get sourced answer",
     askingButton: "Searching sources…",
+    clearButton: "New question",
     loadingMessage: "Searching official sources (Légifrance, Service-Public.gouv.fr)…",
     examplesLabel: "Example questions",
     examples: [
