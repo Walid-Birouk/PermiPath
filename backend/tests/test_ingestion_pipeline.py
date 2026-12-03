@@ -153,7 +153,18 @@ def test_repository_manifest_is_valid() -> None:
     ids = [s.id for s in manifest.fact_sheets.sheets]
     assert len(ids) == len(set(ids))
     assert not set(ids) & {s.id for s in manifest.fact_sheets.excluded}
-    assert manifest.laws.codes[0].text_id == "LEGITEXT000006070158"
+    code_ids = [c.text_id for c in manifest.laws.codes]
+    assert code_ids[:3] == [
+        "LEGITEXT000006070158",
+        "LEGITEXT000006072050",
+        "LEGITEXT000006070721",
+    ]
+    by_id = {s.id: s for s in manifest.fact_sheets.sheets}
+    assert by_id["F2213"].domain == "civil_status"
+    assert by_id["F2651"].nationality_scope == "eu_eea"
+    treaty_scopes = {t.jorf_cid: t.nationality_scope for t in manifest.treaties.texts}
+    assert treaty_scopes["JORFTEXT000000527376"] == "moroccan"
+    assert treaty_scopes["JORFTEXT000000701193"] == "tunisian"
 
 
 def test_journey_stage_literal_matches_database_values() -> None:

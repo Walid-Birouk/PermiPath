@@ -39,6 +39,19 @@ class Prices:
         ) / 1_000_000
 
 
+# Verified Mistral EU API list rates (USD per 1M tokens) for optional selectable models.
+MODEL_CHAT_RATES: dict[str, tuple[float, float]] = {
+    "deepseek-v4-1-flash-1017": (0.3, 1.2),
+}
+
+
+def rates_for_model(model: str | None, default: Prices) -> tuple[float, float]:
+    """Return `(input_per_m, output_per_m)` for `model`, falling back to `default`."""
+    if model and model in MODEL_CHAT_RATES:
+        return MODEL_CHAT_RATES[model]
+    return default.chat_input_per_m, default.chat_output_per_m
+
+
 @dataclass(frozen=True)
 class Admission:
     outcome: Outcome
@@ -71,14 +84,26 @@ def seconds_to_next_month(now: datetime) -> int:
 
 def month_spend(session: Session, now: datetime, prices: Prices) -> float:
     embedding = cast(QueryLog.eval_flags["embedding_tokens"].astext, Integer)
-    row = session.execute(
+    model_col = QueryLog.eval_flags["model"].astext
+    rows = session.execute(
         select(
+            model_col,
             func.coalesce(func.sum(QueryLog.prompt_tokens), 0),
             func.coalesce(func.sum(QueryLog.completion_tokens), 0),
             func.coalesce(func.sum(embedding), 0),
-        ).where(QueryLog.created_at >= month_start(now))
-    ).one()
-    return prices.cost(int(row[0] or 0), int(row[1] or 0), int(row[2] or 0))
+        )
+        .where(QueryLog.created_at >= month_start(now))
+        .group_by(model_col)
+    ).all()
+    total = 0.0
+    for model_name, prompt, completion, embed in rows:
+        in_rate, out_rate = rates_for_model(model_name, prices)
+        total += (
+            int(prompt or 0) * in_rate
+            + int(completion or 0) * out_rate
+            + int(embed or 0) * prices.embed_input_per_m
+        ) / 1_000_000
+    return total
 
 
 @dataclass

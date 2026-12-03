@@ -71,22 +71,22 @@ rules:
     topic: resources
     stage: arriving
     label: {fr: "Ressources mensuelles minimales d'un étudiant étranger", en: "Minimum monthly resources of an international student"}
-    value: "au moins égales à 877,5 € par mois"
-    quote: "Vous devez pouvoir justifier de ressources au moins égales à 877,5 € par mois."
+    value: "au moins égales à 891,8 € par mois"
+    quote: "Vous devez pouvoir justifier de ressources au moins égales à 891,8 € par mois."
     source: fact_sheet:F2231
     verified_by: Walid
-    verified_at: 2026-11-27
+    verified_at: 2026-12-03
   - id: algerian-student-resources
     permit: cr_etudiant
     nationality_scope: algerian
     topic: resources
     stage: arriving
     label: {fr: "Moyens d'existence minimaux d'un étudiant algérien", en: "Minimum means of subsistence of an Algerian student"}
-    value: "au minimum 877,5 € par mois"
-    quote: "Vous devez justifier de moyens d'existence suffisants (bourses ou autres ressources, d'au minimum 877,5 € par mois)."
+    value: "au minimum 891,8 € par mois"
+    quote: "Vous devez justifier de moyens d'existence suffisants (bourses ou autres ressources, d'au minimum 891,8 € par mois)."
     source: fact_sheet:F2215
     verified_by: Walid
-    verified_at: 2026-11-27
+    verified_at: 2026-12-03
   - id: vls-ts-validation-deadline
     permit: vls_ts_etudiant
     nationality_scope: all
@@ -192,11 +192,11 @@ rules:
     topic: salary_threshold
     stage: finishing
     label: {fr: "Rémunération d'un emploi exercé avec la carte recherche d'emploi", en: "Pay of a job held with the job-search card"}
-    value: "rémunération mensuelle brute supérieure à 2 800,53 €"
-    quote: "Être assorti d’une rémunération mensuelle brute supérieure à 2 800,53 €."
+    value: "rémunération mensuelle brute supérieure à 2 846,02 €"
+    quote: "Être assorti d’une rémunération mensuelle brute supérieure à 2 846,02 €."
     source: fact_sheet:F17319
     verified_by: Walid
-    verified_at: 2026-11-27
+    verified_at: 2026-12-03
   - id: rece-application-window
     permit: rece
     nationality_scope: all

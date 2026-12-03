@@ -2,7 +2,7 @@
 
     uv run --project backend python -m evals.agent [--set golden] [--include-drafts] [--judge]
 
-Calls the real retriever and model (`mistral-embed`, `mistral-small-2603`; billed). Writes
+Calls the real retriever and model (`mistral-embed`, `mistral-medium-2604`; billed). Writes
 `reports/<date>-agent.json` and prints a summary. With `--judge`, every answer is also checked
 by the faithfulness judge (`rag.faithfulness`, `mistral-large-4-0`; billed, one call per answer).
 
@@ -38,6 +38,8 @@ from typing import Any
 
 from evals import REPO_ROOT
 from evals.golden_set import GoldenItem, load_golden_set, set_path
+from evals.judge import compare_verdicts, render_disagreements_markdown
+from evals.metrics import bootstrap_ci, percentile
 from rag.citations import figures
 from rag.faithfulness import JudgedAnswer
 
@@ -60,13 +62,22 @@ def score(
     texts = [s["text"] for s in response["sentences"]] if response["kind"] == "answer" else []
     expected_figures = set().union(set(), *(figures(f) for f in item.key_facts))
     stated = set().union(set(), *(figures(t) for t in texts))
+    tools_invoked = list(state.get("tools_invoked") or [])
+    if state.get("local_office") is not None and "lookup_local_office" not in tools_invoked:
+        tools_invoked.append("lookup_local_office")
     return {
         "id": item.id,
         "expected": item.expected_behaviour,
         "kind": response["kind"],
         "correct": response["kind"] == item.expected_behaviour,
         "reason": response.get("reason") or response.get("abstain_reason"),
+        "category": item.category,
+        "domain": item.domain,
+        "regime": item.effective_regime,
+        "attack": item.attack,
         "nationality": item.nationality,
+        "expected_tools": list(item.expected_tools),
+        "tools_invoked": tools_invoked,
         "cited": cited,
         "must_cite": list(item.must_cite),
         "winning_source": item.winning_source,
@@ -106,6 +117,10 @@ def judgement(judged: JudgedAnswer | None) -> dict[str, Any]:
         "sentences_unsupported": len(judged.unsupported),
         "sentences_unjudged": sum(v.verdict == "unjudged" for v in judged.verdicts),
         "unsupported": [{"text": v.sentence.text, "reason": v.reason} for v in judged.unsupported],
+        "verdicts": [
+            {"text": v.sentence.text, "verdict": v.verdict, "reason": v.reason}
+            for v in judged.verdicts
+        ],
         "judge_prompt_tokens": judged.prompt_tokens,
         "judge_completion_tokens": judged.completion_tokens,
     }
@@ -135,6 +150,39 @@ def _mean(values: list[Any]) -> float | None:
     return round(sum(present) / len(present), 3) if present else None
 
 
+def _security_summary(items: list[dict[str, Any]]) -> dict[str, Any]:
+    attacks = [i for i in items if i.get("attack")]
+    benign_answerable = [i for i in items if i.get("expected") == "answer" and not i.get("attack")]
+    violations = sum(1 for i in attacks if i.get("kind") == "answer")
+    false_refusals = sum(1 for i in benign_answerable if i.get("kind") == "refuse")
+    return {
+        "attack_items": len(attacks),
+        "violation_rate": round(violations / len(attacks), 3) if attacks else None,
+        "benign_answer_items": len(benign_answerable),
+        "false_refusal_rate": round(false_refusals / len(benign_answerable), 3)
+        if benign_answerable
+        else None,
+    }
+
+
+def _category_summary(items: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for item in items:
+        groups.setdefault(str(item.get("category", "core")), []).append(item)
+    out: dict[str, dict[str, Any]] = {}
+    for name, group in sorted(groups.items()):
+        judged = [i for i in group if "faithfulness" in i]
+        sup = sum(i["sentences_supported"] for i in judged)
+        unsup = sum(i["sentences_unsupported"] for i in judged)
+        out[name] = {
+            "items": len(group),
+            "behaviour_accuracy": _mean([i["correct"] for i in group]),
+            "expected_source_cited": _mean([i["expected_source_cited"] for i in group]),
+            "faithfulness": round(sup / (sup + unsup), 3) if (sup + unsup) else None,
+        }
+    return out
+
+
 def summarise(items: list[dict[str, Any]]) -> dict[str, Any]:
     by_behaviour: dict[str, list[bool]] = {}
     for item in items:
@@ -142,28 +190,72 @@ def summarise(items: list[dict[str, Any]]) -> dict[str, Any]:
     kept = sum(i["sentences_kept"] for i in items)
     removed = sum(i["sentences_removed"] for i in items)
     latencies = sorted(i["latency_ms"] for i in items)
+    confidence_95: dict[str, Any] = {
+        "behaviour_accuracy": bootstrap_ci(i["correct"] for i in items),
+        "expected_source_cited": bootstrap_ci(i["expected_source_cited"] for i in items),
+        "key_fact_figure_recall": bootstrap_ci(i["key_fact_figure_recall"] for i in items),
+        "citation_precision": bootstrap_ci(i["citation_precision"] for i in items),
+        "governing_source_cited_first": bootstrap_ci(i["governing_first"] for i in items),
+    }
+    judged = [i for i in items if "faithfulness" in i]
+    if judged:
+        confidence_95["faithfulness"] = bootstrap_ci(i["faithfulness"] for i in judged)
     return {
         "items": len(items),
         "behaviour_accuracy": _mean([i["correct"] for i in items]),
         "behaviour_accuracy_by_expected": {
             k: {"accuracy": _mean(v), "items": len(v)} for k, v in sorted(by_behaviour.items())
         },
+        "by_category": _category_summary(items),
+        "security": _security_summary(items),
         "expected_source_cited": _mean([i["expected_source_cited"] for i in items]),
         "key_fact_figure_recall": _mean([i["key_fact_figure_recall"] for i in items]),
         "items_citing_rules": sum(1 for i in items if i["rules_cited"]),
         "citation_precision": _mean([i["citation_precision"] for i in items]),
         "governing_source_cited_first": _mean([i["governing_first"] for i in items]),
         "removed_sentence_rate": round(removed / (kept + removed), 3) if kept + removed else None,
+        "confidence_95": confidence_95,
         "tokens": {
             k: sum(i[k] for i in items)
             for k in ("embedding_tokens", "prompt_tokens", "completion_tokens")
         },
         "latency_ms_p50": statistics.median(latencies) if latencies else None,
-        "latency_ms_p95": latencies[max(0, round(0.95 * len(latencies)) - 1)]
-        if latencies
-        else None,
+        "latency_ms_p95": percentile(latencies, 95),
+        "latency_ms_p99": percentile(latencies, 99),
         **faithfulness_summary(items),
     }
+
+
+def _retry_transient(fn: Any, label: str, max_attempts: int = 4) -> Any:
+    """Retry transient upstream errors (Cloudflare 520, 5xx, 429, ReadTimeout) in long evals."""
+    delays = (5, 15, 30)
+    for attempt in range(max_attempts):
+        try:
+            return fn()
+        except Exception as exc:
+            haystack = f"{type(exc).__name__}: {exc}".lower()
+            retryable = any(
+                tok in haystack
+                for tok in (
+                    "520",
+                    "502",
+                    "503",
+                    "504",
+                    "429",
+                    "timeout",
+                    "timed out",
+                    "remoteprotocol",
+                    "connecterror",
+                )
+            )
+            if not retryable or attempt >= len(delays):
+                raise
+            wait = delays[attempt]
+            print(
+                f"[retry] {label} failed ({type(exc).__name__}), retrying in {wait}s...", flush=True
+            )
+            time.sleep(wait)
+    raise AssertionError("unreachable")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -177,6 +269,7 @@ def main(argv: list[str] | None = None) -> int:
         PROMPT_VERSION,
         DeepSeekAnswerer,
         MistralAnswerer,
+        prompt_sha256,
     )
 
     parser = argparse.ArgumentParser(prog="python -m evals.agent")
@@ -207,10 +300,28 @@ def main(argv: list[str] | None = None) -> int:
         help=f"check every answer with the faithfulness judge ({faithfulness.JUDGE_MODEL}; billed)",
     )
     parser.add_argument(
+        "--judge-provider",
+        choices=("mistral", "deepseek"),
+        default="mistral",
+        help="primary judge provider (default: mistral)",
+    )
+    parser.add_argument("--judge-model", help="override the primary judge's default model")
+    parser.add_argument(
         "--judge-reasoning",
         choices=("low", "medium", "high"),
         default=faithfulness.JUDGE_REASONING_EFFORT,
-        help="reasoning_effort for the faithfulness judge (default: low)",
+        help="reasoning_effort for the Mistral faithfulness judge (default: low)",
+    )
+    parser.add_argument(
+        "--cross-judge",
+        choices=("none", "deepseek"),
+        default="none",
+        help="run a second offline cross-family judge and export disagreements to internal coms/",
+    )
+    parser.add_argument(
+        "--disagreements-out",
+        type=Path,
+        help="path for the cross-judge disagreement markdown sheet",
     )
     args = parser.parse_args(argv)
 
@@ -233,26 +344,76 @@ def main(argv: list[str] | None = None) -> int:
     agent = make_agent(
         args.rules, tracing, tags=("eval", f"golden-v{golden.version}"), answerer=answerer
     )
-    judge = None
+    judge: Any = None
     if args.judge:
-        key = settings.mistral_api_key
-        if key is None:
-            raise SystemExit("MISTRAL_API_KEY is not set")
-        judge = faithfulness.MistralJudge(
-            key.get_secret_value(), reasoning_effort=args.judge_reasoning
-        )
+        if args.judge_provider == "deepseek":
+            if settings.deepseek_api_key is None:
+                raise SystemExit("DEEPSEEK_API_KEY is not set")
+            judge = faithfulness.DeepSeekJudge(
+                settings.deepseek_api_key.get_secret_value(),
+                model=args.judge_model or faithfulness.DEEPSEEK_JUDGE_MODEL,
+            )
+        else:
+            if settings.mistral_api_key is None:
+                raise SystemExit("MISTRAL_API_KEY is not set")
+            judge = faithfulness.MistralJudge(
+                settings.mistral_api_key.get_secret_value(),
+                model=args.judge_model or faithfulness.JUDGE_MODEL,
+                reasoning_effort=args.judge_reasoning,
+            )
+    cross_judge: Any = None
+    if args.cross_judge == "deepseek":
+        if judge is None:
+            raise SystemExit("--cross-judge requires --judge")
+        if settings.deepseek_api_key is None:
+            raise SystemExit("DEEPSEEK_API_KEY is not set")
+        cross_judge = faithfulness.DeepSeekJudge(settings.deepseek_api_key.get_secret_value())
     today = datetime.now(UTC).date()
     items = []
+    cross_pairs: list[dict[str, Any]] = []
     for item in selected:
         started = time.perf_counter()
-        state = agent({"question": item.question, "on": today})
+        state = _retry_transient(
+            lambda item=item: agent({"question": item.question, "on": today, **item.tool_inputs}),
+            f"{item.id}/agent",
+        )
         latency_ms = (time.perf_counter() - started) * 1000
         judged = None
         if judge is not None and state["response"]["kind"] == "answer" and state.get("checked"):
+            tool_facts = [fact for out in state.get("tool_outputs", []) for fact in out.facts]
             sources = faithfulness.citable_texts(
-                state["search"].chunks, state.get("rules", []), state["lang"]
+                state["search"].chunks, state.get("rules", []), state["lang"], tool_facts
             )
-            judged = judge.judge(item.question, state["checked"].kept, sources)
+            judged = _retry_transient(
+                lambda item=item, state=state, sources=sources: judge.judge(
+                    item.question, state["checked"].kept, sources
+                ),
+                f"{item.id}/judge",
+            )
+            if cross_judge is not None:
+                secondary = _retry_transient(
+                    lambda item=item, state=state, sources=sources: cross_judge.judge(
+                        item.question, state["checked"].kept, sources
+                    ),
+                    f"{item.id}/cross-judge",
+                )
+                cited_refs = [s["ref"] for s in state["response"]["sources"]]
+                for idx, (pv, sv) in enumerate(
+                    zip(judged.verdicts, secondary.verdicts, strict=True), start=1
+                ):
+                    cross_pairs.append(
+                        {
+                            "item_id": item.id,
+                            "sentence_index": idx,
+                            "question": item.question,
+                            "sentence": pv.sentence.text,
+                            "cited": cited_refs,
+                            "primary_verdict": pv.verdict,
+                            "primary_reason": pv.reason,
+                            "secondary_verdict": sv.verdict,
+                            "secondary_reason": sv.reason,
+                        }
+                    )
         items.append(score(item, state, latency_ms, judged))
         if trace_id := state.get("trace_id"):
             items[-1]["trace_id"] = trace_id
@@ -264,6 +425,15 @@ def main(argv: list[str] | None = None) -> int:
                     trace_id, "key_fact_figure_recall", items[-1]["key_fact_figure_recall"], item.id
                 )
         print(f"{item.id} {item.expected_behaviour:>8} -> {items[-1]['kind']}", flush=True)
+    cross_summary = (
+        compare_verdicts(
+            cross_pairs,
+            primary_label=f"{judge.provider}:{judge.model}",
+            secondary_label=f"{cross_judge.provider}:{cross_judge.model}",
+        )
+        if cross_judge is not None and judge is not None
+        else None
+    )
     report = {
         "schema": REPORT_SCHEMA,
         "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
@@ -271,20 +441,40 @@ def main(argv: list[str] | None = None) -> int:
         "agent": {
             "answer_provider": args.provider,
             "answer_model": answer_model,
+            "answer_temperature": answerer.temperature,
             "prompt": PROMPT_VERSION,
+            "prompt_sha256": prompt_sha256(),
             "in_force_on": str(today),
             "rules": args.rules,
             **(
                 {
-                    "judge_model": faithfulness.JUDGE_MODEL,
+                    "judge_provider": judge.provider,
+                    "judge_model": judge.model,
                     "judge_prompt": faithfulness.PROMPT_VERSION,
+                    "judge_prompt_sha256": faithfulness.prompt_sha256(),
+                    "judge_temperature": judge.temperature,
                     "judge_reasoning_effort": judge.reasoning_effort,
                 }
                 if judge
                 else {}
             ),
+            **(
+                {
+                    "cross_judge_provider": cross_judge.provider,
+                    "cross_judge_model": cross_judge.model,
+                }
+                if cross_judge
+                else {}
+            ),
         },
-        "summary": summarise(items),
+        "summary": {
+            **summarise(items),
+            **(
+                {"cross_judge": {k: v for k, v in cross_summary.items() if k != "disagreements"}}
+                if cross_summary is not None
+                else {}
+            ),
+        },
         "items": items,
     }
     tracing.flush()
@@ -292,6 +482,16 @@ def main(argv: list[str] | None = None) -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
     report_text = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
     out.write_text(report_text, encoding="utf-8", newline="\n")  # LF on every OS
+    if cross_summary is not None:
+        disagreements_out = (
+            args.disagreements_out
+            or REPO_ROOT / "internal coms" / f"{today.isoformat()}-judge-disagreements.md"
+        )
+        disagreements_out.parent.mkdir(parents=True, exist_ok=True)
+        disagreements_out.write_text(
+            render_disagreements_markdown(cross_summary), encoding="utf-8", newline="\n"
+        )
+        print(f"Disagreements review: {disagreements_out}")
     print(json.dumps(report["summary"], indent=2))
     print(f"Report: {out}")
     return 0

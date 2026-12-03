@@ -242,14 +242,64 @@ def test_article_in_force_returns_current_version() -> None:
     assert article.in_force_from == date(2021, 5, 1)
     assert article.in_force_to is None
     assert article.text == "Texte de test (en vigueur)."
-    assert article.url(date(2026, 11, 26)).endswith(f"/codes/article_lc/{CURRENT_ID}/2026-11-26")
+    assert article.url(date(2026, 11, 26)).endswith(f"/codes/article_lc/{CURRENT_ID}")
 
 
-def test_article_in_force_follows_versions_when_search_hit_is_another_version() -> None:
+def test_article_in_force_follows_versions_to_vigueur_when_hit_is_modifie() -> None:
+    fake = FakePiste(search_hit_id=OLD_ID)
+    article = _client(fake).article_in_force("L422-1", date(2026, 11, 26))
+    assert article.id == CURRENT_ID
+    assert article.status == "VIGUEUR"
+    assert [b["id"] for b in fake.bodies("consult/getArticle")] == [OLD_ID, CURRENT_ID]
+
+
+def test_article_in_force_rejects_non_vigueur_when_required() -> None:
     fake = FakePiste(search_hit_id=CURRENT_ID)
-    article = _client(fake).article_in_force("L422-1", date(2020, 6, 1))
+    with pytest.raises(NotFoundError, match="in force"):
+        _client(fake).article_in_force("L422-1", date(2020, 6, 1))
+
+
+def test_article_in_force_follows_historical_version_when_vigueur_not_required() -> None:
+    fake = FakePiste(search_hit_id=CURRENT_ID)
+    article = _client(fake).article_in_force("L422-1", date(2020, 6, 1), require_vigueur=False)
     assert article.id == OLD_ID
     assert [b["id"] for b in fake.bodies("consult/getArticle")] == [CURRENT_ID, OLD_ID]
+
+
+def test_version_in_force_rejects_abroge_even_with_open_end_date() -> None:
+    abroge_id = "LEGIARTI000000000099"
+    abroge_payload = {
+        "article": {
+            "id": abroge_id,
+            "num": "L999-1",
+            "etat": "ABROGE",
+            "dateDebut": MS_2021_05_01,
+            "dateFin": MS_2999_01_01,
+            "texte": "Article abrogé.",
+            "articleVersions": [
+                {
+                    "id": abroge_id,
+                    "dateDebut": MS_2021_05_01,
+                    "dateFin": MS_2999_01_01,
+                    "etat": "ABROGE",
+                }
+            ],
+        }
+    }
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if request.url == ENDPOINTS.oauth_url:
+            return httpx2.Response(200, json={"access_token": "tok", "expires_in": 3600})
+        return httpx2.Response(200, json=abroge_payload)
+
+    client = LegifranceClient(
+        ENDPOINTS,
+        CLIENT_ID,
+        CLIENT_SECRET,
+        http=httpx2.Client(transport=httpx2.MockTransport(handler)),
+    )
+    with pytest.raises(NotFoundError, match="in force"):
+        client.version_in_force(abroge_id, date(2026, 12, 3))
 
 
 def test_article_not_in_force_before_first_version() -> None:

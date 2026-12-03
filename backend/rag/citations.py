@@ -25,13 +25,18 @@ DropReason = Literal["no_citation", "unknown_chunk", "figure_not_in_source"]
 
 _SPACES = " " + chr(0x00A0) + chr(0x202F)
 """Space, no-break space and narrow no-break space (French thousands separators)."""
-_NUMBER = re.compile(rf"\d+(?:[{_SPACES}]\d{{3}})*(?:[.,]\d+)?")
+_EN_THOUSANDS = re.compile(r"[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?")
+_NUMBER = re.compile(
+    rf"[1-9]\d{{0,2}}(?:,\d{{3}})+(?:\.\d+)?|\d+(?:[{_SPACES}]\d{{3}})*(?:[.,]\d+)?"
+)
 
 
 @dataclass(frozen=True)
 class AnswerSentence:
     text: str
     chunk_ids: tuple[str, ...]
+    section: str | None = None
+    style: Literal["prose", "bullet"] = "prose"
 
 
 @dataclass(frozen=True)
@@ -97,7 +102,10 @@ def figures(text: str, number_words: bool = False) -> set[str]:
 
 
 def _normalise(number: str) -> str:
-    compact = re.sub(f"[{_SPACES}]", "", number).replace(",", ".")
+    if _EN_THOUSANDS.fullmatch(number):
+        compact = number.replace(",", "")
+    else:
+        compact = re.sub(f"[{_SPACES}]", "", number).replace(",", ".")
     if "." in compact:
         compact = compact.rstrip("0").rstrip(".")
     return compact.lstrip("0") or "0"

@@ -1,0 +1,248 @@
+# Consolidated text of the Franco-Tunisian agreement of 17 March 1988, as amended by the
+# 19 December 1991 and 8 September 2000 amendments. Read by `ingestion.consolidation`;
+# indexed only once `status` is `verified`.
+#
+# Verified by the maintainer against the original paper scan (internal coms/scans/accord-franco-tunisien-17-mars.pdf).
+
+version: 1
+status: verified         # draft | verified
+verified_by: Walid
+verified_at: 2026-12-03
+consolidated_at: 2026-12-03
+title: >-
+  Accord du 17 mars 1988 entre le Gouvernement de la République française et le Gouvernement de
+  la République tunisienne en matière de séjour et de travail, modifié par les avenants du
+  19 décembre 1991 et du 8 septembre 2000 (texte consolidé)
+short_title: Accord franco-tunisien du 17 mars 1988
+
+instruments:
+  - id: accord-1988
+    title: Accord du 17 mars 1988 en matière de séjour et de travail
+    signed_on: 1988-03-17
+    in_force_from: 1989-02-01
+    publication: Décret n° 89-87 du 8 février 1989, JORF du 11 février 1989
+    publication_url: https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000000701193
+    transcribed_from: >-
+      internal coms/scans/accord-franco-tunisien-17-mars.pdf (verified against the original paper
+      scan by the maintainer, 2026-12-03).
+    transcription_url: https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000000701193
+  - id: avenant-1991
+    title: Avenant du 19 décembre 1991 à l'accord du 17 mars 1988
+    signed_on: 1991-12-19
+    in_force_from: 1992-07-01
+    publication: Décret n° 92-616 du 3 juillet 1992
+    publication_url: https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000000701193
+    transcribed_from: >-
+      internal coms/scans/accord-franco-tunisien-17-mars.pdf (consolidated with the 2000 amendment).
+    transcription_url: https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000000701193
+  - id: avenant-2000
+    title: Avenant du 8 septembre 2000 à l'accord du 17 mars 1988 modifié par l'avenant du 19 décembre 1991
+    signed_on: 2000-09-08
+    in_force_from: 2003-11-01
+    publication: Décret n° 2003-976 du 8 octobre 2003
+    publication_url: https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000000701193
+    transcribed_from: >-
+      internal coms/scans/accord-franco-tunisien-17-mars.pdf (verified against the original paper
+      scan by the maintainer, 2026-12-03).
+    transcription_url: https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000000701193
+
+provisions:
+  - id: preambule
+    part: accord
+    label: Préambule
+    text: |-
+      Le Gouvernement de la République française et le Gouvernement de la République tunisienne,
+      Soucieux d'améliorer la situation de leurs ressortissants en matière de séjour et de travail dans le cadre des bonnes relations de coopération et d'amitié qui lient leurs pays ;
+      Désireux de réviser l'accord du 17 mars 1988 modifié par l'avenant du 19 décembre 1991 pour tenir compte des évolutions législatives françaises postérieures à la signature de cet Accord,
+      sont convenus de ce qui suit :
+      Les dispositions des articles 7, 7 bis, 7 ter, 9, 10 et 11 de l'accord du 17 mars 1988, tel que modifié par l'avenant du 19 décembre 1991, sont abrogées et remplacées par les articles 7, 7 bis, 7 ter, 7 quater, 9, 10 et 11 nouveaux.
+    history:
+      - {instrument: avenant-2000, change: original}
+
+  - id: article-1
+    part: accord
+    label: Article 1er
+    journey_stages: [settling]
+    text: |-
+      Les ressortissants tunisiens résidant régulièrement en France et titulaires, à la date d'entrée en vigueur du présent Accord, d'un titre de séjour dont la durée de validité est égale ou supérieure à trois ans bénéficient de plein droit, à l'expiration du titre qu'ils détiennent, d'une carte de résident valable dix ans.
+      Cette carte est renouvelable de plein droit pour une durée de dix ans. Elle vaut autorisation de séjourner sur le territoire de la République française et d'exercer, dans ses départements européens, toute profession salariée ou non, y compris commerciale.
+      Les ressortissants tunisiens résidant en France et justifiant d'un séjour régulier de moins de trois ans à la date d'entrée en vigueur du présent Accord conservent le bénéfice de l'ancienneté acquise de leur séjour pour l'application des dispositions du présent Accord, en particulier en ce qui concerne la délivrance d'un titre de séjour et de travail d'une durée de dix ans.
+    history:
+      - {instrument: accord-1988, change: original}
+
+  - id: article-2
+    part: accord
+    label: Article 2
+    text: |-
+      Les ressortissants français résidant en Tunisie et justifiant d'un séjour régulier de trois ans ou plus à la date d'entrée en vigueur du présent Accord bénéficient de plein droit d'un titre de séjour d'une durée de dix ans valant autorisation de séjourner sur le territoire de la République tunisienne et d'un titre de travail de même durée permettant d'exercer toute profession salariée ou non, y compris commerciale.
+      À leur expiration, ces titres de séjour et de travail sont renouvelables de plein droit pour une durée de dix ans.
+      Dans l'attente du remplacement des titres qu'ils détiennent actuellement, les ressortissants français visés au premier alinéa bénéficient des droits attachés à la possession d'un titre de séjour de dix ans, et du droit d'exercer la profession de leur choix.
+      Les ressortissants français résidant en Tunisie et justifiant d'un séjour régulier de moins de trois ans à la date d'entrée en vigueur du présent Accord conservent le bénéfice de l'ancienneté acquise de leur séjour pour l'application des dispositions du présent Accord, en particulier en ce qui concerne la délivrance d'un titre de séjour et de travail d'une durée de dix ans.
+    history:
+      - {instrument: accord-1988, change: original}
+
+  - id: article-3
+    part: accord
+    label: Article 3
+    journey_stages: [job_offer, settling]
+    text: |-
+      Les ressortissants tunisiens désireux d'exercer une activité professionnelle salariée en France, pour une durée d'un an au minimum, et qui ne relèvent pas des dispositions de l'article 1er du présent Accord, reçoivent, après contrôle médical et sur présentation d'un contrat de travail visé par les autorités compétentes, un titre de séjour valable un an et renouvelable et portant la mention « salarié ».
+      Après trois ans de séjour régulier en France, les ressortissants tunisiens visés à l'alinéa précédent peuvent obtenir un titre de séjour de dix ans. Il est statué sur leur demande en tenant compte des conditions d'exercice de leurs activités professionnelles et de leurs moyens d'existence. Les dispositions du deuxième alinéa de l'article 1er sont applicables pour le renouvellement du titre de séjour après dix ans.
+      Les autres ressortissants tunisiens ne relevant pas de l'article 1er du présent Accord et titulaires d'un titre de séjour peuvent également obtenir un titre de séjour d'une durée de dix ans s'ils justifient d'une résidence régulière en France de trois années. Il est statué sur leur demande en tenant compte des moyens d'existence professionnels ou non, dont ils peuvent faire état et, le cas échéant, des justifications qu'ils peuvent invoquer à l'appui de leur demande.
+      Ces titres de séjour confèrent à leurs titulaires le droit d'exercer en France la profession de leur choix. Ils sont renouvelables de plein droit.
+    history:
+      - {instrument: accord-1988, change: original}
+
+  - id: article-4
+    part: accord
+    label: Article 4
+    text: |-
+      Les ressortissants français désireux d'exercer une activité professionnelle salariée en Tunisie pour une durée d'un an au minimum, et qui ne relèvent pas des dispositions de l'article 2 du présent Accord, reçoivent, après contrôle médical et sur présentation d'un contrat de travail visé par les autorités compétentes, un titre de séjour valable un an renouvelable et portant la mention « salarié ».
+      Après trois ans de séjour régulier en Tunisie, les ressortissants français visés à l'alinéa précédent peuvent obtenir des titres de séjour et de travail d'une durée de dix ans. Il est statué sur leur demande en tenant compte des conditions d'exercice de leurs activités professionnelles et de leurs moyens d'existence. Les dispositions de l'alinéa 2 de l'article 2 sont applicables pour le renouvellement, après dix ans, de ces titres de séjour et de travail.
+      Les autres ressortissants français ne relevant pas de l'article 2, premier alinéa du présent Accord et titulaires d'un titre de séjour peuvent également obtenir un titre de séjour d'une durée de dix ans s'ils justifient d'une résidence en Tunisie de trois années. Il est statué sur leur demande en tenant compte des moyens d'existence professionnels ou non, dont ils peuvent faire état et, le cas échéant, des justifications qu'ils peuvent invoquer à l'appui de leur demande.
+      Ces titres de séjour confèrent à leurs titulaires le droit d'exercer en Tunisie la profession de leur choix. Ils sont renouvelables de plein droit.
+    history:
+      - {instrument: accord-1988, change: original}
+
+  - id: article-5
+    part: accord
+    label: Article 5
+    journey_stages: [settling]
+    text: |-
+      Le conjoint des personnes titulaires des titres de séjour et des titres de travail mentionnés aux articles précédents ainsi que leurs enfants n'ayant pas atteint l'âge de la majorité dans le pays d'accueil, admis dans le cadre du regroupement familial sur le territoire de l'un ou de l'autre État, sont autorisés à y résider dans les mêmes conditions que lesdites personnes.
+    history:
+      - {instrument: accord-1988, change: original}
+
+  - id: article-6
+    part: accord
+    label: Article 6
+    journey_stages: [settling]
+    text: |-
+      Les membres de famille mentionnés à l'article 5 ci-dessus admis à rejoindre au titre du regroupement familial une personne mentionnée, soit à l'article 1er, soit à l'article 2 du présent Accord, accèdent au travail dans les mêmes conditions que celles mentionnées aux articles précités.
+    history:
+      - {instrument: accord-1988, change: original}
+
+  - id: article-7
+    part: accord
+    label: Article 7
+    journey_stages: [settling]
+    text: |-
+      Les membres de famille visés à l'article 5 ci-dessus qui sont admis à rejoindre au titre du regroupement familial une personne mentionnée aux articles 3 ou 4 du présent Accord ont droit à exercer une activité professionnelle salariée, sans que la situation de l'emploi puisse leur être opposée, ou non salariée dans le cadre de la législation en vigueur.
+    history:
+      - {instrument: accord-1988, change: original}
+      - {instrument: avenant-2000, provision: Article 7 nouveau, change: replaced}
+
+  - id: article-7-bis
+    part: accord
+    label: Article 7 bis
+    journey_stages: [settling]
+    text: |-
+      Sans préjudice des dispositions de l'article 7, le ressortissant tunisien mineur ou dans l'année qui suit son dix-huitième anniversaire, et dont l'un des parents au moins est titulaire d'un titre de séjour valable un an, obtient de plein droit un titre de séjour valable un an, s'il a été autorisé à séjourner en France au titre du regroupement familial.
+      Ce titre de séjour lui donne droit à exercer une activité professionnelle.
+    history:
+      - {instrument: avenant-1991, change: inserted}
+      - {instrument: avenant-2000, provision: Article 7 bis nouveau, change: replaced}
+
+  - id: article-7-ter
+    part: accord
+    label: Article 7 ter
+    journey_stages: [arriving, settling]
+    text: |-
+      a) Les ressortissants français âgés de seize à dix-huit ans qui déclarent vouloir exercer une activité professionnelle salariée reçoivent, de plein droit, un titre de séjour valable un an renouvelable et portant la mention « salarié » ou un titre de séjour d'une durée de dix ans, s'ils remplissent les conditions prévues aux articles 7 bis ou 9 du présent Accord.
+      Ils peuvent, dans les autres cas, solliciter un titre de séjour valable un an.
+      b) Les ressortissants tunisiens âgés de seize à dix-huit ans qui déclarent vouloir exercer une activité professionnelle salariée reçoivent, de plein droit, un titre de séjour valable un an renouvelable et portant la mention « vie privée et familiale » ou un titre de séjour d'une durée de dix ans, s'ils remplissent les conditions prévues aux articles 7 bis ou 10 du présent Accord.
+      Ils peuvent, dans les autres cas, solliciter un titre de séjour valable un an.
+      Les ressortissants tunisiens mineurs de dix-huit ans qui remplissent les conditions prévues à l'article 7 bis, ou qui sont mentionnés au e ou au f de l'article 10, ainsi que les mineurs entrés en France pour y poursuivre des études sous couvert d'un visa de séjour d'une durée supérieure à trois mois reçoivent, sur leur demande, un document de circulation.
+      c) Reçoivent de plein droit un titre de séjour renouvelable valable un an et donnant droit à l'exercice d'une activité professionnelle dans les conditions fixées à l'article 7 :
+      - les ressortissants français qui justifient par tous moyens résider habituellement en Tunisie depuis plus de dix ans, le séjour en qualité d'étudiant n'étant pas pris en compte dans la limite de cinq ans ;
+      - les ressortissants français qui justifient par tous moyens résider habituellement en Tunisie depuis qu'ils ont atteint au plus l'âge de dix ans.
+      d) Reçoivent de plein droit un titre de séjour renouvelable valable un an et donnant droit à l'exercice d'une activité professionnelle dans les conditions fixées à l'article 7 :
+      - les ressortissants tunisiens qui justifient par tous moyens résider habituellement en France depuis plus de dix ans, le séjour en qualité d'étudiant n'étant pas pris en compte dans la limite de cinq ans ;
+      - les ressortissants tunisiens qui justifient par tous moyens résider habituellement en France depuis qu'ils ont atteint au plus l'âge de dix ans.
+    history:
+      - {instrument: avenant-1991, change: inserted}
+      - {instrument: avenant-2000, provision: Article 7 ter nouveau, change: replaced}
+
+  - id: article-7-quater
+    part: accord
+    label: Article 7 quater
+    journey_stages: [settling]
+    text: |-
+      Sans préjudice des dispositions du b et du d de l'article 7 ter, les ressortissants tunisiens bénéficient, dans les conditions prévues par la législation française, de la carte de séjour temporaire portant la mention « vie privée et familiale ».
+    history:
+      - {instrument: avenant-2000, provision: Article 7 quater nouveau, change: inserted}
+
+  - id: article-8
+    part: accord
+    label: Article 8
+    text: |-
+      Aucune disposition du présent Accord ne peut être interprétée comme interdisant aux ressortissants de l'une des parties d'accéder sur le territoire de l'autre partie à une profession réglementée.
+      Toutefois, l'autorisation et les conditions d'exercice de cette profession restent soumis à la réglementation en vigueur la concernant dans le pays considéré.
+    history:
+      - {instrument: accord-1988, change: original}
+
+  - id: article-9
+    part: accord
+    label: Article 9
+    text: |-
+      1. Un titre de séjour d'une durée de dix ans, ouvrant droit à l'exercice d'une activité professionnelle, est délivré de plein droit, sous réserve de la régularité du séjour sur le territoire tunisien :
+      a) Au conjoint français d'un ressortissant tunisien ;
+      b) À l'enfant français d'un ressortissant tunisien si cet enfant a moins de vingt et un ans ou s'il est à la charge de ses parents, ainsi qu'aux ascendants d'un tel ressortissant et de son conjoint qui sont à sa charge ;
+      c) Au ressortissant français qui est père ou mère d'un enfant tunisien résidant en Tunisie, à la condition qu'il exerce, même partiellement, l'autorité parentale à l'égard de cet enfant ou qu'il subvienne effectivement à ses besoins ;
+      d) Au ressortissant français titulaire d'une rente d'accident du travail ou de maladie professionnelle versée par un organisme tunisien et dont le taux d'incapacité permanente est égal ou supérieur à 20 % ;
+      e) Au conjoint et aux enfants français mineurs, ou dans l'année qui suit leur dix-huitième anniversaire, d'un ressortissant français titulaire d'un titre de séjour d'une durée de dix ans, qui ont été autorisés à séjourner en Tunisie au titre du regroupement familial ;
+      f) Au ressortissant français qui est en situation régulière depuis plus de dix ans, sauf s'il a été pendant toute cette période titulaire d'une carte de séjour temporaire portant la mention « étudiant » ;
+      g) Au ressortissant français titulaire d'un titre de séjour d'un an délivré en application des articles 5 ou 7 ter, qui justifie de cinq années de résidence régulière ininterrompue en Tunisie, sans préjudice de l'application de l'article 4 du présent Accord.
+      2. Sont notamment considérés comme remplissant la condition de séjour régulier les bénéficiaires d'un titre de séjour d'un an délivré en application de l'article 7 ter.
+      Ce titre de séjour est renouvelé de plein droit pour une durée de dix ans.
+    history:
+      - {instrument: accord-1988, change: original}
+      - {instrument: avenant-2000, provision: Article 9 nouveau, change: replaced}
+
+  - id: article-10
+    part: accord
+    label: Article 10
+    journey_stages: [settling]
+    text: |-
+      1. Un titre de séjour d'une durée de dix ans, ouvrant droit à l'exercice d'une activité professionnelle, est délivré de plein droit, sous réserve de la régularité du séjour sur le territoire français :
+      a) Au conjoint tunisien d'un ressortissant français, marié depuis au moins un an, à condition que la communauté de vie entre époux n'ait pas cessé, que le conjoint ait conservé sa nationalité française et, lorsque le mariage a été célébré à l'étranger, qu'il ait été transcrit préalablement sur les registres de l'état-civil français ;
+      b) À l'enfant tunisien d'un ressortissant français si cet enfant a moins de vingt et un ans ou s'il est à la charge de ses parents, ainsi qu'aux ascendants d'un tel ressortissant et de son conjoint qui sont à sa charge ;
+      c) Au ressortissant tunisien qui est père ou mère d'un enfant français résidant en France, à la condition qu'il exerce, même partiellement, l'autorité parentale à l'égard de cet enfant ou qu'il subvienne effectivement à ses besoins ;
+      d) Au ressortissant tunisien titulaire d'une rente d'accident du travail ou de maladie professionnelle versée par un organisme français et dont le taux d'incapacité permanente est égal ou supérieur à 20 % ;
+      e) Au conjoint et aux enfants tunisiens mineurs, ou dans l'année qui suit leur dix-huitième anniversaire, d'un ressortissant tunisien titulaire d'un titre de séjour d'une durée de dix ans, qui ont été autorisés à séjourner en France au titre du regroupement familial ;
+      f) Au ressortissant tunisien qui est en situation régulière depuis plus de dix ans, sauf s'il a été pendant toute cette période titulaire d'une carte de séjour temporaire portant la mention « étudiant » ;
+      g) Au ressortissant tunisien titulaire d'un titre de séjour d'un an délivré en application des articles 5, 7 ter, ou 7 quater, qui justifie de cinq années de résidence régulière ininterrompue en France, sans préjudice de l'application de l'article 3 du présent Accord.
+      2. Sont notamment considérés comme remplissant la condition de séjour régulier les bénéficiaires d'un titre de séjour d'un an délivré en application des articles 7 ter et 7 quater.
+      Ce titre de séjour est renouvelé de plein droit pour une durée de dix ans.
+    history:
+      - {instrument: accord-1988, change: original}
+      - {instrument: avenant-2000, provision: Article 10 nouveau, change: replaced}
+
+  - id: article-11
+    part: accord
+    label: Article 11
+    journey_stages: [arriving, renewing, working, finishing, job_offer, settling]
+    text: |-
+      Les dispositions du présent Accord ne font pas obstacle à l'application de la législation des deux États sur le séjour des étrangers sur tous les points non traités par l'Accord.
+      Chaque État délivre notamment aux ressortissants de l'autre État tous titres de séjour autres que ceux visés au présent Accord, dans les conditions prévues par sa législation.
+    history:
+      - {instrument: accord-1988, change: original}
+      - {instrument: avenant-2000, provision: Article 11 nouveau, change: replaced}
+
+  - id: article-12
+    part: accord
+    label: Article 12
+    text: |-
+      Chacun des deux États notifiera à l'autre l'accomplissement des procédures requises pour l'entrée en vigueur du présent Accord. Les notifications constatant l'accomplissement de ces procédures seront échangées aussitôt que faire se pourra.
+      Le présent Accord entrera en vigueur le 1er jour du deuxième mois suivant la date de réception de la dernière notification.
+      Chacun des deux États pourra dénoncer le présent Accord à n'importe quel moment en adressant à l'autre par la voie diplomatique une notification écrite de dénonciation. Dans ce cas, la dénonciation prendra effet un an après la date de réception dudit avis.
+    history:
+      - {instrument: accord-1988, change: original}
+
+not_consolidated:
+  - Accord-cadre relatif à la gestion concertée des migrations et au développement solidaire du 28 avril 2008 (Décret n° 2009-905 du 24 juillet 2009), a separate bilateral instrument.
+
+editorial_notes:
+  - "Article 3 al. 2: source PDF typo 'mayens d'existence' corrected to 'moyens d'existence'."
+  - "Article 10 1 b): source PDF typo 'à moins de vingt et un ans' corrected to 'a moins de vingt et un ans'."
+  - "Stray closing French quotation marks after quoted permit mentions in Articles 7 quater, 9 f) and 10 f) normalized to balanced « … »."

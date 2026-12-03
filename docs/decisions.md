@@ -701,3 +701,78 @@ removed sentences.
 
 **Consequences.** Re-run `uv run --project backend python -m evals.export_metrics` whenever a new
 milestone report is archived in `evals/results/` to refresh `/metrics`.
+
+## D-028 — Production RAG hardening: trust boundaries, excerpt alignment, PII scrubbing, HNSW recall and eval CIs
+
+**Context.** An architectural review against production RAG and LLM security invariants identified
+five concrete failure modes in the existing pipeline:
+
+1. `rag.answer` sent instructions, user questions and retrieved chunks in a single flat user
+   message without XML escaping (`answer.v5`).
+2. `rag.answer.EXCERPT_CHARS` (1,800) truncated chunks before generation while
+   `ingestion.chunker.MAX_CHUNK_CHARS` (2,500) and `rag.faithfulness.citable_texts` passed full
+   chunk text to verifiers.
+3. Structured personal identifiers (email, IBAN, NIR, AGDREF, phone) in user questions crossed the
+   external API boundary to Mistral without redaction.
+4. `pgvector` defaults `hnsw.ef_search = 40`, below `CANDIDATES = 50`, risking truncated candidate
+   pools under selective `WHERE` filters (`nationality_scope`, `source_type`, `in_force_on`).
+5. End-to-end agent evaluation summaries lacked bootstrap confidence intervals (`evals/agent.py`),
+   and `/ask` had no circuit breaker on consecutive upstream outages.
+
+**Decision.**
+
+| Area | Change |
+|---|---|
+| Prompt trust boundary (`rag.answer`, `answer.v6.md`) | Separate system instructions from user data (`render_messages`), wrap `{question}`, `{rules}` and `{sources}` in XML tags (`<user_question>`, `<verified_rules>`, `<retrieved_sources>`) with `&`/`<`/`>` escaping, and add `echo_command` patterns to `guardrails.injection`. |
+| Excerpt alignment (`rag.answer`, `rag.faithfulness`) | Set `EXCERPT_CHARS = 2500` (matching `MAX_CHUNK_CHARS`) and slice chunk text in `citable_texts` with the same bound so generation, citation checking and faithfulness judging read identical text. |
+| Pre-API PII scrubbing (`guardrails.pii`, `rag.graph`) | Redact structured identifiers (`[EMAIL]`, `[IBAN]`, `[NIR]`, `[AGDREF]`, `[PHONE]`) at the `route` node before `eligibility`, `retrieve` and `answer`; log only redacted category names in trace metadata. |
+| Filtered HNSW recall (`rag.retrieval`) | Set transaction-local `SET LOCAL hnsw.ef_search = max(hnsw_ef_search, candidates * 2)` (default floor 100) before pgvector scans. |
+| Opt-in chunk overlap (`ingestion.chunker`) | Add `overlap_chars: int = 0` to `chunk_tree` and `pack` so boundary overlap can be A/B tested on held-out golden v2 without mutating existing chunk hashes. |
+| Resilience & eval statistics (`app.ask`, `evals/agent.py`) | Add a thread-safe `CircuitBreaker` (`failure_threshold = 5`, `recovery_s = 30`) on `POST /ask` returning `503 upstream_unavailable`, and emit 95% `bootstrap_ci` intervals in `evals.agent.summarise`. |
+
+**Consequences.** The architecture remains a single deterministic LangGraph workflow with hybrid
+RRF + SQL rules (no GraphRAG, multi-agent orchestration, fine-tuning, or semantic guardrail LLM
+until held-out golden v2 evaluation triggers justify escalation). `answer.v5.md` is retained
+unchanged for archived reports; benchmark `answer.v6` on golden v2 before publishing updated
+`/metrics` figures.
+
+## D-029 — Expansion roadmap, held-out golden v2 split, and cross-family judge calibration
+
+**Context.** Golden v1 (32 items) covers only the fixed six-stage student-to-salarié journey and
+was directly used to tune prompts, hybrid weights and precedence rules (`README.md`). Expanding
+PermiPath beyond fixed student stages to full French immigration (all CESEDA categories, Code du
+travail work-permit rules, multiple bilateral treaties) and deterministic zero-auth verification
+tools (URSSAF Publicodes, DINUM Recherche d'Entreprises, MESR/RNCP, static ROME/*métiers en
+tension* CSVs) requires an unseen held-out evaluation split before changing schema, precedence or
+corpus. Separately, using `mistral-large-4-0` to grade `mistral-medium-2604` carries potential
+same-family scoring bias.
+
+**Decision.**
+
+1. **Branch isolation:** Expansion work proceeds on a separate branch (`v2-expansion`), leaving
+   `main` untouched for the live deployment until milestones pass held-out evaluation.
+2. **Pragmatism Gate (architecture constraints):**
+   - Retain a single deterministic LangGraph workflow with parallel read-only tool fan-out; reject
+     multi-agent/A2A orchestration, Neo4j/GraphRAG, unbounded ReAct loops and fine-tuning unless
+     held-out metrics cross explicit escalation thresholds.
+   - Use zero-auth public APIs and `data.gouv.fr` CSVs first (no France Travail OAuth2 account),
+     triggered via deterministic structured request fields (Stage 4A) before considering free-text
+     LLM tool extraction (Stage 4B).
+3. **Golden v2 schema and slice metrics (`evals.golden_set`, `evals.run_evals`, `evals.agent`):**
+   - Freeze `evals/golden/golden.yaml` as the v1 regression set.
+   - Add optional `domain`, `category` (`core | expanded_immigration | multi_regime |
+     tool_verification | adversarial`), `regime`, `attack` and `expected_tools` fields, allow
+     `v2_NNN` item IDs, relax the required `stage` constraint for non-`core` items, and emit
+     `by_category`, `by_regime`, `recall@50` (when `depth >= 50`), and security metrics
+     (`violation_rate` vs. `false_refusal_rate`).
+   - Seed `evals/golden/golden_v2.yaml` with 50 draft items across the five slices (empty answer
+     fields pending maintainer verification).
+4. **Offline cross-family judge (`rag.faithfulness.DeepSeekJudge`, `evals.judge`, `evals.agent`):**
+   - Add `DeepSeekJudge` over `httpx2` (`--judge-provider deepseek` and `--cross-judge deepseek`)
+     strictly for offline evaluation (D-026; never production traffic).
+   - Export inter-judge agreement, Cohen's kappa and a sentence-level disagreement review sheet
+     (`render_disagreements_markdown`) to `internal coms/` for maintainer inspection.
+
+**Consequences.** Every Phase 1–4 change (schema decoupling, multi-regime precedence, corpus
+expansion, deterministic API tools) is now measurable against both the frozen v1 regression set
+and per-slice held-out v2 metrics without silently masking regressions behind blended averages.

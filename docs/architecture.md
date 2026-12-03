@@ -9,14 +9,14 @@ results are in `eval-results.md`.
 
 | Component | Module | Role |
 |---|---|---|
-| API | `backend/app/ask.py` | `POST /ask`: validates the request, runs the graph, writes a metadata-only log row. |
+| API | `backend/app/ask.py` | `POST /ask`: validates the request, enforces rate/spend guards and an upstream circuit breaker, runs the graph, writes a metadata-only log row. |
 | Agent graph | `backend/rag/graph.py` | LangGraph `StateGraph`; wires the nodes below. |
-| Scope routing | `backend/guardrails/scope.py` | In scope, out of scope (refuse) or handoff; flags personal questions. |
+| Scope & PII guardrails | `backend/guardrails/scope.py`, `guardrails/injection.py`, `guardrails/pii.py` | Pre-API PII redaction, prompt-injection detection (with NFKC/`Cf` normalisation and echo-command checks), scope routing (refuse/handoff), personal-question flag. |
 | Nationality | `backend/guardrails/nationality.py` | Algerian only on an explicit mention. |
-| Retrieval | `backend/rag/retrieval.py`, `rag/fusion.py` | Full-text and vector rankings fused with RRF, metadata filters (D-016). |
+| Retrieval | `backend/rag/retrieval.py`, `rag/fusion.py` | Full-text and vector rankings (`hnsw.ef_search >= 100`) fused with RRF, metadata filters (D-016). |
 | Precedence | `backend/rag/precedence.py`, `rag/search.py` | Which source governs; order of sources (D-017). |
-| Rules tool | `backend/rag/rules.py`, `ingestion/rules.py`, `sources/rules.yaml` | Read-only lookup of verified, sourced figures, deadlines, fees and documents (D-019). |
-| Answer | `backend/rag/answer.py`, `rag/prompts/` | Structured answer from `mistral-small-2603`; versioned prompts. |
+| Rules tool | `backend/rag/rules.py`, `ingestion/rules.py`, `sources/rules.yaml` | Read-only lookup of verified, sourced figures, deadlines, fees and documents (D-019, D-027). |
+| Answer | `backend/rag/answer.py`, `rag/prompts/` | Structured answer from `mistral-medium-2604` (`answer.v6`); system/user role separation with XML-escaped data blocks (D-026, D-028). |
 | Citation check | `backend/rag/citations.py` | Removes sentences without valid citations or with figures absent from the cited chunks. |
 | Abstain gate | `backend/rag/abstain.py` | No retrieval, model declined, or no supported sentence. |
 | Tracing | `backend/app/tracing.py`, `rag/tracing.py` | One typed Langfuse observation per node; no text exported in production (`TRACING_MODE=metadata`, D-021). |

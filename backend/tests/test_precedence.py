@@ -2,7 +2,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from rag.precedence import decide, merge, order, topic_of
+from rag.precedence import decide, load_regimes, merge, order, regime_for_iso, topic_of
 
 
 @dataclass(frozen=True)
@@ -108,3 +108,44 @@ def test_diversify_caps_chunks_per_source_and_backfills_if_needed() -> None:
     # Backfills from overflow when fewer than `limit` chunks pass the cap.
     only_one_source = [chunk("F2728", i) for i in range(6)]
     assert len(diversify(only_one_source, limit=6, max_per_source=4)) == 6
+
+
+def test_regimes_table_and_multi_regime_precedence() -> None:
+    regimes = load_regimes()
+    assert {"general", "algerian_1968", "tunisian_1988", "moroccan_1987", "eu_eea_swiss"} <= set(
+        regimes
+    )
+    tn = regime_for_iso("TN")
+    ma = regime_for_iso("ma")
+    de = regime_for_iso("DE")
+    assert tn is not None and tn.id == "tunisian_1988"
+    assert ma is not None and ma.id == "moroccan_1987"
+    assert de is not None and de.id == "eu_eea_swiss"
+    assert regime_for_iso("US") is None
+
+    tn_decision = decide(
+        "Un ressortissant tunisien peut-il obtenir une carte de 10 ans ?",
+        regime_id="tunisian_1988",
+    )
+    assert tn_decision.governing == "agreement"
+    assert tn_decision.nationality_scope == "tunisian"
+    tn_chunks = [
+        C("sheet", "fact_sheet", "all"),
+        C("tn-sheet", "fact_sheet", "tunisian"),
+        C("tn-treaty", "treaty", "tunisian"),
+    ]
+    assert [c.name for c in order(tn_chunks, tn_decision)] == ["tn-treaty", "tn-sheet", "sheet"]
+
+    eu_decision = decide(
+        "Does an EU citizen need a work permit in France?",
+        regime_id="eu_eea_swiss",
+    )
+    assert eu_decision.governing == "general"
+    assert eu_decision.nationality_scope == "eu_eea"
+    eu_chunks = [
+        C("ceseda", "law", "all"),
+        C("sheet", "fact_sheet", "all"),
+        C("eu-dir", "eu_directive", "all"),
+        C("eu-sheet", "fact_sheet", "eu_eea"),
+    ]
+    assert [c.name for c in order(eu_chunks, eu_decision)][:2] == ["eu-dir", "eu-sheet"]

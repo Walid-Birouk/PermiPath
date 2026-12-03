@@ -40,7 +40,7 @@ def test_drafts_cover_selected_points_and_report_missing_ones() -> None:
     assert first.source_type == "law"
     assert first.meta == meta
     assert first.in_force_from == date(2024, 7, 1)
-    assert first.url.endswith("LEGIARTI000049820920/2026-11-27")
+    assert first.url.endswith("/codes/article_lc/LEGIARTI000049820920")
     assert first.text.startswith(
         "Annexe 10 > Point 25 : Titre de séjour pour motif d'études > CST portant la mention"
     )

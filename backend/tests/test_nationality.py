@@ -1,6 +1,6 @@
 import pytest
 
-from guardrails.nationality import detect_nationality
+from guardrails.nationality import detect_nationality, detect_regime
 
 
 @pytest.mark.parametrize(
@@ -30,3 +30,22 @@ def test_explicit_algerian_mentions_are_detected(question: str) -> None:
 )
 def test_other_questions_stay_unknown(question: str) -> None:
     assert detect_nationality(question) == "unknown"
+
+
+@pytest.mark.parametrize(
+    ("question", "iso_code", "expected"),
+    [
+        ("Un ressortissant tunisien peut-il demander RECE ?", None, "tunisian_1988"),
+        ("Je suis marocain, quel titre après mon master ?", None, "moroccan_1987"),
+        ("I am an EU/EEA citizen studying in France", None, "eu_eea_swiss"),
+        ("Comment renouveler mon titre ?", "DZ", "algerian_1968"),
+        ("How do I renew my permit?", "TN", "tunisian_1988"),
+        ("How do I renew my permit?", "DE", "eu_eea_swiss"),
+        ("How do I renew my permit?", "US", "general"),
+        ("How do I renew my permit?", None, "general"),
+    ],
+)
+def test_detect_regime_resolves_iso_and_explicit_mentions(
+    question: str, iso_code: str | None, expected: str
+) -> None:
+    assert detect_regime(question, iso_code) == expected

@@ -101,6 +101,13 @@ AGENT_MILESTONES: tuple[Milestone, ...] = (
         report="step-6/2026-11-29-agent-v5-rules-judge.json",
         production=True,
     ),
+    Milestone(
+        id="deepseek-flash-v7",
+        step="Step 6",
+        label_fr="deepseek-v4-1-flash-1017 (API Mistral UE, prompt v7)",
+        label_en="deepseek-v4-1-flash-1017 (Mistral EU API, prompt v7)",
+        report="step-6/2026-12-03-agent-v7-deepseek-flash-judge.json",
+    ),
 )
 
 

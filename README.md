@@ -5,7 +5,7 @@ residence permits, from the student visa to the change of status to an employee 
 Answers are generated only from official sources (Légifrance, Service-Public.gouv.fr, ANEF)
 and always cite them. The service provides general information, not legal advice.
 
-> Bilingual (FR/EN) RAG agent live on Vercel Services + Supabase (EU). Public evaluation dashboard at `/metrics`.
+> Bilingual (FR/EN) RAG agent live on Render + Supabase (EU). Public evaluation dashboard at `/metrics`.
 
 Algerian nationals are covered with explicit source precedence: the Franco-Algerian agreement of
 27 December 1968 governs their residence rights; CESEDA and service-public govern procedure.
@@ -45,8 +45,7 @@ public `/metrics` page).
 |------|----------|
 | `backend/` | FastAPI app (`app/`), ingestion, LangGraph RAG pipeline (`rag/`), guardrails (`scope`, `nationality`, `injection`), database (`db/`) |
 | `frontend/` | Next.js 16 (App Router, TypeScript, Tailwind v4, Light/Dark mode, FR/EN UI, `/metrics` page, server-side `/api/ask` proxy) |
-| `vercel.json` | Vercel Services multi-service config (`frontend` public on `/(.*)`, `backend` internal via `BACKEND_URL` binding) |
-| `render.yaml` | Optional standalone Render Blueprint for `backend/` |
+| `render.yaml` | Render Blueprint for `backend/` (`infra/backend.Dockerfile`, Frankfurt) |
 | `infra/` | Docker Compose stack and Dockerfiles |
 | `sources/` | Source manifest (`manifest.yaml`), Franco-Algerian consolidation, verified rules (`rules.yaml`) |
 | `evals/` | Golden set, retrieval/agent/judge runners, `export_metrics.py`, archived reports (`results/`) |
@@ -205,17 +204,17 @@ where its value comes from and where it is set. Empty values count as unset.
 | `IP_HASH_SECRET` | backend | Production | Secret for the daily visitor hash. |
 | `TRUST_FORWARDED_FOR` | backend | Production | `true` behind the host's proxy. |
 | `PRICE_CHAT_INPUT_PER_M`, `PRICE_CHAT_OUTPUT_PER_M`, `PRICE_EMBED_INPUT_PER_M` | backend | No | Mistral list prices (USD per million tokens) for the spend cap and trace costs. |
-| `CORS_ORIGINS` | backend | Production | JSON list of allowed browser origins (the Vercel domain). |
+| `CORS_ORIGINS` | backend | Production | JSON list or comma-separated allowed browser origins (the Render frontend origin). |
 | `TRACING_MODE` | local, backend | No | `off`, `full` (local, evals) or `metadata` (production, no text; D-021). |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL`, `LANGFUSE_ENVIRONMENT` | local, backend | With tracing | Langfuse project keys, region URL and environment name. |
 | `WARM_START` | backend | No | `true` to build the agent at server startup instead of on the first `/ask` (D-024). |
 | `DEEPSEEK_API_KEY` | local | No | Optional evaluation-only key (`evals.agent --provider deepseek`); never used for user traffic (D-026). |
-| `BACKEND_URL` | Vercel Services | Auto | Injected automatically on `frontend` by the `backend` service binding in `vercel.json`. Do not set manually. |
-| `API_URL` | local, standalone frontend | Fallback | Fallback backend URL when running outside Vercel Services (server side only). |
+| `BACKEND_URL` | frontend | Production | Backend API base URL on Render (server side only; takes precedence over `API_URL`). |
+| `API_URL` | local, frontend | Fallback | Fallback backend URL when `BACKEND_URL` is unset (server side only). |
 
 ## Deployment and scheduled jobs
 
-- **Vercel Services (`vercel.json`):** deploys `frontend` (Next.js, public on `/(.*)`) and `backend` (FastAPI `app.main:app`, internal-only) in a single project. `frontend` calls `backend` privately through the `BACKEND_URL` service binding. Run locally with `vercel dev`.
+- **Render (`render.yaml`):** deploys `backend` (Docker via `infra/backend.Dockerfile`, Frankfurt) alongside the Next.js `frontend`. `frontend` proxies requests server-side to `backend` using `BACKEND_URL` (or `API_URL`).
 - **Database (Supabase, EU):** Postgres + pgvector over the Session pooler (`?sslmode=require`), with RLS enabled and Data API roles revoked (migration `0007`, D-022).
 - **Nightly refresh (`.github/workflows/nightly.yml`):** scheduled at `03:00 UTC` when `vars.NIGHTLY_ENABLED=true` (or manually via `workflow_dispatch`). Runs migrations, ingests all official sources, embeds only new/modified chunks, validates golden source references, and uploads a retrieval smoke-eval artifact.
 

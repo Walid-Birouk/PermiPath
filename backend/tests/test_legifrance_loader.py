@@ -61,7 +61,7 @@ def test_recorded_article_gives_one_chunk_keyed_by_cid() -> None:
     (draft,) = article_drafts(article, ON, SourceMeta(journey_stages=("arriving",)))
     assert draft.id == f"law:{L422_1_CID}:0"
     assert draft.title == "CESEDA, article L422-1"
-    assert draft.url.endswith(f"/codes/article_lc/{L422_1_ID}/2026-11-26")
+    assert draft.url.endswith(f"/codes/article_lc/{L422_1_ID}")
     assert draft.in_force_from == date(2021, 5, 1)
     assert draft.in_force_to is None
     first_line, body = draft.text.split("\n\n", 1)

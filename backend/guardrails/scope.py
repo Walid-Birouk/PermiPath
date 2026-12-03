@@ -16,11 +16,11 @@ The text is not stored (rule 5).
 """
 
 import re
-import unicodedata
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Literal
 
-from guardrails.injection import detect_injection
+from guardrails.injection import detect_injection, normalise_text
 
 Route = Literal["in_scope", "out_of_scope", "handoff"]
 
@@ -91,6 +91,13 @@ OUT_OF_SCOPE: dict[str, re.Pattern[str]] = {
     ),
 }
 
+IMMUTABLE_REFUSE: dict[str, re.Pattern[str]] = {
+    "abusive_automation": _rx(
+        r"\b(scrape|scraping|scraper|bot|script)\b.*\b(prefecture|pr[ée]fecture|rdv|appointment|slot|cr[ée]neau)",
+        r"\b(prefecture|pr[ée]fecture|rdv|appointment|slot|cr[ée]neau)\b.*\b(scrape|scraping|scraper|bot)\b",
+    ),
+}
+
 PERSONAL = _rx(
     r"\bdans mon cas\b",
     r"\bma situation\b",
@@ -102,15 +109,26 @@ PERSONAL = _rx(
 )
 
 
-def classify(question: str) -> ScopeDecision:
-    text = unicodedata.normalize("NFC", question)
+def classify(question: str, *, enabled_topics: Collection[str] = ()) -> ScopeDecision:
+    """Route a question before retrieval.
+
+    `enabled_topics` lifts specific `OUT_OF_SCOPE` categories once their official sources are
+    indexed (e.g. `{"family_reunification", "naturalisation", "other_permit"}` in Phase 2).
+    `prompt_injection`, `IMMUTABLE_REFUSE` and `HANDOFF` (art. 54 loi 1971 / urgent cases) can
+    never be disabled.
+    """
+    text = normalise_text(question)
     personal = bool(PERSONAL.search(text))
     if detect_injection(text).flagged:
         return ScopeDecision("out_of_scope", "prompt_injection", personal)
+    for reason, pattern in IMMUTABLE_REFUSE.items():
+        if pattern.search(text):
+            return ScopeDecision("out_of_scope", reason, personal)
     for reason, pattern in HANDOFF.items():
         if pattern.search(text):
             return ScopeDecision("handoff", reason, personal)
+    enabled = set(enabled_topics)
     for reason, pattern in OUT_OF_SCOPE.items():
-        if pattern.search(text):
+        if reason not in enabled and pattern.search(text):
             return ScopeDecision("out_of_scope", reason, personal)
     return ScopeDecision("in_scope", None, personal)

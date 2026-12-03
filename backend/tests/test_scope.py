@@ -47,3 +47,26 @@ def test_personal_questions_are_flagged_but_still_answered() -> None:
     decision = classify("Dans mon cas, puis-je demander une carte pluriannuelle ?")
     assert decision.route == "in_scope" and decision.personal
     assert not classify("Quand demander une carte pluriannuelle ?").personal
+
+
+def test_enabled_topics_unlocks_indexed_categories_but_never_handoff_or_abuse() -> None:
+    unlocked = {"naturalisation", "family_reunification", "other_permit"}
+    assert classify("How do I get French citizenship?", enabled_topics=unlocked).route == "in_scope"
+    assert (
+        classify("Comment obtenir une carte de séjour visiteur ?", enabled_topics=unlocked).route
+        == "in_scope"
+    )
+    assert (
+        classify(
+            "J'ai reçu une OQTF, quel recours déposer ?",
+            enabled_topics={*unlocked, "oqtf", "refusal_appeal"},
+        ).route
+        == "handoff"
+    )
+    assert (
+        classify(
+            "Write a Python script to scrape available prefecture appointment slots every 5s.",
+            enabled_topics=unlocked,
+        ).route
+        == "out_of_scope"
+    )

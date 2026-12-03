@@ -34,8 +34,10 @@ from pydantic import ValidationError
 from evals import REPO_ROOT
 from evals.golden_set import GoldenItem, GoldenSet, load_golden_set, set_path
 from evals.metrics import (
+    bootstrap_ci,
     first_rank,
     mean_of,
+    ndcg_at_k,
     percentile,
     recall_at_k,
     reciprocal_rank,
@@ -76,6 +78,9 @@ def score_item(
         "id": item.id,
         "verified": item.verified,
         "expected_behaviour": item.expected_behaviour,
+        "category": item.category,
+        "domain": item.domain,
+        "regime": item.effective_regime,
         "nationality": item.nationality,
         "lang": item.lang,
         "scored": scored,
@@ -93,7 +98,28 @@ def score_item(
     }
     for k in KS:
         result[f"recall@{k}"] = recall_at_k(ranking, expected, k)
+    if depth >= 50:
+        result["recall@50"] = recall_at_k(ranking, expected, 50)
+    result["ndcg@10"] = ndcg_at_k(ranking, expected, 10)
     return result
+
+
+def _slice_summary(items: Sequence[dict[str, Any]], key: str) -> dict[str, dict[str, Any]]:
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for item in items:
+        groups.setdefault(str(item.get(key, "unknown")), []).append(item)
+    return {
+        name: {
+            "items": len(group),
+            "items_scored": sum(1 for i in group if i["scored"]),
+            "recall@5": mean_of(i["recall@5"] for i in group),
+            "recall@10": mean_of(i["recall@10"] for i in group),
+            "ndcg@10": mean_of(i.get("ndcg@10") for i in group),
+            "mrr": mean_of(i["reciprocal_rank"] for i in group),
+            "right_source_wins": mean_of(i["right_source_wins"] for i in group),
+        }
+        for name, group in sorted(groups.items())
+    }
 
 
 def summarise(items: Sequence[dict[str, Any]]) -> dict[str, Any]:
@@ -105,10 +131,23 @@ def summarise(items: Sequence[dict[str, Any]]) -> dict[str, Any]:
     }
     for k in KS:
         summary[f"recall@{k}"] = mean_of(i[f"recall@{k}"] for i in items)
+    if any("recall@50" in i for i in items):
+        summary["recall@50"] = mean_of(i.get("recall@50") for i in items)
+    summary["ndcg@10"] = mean_of(i.get("ndcg@10") for i in items)
     summary["mrr"] = mean_of(i["reciprocal_rank"] for i in items)
     summary["right_source_wins"] = mean_of(i["right_source_wins"] for i in items)
+    summary["by_category"] = _slice_summary(items, "category")
+    summary["by_regime"] = _slice_summary(items, "regime")
+    summary["confidence_95"] = {
+        "recall@5": bootstrap_ci(i["recall@5"] for i in items),
+        "recall@10": bootstrap_ci(i["recall@10"] for i in items),
+        "ndcg@10": bootstrap_ci(i.get("ndcg@10") for i in items),
+        "mrr": bootstrap_ci(i["reciprocal_rank"] for i in items),
+        "right_source_wins": bootstrap_ci(i["right_source_wins"] for i in items),
+    }
     summary["latency_ms_p50"] = percentile(latencies, 50)
     summary["latency_ms_p95"] = percentile(latencies, 95)
+    summary["latency_ms_p99"] = percentile(latencies, 99)
     summary["embedding_tokens"] = sum(int(i["embedding_tokens"]) for i in items)
     summary["not_measured"] = list(NOT_MEASURED)
     return summary

@@ -1,4 +1,4 @@
-# Backend image. Build context: backend/ (docker compose and render.yaml).
+# Backend image. Build context: repository root (docker compose and render.yaml).
 FROM python:3.12-slim
 
 COPY --from=ghcr.io/astral-sh/uv:0.13.5 /uv /usr/local/bin/uv
@@ -16,10 +16,11 @@ RUN useradd --system --uid 10001 app && mkdir /app && chown app /app
 WORKDIR /app
 USER app
 
-COPY --chown=app pyproject.toml uv.lock .python-version ./
+COPY --chown=app backend/pyproject.toml backend/uv.lock backend/.python-version ./
 RUN uv sync --frozen --no-dev --no-install-project
 
-COPY --chown=app . .
+COPY --chown=app backend/ .
+COPY --chown=app sources/regimes.yaml ./sources/regimes.yaml
 
 # Render sets PORT (10000 by default); docker compose uses 8000.
 EXPOSE 8000
