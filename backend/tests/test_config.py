@@ -47,3 +47,53 @@ def test_cors_origins_accept_json_or_plain_urls(
 ) -> None:
     monkeypatch.setenv("CORS_ORIGINS", raw)
     assert Settings(_env_file=None, database_url="postgresql://u:p@h/d").cors_origins == expected
+
+
+def test_ask_returns_503_on_upstream_error_without_leaking_question(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    from types import SimpleNamespace
+    from typing import Any
+
+    from fastapi import HTTPException
+
+    from app.ask import AskRequest, CircuitBreaker, ask
+    from app.limits import Admission
+
+    class Allow:
+        def admit(self, client_ip: str) -> Admission:
+            return Admission("ok")
+
+    def boom(_: dict[str, Any]) -> dict[str, Any]:
+        raise RuntimeError("secret-upstream-detail")
+
+    fake_http = SimpleNamespace(headers={}, client=SimpleNamespace(host="127.0.0.1"))
+    with caplog.at_level("ERROR"), pytest.raises(HTTPException) as exc_info:
+        ask(
+            AskRequest(question="Ma question sensible sur Zorglub ?"),
+            fake_http,  # type: ignore[arg-type]
+            agent=boom,
+            query_logger=lambda _: None,
+            guard=Allow(),
+            breaker=CircuitBreaker(),
+        )
+    assert exc_info.value.status_code == 503
+    assert exc_info.value.detail == "upstream_unavailable"
+    assert exc_info.value.headers == {"Retry-After": "30"}
+    assert "Zorglub" not in caplog.text
+    assert "secret-upstream-detail" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("", []),
+        ("naturalisation, family_reunification", ["naturalisation", "family_reunification"]),
+        ('["naturalisation", "other_permit"]', ["naturalisation", "other_permit"]),
+    ],
+)
+def test_enabled_topics_accepts_csv_or_json(
+    monkeypatch: pytest.MonkeyPatch, raw: str, expected: list[str]
+) -> None:
+    monkeypatch.setenv("ENABLED_TOPICS", raw)
+    assert Settings(_env_file=None, database_url="postgresql://u:p@h/d").enabled_topics == expected

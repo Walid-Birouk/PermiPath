@@ -108,6 +108,20 @@ def test_guardrails_refuse_before_any_model_call(
     assert guard.seen == ["testclient"]
 
 
+def test_upstream_failure_returns_503_with_retry_after(
+    client: TestClient, logs: list[dict[str, Any]]
+) -> None:
+    def failing_agent(_: dict[str, Any]) -> dict[str, Any]:
+        raise RuntimeError("mistral timeout")
+
+    client.app.dependency_overrides[get_agent] = lambda: failing_agent  # type: ignore[attr-defined]
+    response = client.post("/ask", json={"question": QUESTION})
+    assert response.status_code == 503
+    assert response.json() == {"detail": "upstream_unavailable"}
+    assert response.headers["retry-after"] == "30"
+    assert logs == []
+
+
 def test_guard_and_query_log_share_the_api_engine(monkeypatch: pytest.MonkeyPatch) -> None:
     from sqlalchemy.orm import Session
 
@@ -128,3 +142,80 @@ def test_guard_and_query_log_share_the_api_engine(monkeypatch: pytest.MonkeyPatc
         assert guard.engine is ask.api_engine()  # type: ignore[attr-defined]
     finally:
         ask._default_guard.cache_clear()
+
+
+def test_ask_accepts_ephemeral_history_and_never_logs_it(
+    client: TestClient, logs: list[dict[str, Any]]
+) -> None:
+    response = client.post(
+        "/ask",
+        json={
+            "question": QUESTION,
+            "history": [
+                {
+                    "question": "Question secrète précédente sur Glorb ?",
+                    "answer": "Réponse précédente sur Glorb.",
+                }
+            ],
+        },
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["blocks"][0]["style"] == "prose"
+    assert body["blocks"][0]["items"][0]["text"] == "La carte est valable 7 lunes."
+    assert body["follow_ups"] == []
+    assert "Glorb" not in json.dumps(logs, default=str)
+
+
+def test_ask_detects_prompt_language_and_flags_undetected_fallback(client: TestClient) -> None:
+    en = client.post(
+        "/ask",
+        json={
+            "question": "How many hours can an international student work?",
+            "fallback_lang": "fr",
+        },
+    ).json()
+    assert en["lang"] == "en"
+    assert en["lang_detected"] is True
+
+    fr = client.post("/ask", json={"question": QUESTION, "fallback_lang": "en"}).json()
+    assert fr["lang"] == "fr"
+    assert fr["lang_detected"] is True
+
+    unknown_fr = client.post(
+        "/ask",
+        json={"question": "¿Cuántas horas puede trabajar un estudiante?", "fallback_lang": "fr"},
+    ).json()
+    assert unknown_fr["lang"] == "fr"
+    assert unknown_fr["lang_detected"] is False
+
+    unknown_en = client.post(
+        "/ask",
+        json={"question": "كم ساعة يمكن للطالب العمل؟", "fallback_lang": "en"},
+    ).json()
+    assert unknown_en["lang"] == "en"
+    assert unknown_en["lang_detected"] is False
+
+
+def test_ask_model_picker_uses_allowlisted_factory_and_rejects_unknown(
+    client: TestClient,
+) -> None:
+    from app.ask import get_model_agent_factory
+
+    seen_models: list[str] = []
+    graph = build_graph(Deps(FakeRetriever([SHEET]), FakeAnswerer(SUPPORTED)))
+
+    def factory(model: str) -> Any:
+        seen_models.append(model)
+        return graph.invoke
+
+    client.app.dependency_overrides[get_model_agent_factory] = lambda: factory  # type: ignore[attr-defined]
+    res = client.post(
+        "/ask",
+        json={"question": QUESTION, "model": "deepseek-v4-1-flash-1017"},
+    )
+    assert res.status_code == 200
+    assert seen_models == ["deepseek-v4-1-flash-1017"]
+
+    bad = client.post("/ask", json={"question": QUESTION, "model": "not-a-model"})
+    assert bad.status_code == 422

@@ -41,10 +41,12 @@ class Settings(BaseSettings):
     warm_start: bool = False
     """Build the agent and the request guard at server start instead of on the first `/ask`
     (D-024). Production: true. Requires `MISTRAL_API_KEY`: startup fails without it."""
-    # Mistral list prices, USD per million tokens (docs.mistral.ai/inference/pricing and the
-    # model cards, read 2026-11-27). Counted 1:1 as EUR by the spend cap (D-020).
-    price_chat_input_per_m: float = Field(default=0.15, ge=0)
-    price_chat_output_per_m: float = Field(default=0.6, ge=0)
+    # Mistral list prices (USD per million tokens, verified against
+    # https://docs.mistral.ai/inference/pricing), counted 1:1 as EUR by the spend cap (D-020).
+    # Chat defaults target `mistral-medium-2604` ($1.50/M input, $7.50/M output; cached input
+    # $0.15/M) and `mistral-embed` ($0.10/M input). Override via env vars if your invoice differs.
+    price_chat_input_per_m: float = Field(default=1.5, ge=0)
+    price_chat_output_per_m: float = Field(default=7.5, ge=0)
     price_embed_input_per_m: float = Field(default=0.1, ge=0)
     tracing_mode: Literal["off", "full", "metadata"] = "off"
     """Langfuse tracing (D-021): `full` in development and evals, `metadata` (no text) in
@@ -54,6 +56,21 @@ class Settings(BaseSettings):
     langfuse_base_url: str = "https://cloud.langfuse.com"
     """EU region by default."""
     langfuse_environment: str = "development"
+    enabled_topics: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    """Optional `OUT_OF_SCOPE` guardrail topics unlocked once their official sources are indexed
+    (e.g. `["naturalisation", "family_reunification", "other_permit"]`; D-029). Empty by default."""
+
+    @field_validator("enabled_topics", mode="before")
+    @classmethod
+    def _parse_enabled_topics(cls, value: object) -> object:
+        if isinstance(value, str):
+            text = value.strip()
+            items = json.loads(text) if text.startswith("[") else text.split(",")
+        else:
+            items = value
+        if isinstance(items, list):
+            return [str(t).strip().strip("'\"") for t in items if str(t).strip()]
+        return value
 
     @field_validator("cors_origins", mode="before")
     @classmethod

@@ -126,7 +126,10 @@ def _load_annex(
     except LegifranceError as exc:
         result.errors.append(f"{code.label} {annex.label}: {exc}")
         return
-    points = {p.point: SourceMeta(journey_stages=p.journey_stages) for p in annex.points}
+    points = {
+        p.point: SourceMeta(domain=code.domain, journey_stages=p.journey_stages)
+        for p in annex.points
+    }
     drafts, missing = annex_drafts(article, annex.label, points, on, code_label=code.label)
     result.drafts.extend(drafts)
     result.errors.extend(f"{code.label} {annex.label}: point {p} not found" for p in missing)
@@ -177,7 +180,10 @@ def _fetch_articles(
         key = article.cid or article.id
         found.setdefault(key, (article, set()))[1].update(stage_set)
     for article, stage_set in found.values():
-        meta = SourceMeta(journey_stages=tuple(s for s in JOURNEY_STAGES if s in stage_set))
+        meta = SourceMeta(
+            domain=code.domain,
+            journey_stages=tuple(s for s in JOURNEY_STAGES if s in stage_set),
+        )
         result.drafts.extend(article_drafts(article, on, meta, code_label=code.label))
 
 
@@ -188,15 +194,23 @@ def load_treaties(
     manifest: Manifest, client: LegifranceClient, sources_dir: Path = MANIFEST_PATH.parent
 ) -> LoadResult:
     result = LoadResult("treaty")
-    meta = SourceMeta(nationality_scope=manifest.treaties.nationality_scope)
+    default_scope = manifest.treaties.nationality_scope
     for entry in manifest.treaties.consolidations:
-        _load_consolidation(sources_dir / entry.path, entry.source_id, meta, result)
+        entry_meta = SourceMeta(
+            nationality_scope=entry.nationality_scope or default_scope,
+            domain=entry.domain,
+        )
+        _load_consolidation(sources_dir / entry.path, entry.source_id, entry_meta, result)
     for text in manifest.treaties.texts:
         if text.status != "included":
             result.notes.append(f"{text.jorf_cid}: {text.status} ({text.title})")
             continue
+        text_meta = SourceMeta(
+            nationality_scope=text.nationality_scope or default_scope,
+            domain=text.domain,
+        )
         try:
-            drafts = jorf_drafts(client.jorf_text(text.jorf_cid), meta)
+            drafts = jorf_drafts(client.jorf_text(text.jorf_cid), text_meta)
         except LegifranceError as exc:
             result.errors.append(f"{text.jorf_cid}: {exc}")
             continue

@@ -103,12 +103,23 @@ def test_run_scores_verified_items_only_by_default() -> None:
     summary = report["summary"]
     assert (summary["items"], summary["items_scored"], summary["precedence_items"]) == (2, 1, 1)
     assert summary["recall@5"] == 1.0
+    assert summary["ndcg@10"] is not None
+    assert summary["confidence_95"]["recall@5"] == {"mean": 1.0, "low": 1.0, "high": 1.0, "n": 1}
+    assert summary["latency_ms_p99"] is not None
     assert summary["right_source_wins"] == 0.0
     assert summary["embedding_tokens"] == 4
+    assert summary["by_category"]["core"]["items"] == 2
+    assert summary["by_regime"]["algerian_1968"]["items_scored"] == 1
     assert summary["not_measured"] == list(NOT_MEASURED)
     refused = report["items"][1]
     assert refused["scored"] is False and refused["recall@5"] is None
     assert report["pipeline"]["depth"] == 20
+
+
+def test_run_emits_recall_at_50_when_depth_reaches_50() -> None:
+    report = run(_golden(), "golden", FakeRetriever(RANKINGS), depth=50, now=NOW)
+    assert report["summary"]["recall@50"] == 1.0
+    assert report["items"][0]["recall@50"] == 1.0
 
 
 def test_run_with_drafts_flags_the_report() -> None:

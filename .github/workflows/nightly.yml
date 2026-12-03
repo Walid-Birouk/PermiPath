@@ -70,9 +70,22 @@ jobs:
         working-directory: backend
         run: uv run python -m ingestion embed
 
-      - name: Validate golden set against index
+      - name: Regulatory drift & SMIC check
         if: ${{ inputs.dry_run != true }}
-        run: uv run --project backend python -m evals.validate --check-sources
+        working-directory: backend
+        run: |
+          uv run python -m ingestion check-drift \
+            --out ../reports/nightly-drift.json \
+            --md-out ../reports/nightly-drift.md
+          if [ -f ../reports/nightly-drift.md ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            cat ../reports/nightly-drift.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Validate golden sets against index
+        if: ${{ inputs.dry_run != true }}
+        run: |
+          uv run --project backend python -m evals.validate --check-sources
+          uv run --project backend python -m evals.validate --set golden_v2 --require-verified
 
       - name: Retrieval smoke eval
         if: ${{ inputs.dry_run != true }}
@@ -81,11 +94,14 @@ jobs:
           --pipeline hybrid-precedence
           --out reports/nightly-retrieval.json
 
-      - name: Upload smoke eval report
+      - name: Upload nightly reports
         if: ${{ inputs.dry_run != true && always() }}
         uses: actions/upload-artifact@v4
         with:
-          name: nightly-retrieval-report
-          path: reports/nightly-retrieval.json
+          name: nightly-reports
+          path: |
+            reports/nightly-retrieval.json
+            reports/nightly-drift.json
+            reports/nightly-drift.md
           retention-days: 14
           if-no-files-found: ignore

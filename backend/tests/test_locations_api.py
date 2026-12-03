@@ -1,0 +1,206 @@
+"""API and graph tests for `GET /locations` and `POST /ask` local prefecture lookup."""
+
+from collections.abc import Sequence
+from datetime import UTC, datetime
+
+from fastapi.testclient import TestClient
+
+from app.ask import (
+    CircuitBreaker,
+    get_agent,
+    get_breaker,
+    get_guard,
+    get_query_logger,
+    log_entry,
+)
+from app.limits import Admission
+from app.locations import LocationSearcher, get_location_searcher, get_office_lookup
+from app.main import create_app
+from ingestion.annuaire.client import AnnuaireClient, Commune, LocalOffice
+from rag.answer import DraftAnswer
+from rag.citations import AnswerSentence
+from rag.graph import Deps, build_graph
+from rag.precedence import PrecedenceDecision
+from rag.retrieval import Filters, RetrievalResult, RetrievedChunk
+from rag.rules import RuleRow
+
+
+class _StubGeoClient(AnnuaireClient):
+    def search_communes(self, query: str, *, limit: int = 5) -> list[Commune]:
+        if "75011" in query or "paris" in query.lower():
+            return [Commune("75056", "Paris", "75", ("75011",))]
+        return []
+
+
+class _StubOfficeLookup:
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    def lookup(self, commune_code: str) -> LocalOffice | None:
+        self.calls.append(commune_code)
+        if commune_code == "93066":
+            return LocalOffice(
+                commune_code="93066",
+                commune_name="Saint-Denis",
+                department="93",
+                office_id="2048d1b6-749d-42e3-8149-523e75400caf",
+                office_name="Sous-préfecture - Saint-Denis",
+                office_type="sous_prefecture",
+                address="2 rue Catulienne, 93200 Saint-Denis",
+                opening_hours=("Lundi-Vendredi: 08:30-12:30",),
+                opening_hours_note="Sur rendez-vous",
+                phone="01 89 57 30 00",
+                website_url="https://www.seine-saint-denis.gouv.fr",
+                appointment_url=None,
+                contact_form_url=None,
+                service_public_url="https://lannuaire.service-public.gouv.fr/idf/93/sp",
+                source_updated_at=None,
+                fetched_at="2026-12-03",
+            )
+        return None
+
+
+class _StubRetriever:
+    def retrieve(
+        self,
+        question: str,
+        filters: Filters,
+        depth: int = 10,
+        query_vector: Sequence[float] | None = None,
+    ) -> RetrievalResult:
+        chunk = RetrievedChunk(
+            id="fact_sheet:F2713:0",
+            source_type="fact_sheet",
+            source_id="F2713",
+            authority="official",
+            nationality_scope="all",
+            title="Travail étudiant",
+            url="https://www.service-public.gouv.fr/particuliers/vosdroits/F2713",
+            text="Un étudiant étranger peut travailler 964 heures par an.",
+            score=0.9,
+            lexical_rank=1,
+            vector_rank=1,
+            in_force_from=None,
+            fetched_at=datetime(2026, 12, 1, tzinfo=UTC),
+        )
+        return RetrievalResult(chunks=[chunk], lexical_hits=1, vector_hits=1, embedding_tokens=10)
+
+
+class _StubAnswerer:
+    def answer(
+        self,
+        question: str,
+        lang: str,
+        chunks: Sequence[RetrievedChunk],
+        decision: PrecedenceDecision,
+        rules: Sequence[RuleRow] = (),
+        history: Sequence[tuple[str, str]] = (),
+        tool_facts: Sequence[object] = (),
+    ) -> DraftAnswer:
+        return DraftAnswer(
+            declined=False,
+            sentences=[
+                AnswerSentence(
+                    text="Un étudiant étranger peut travailler 964 heures par an.",
+                    chunk_ids=("fact_sheet:F2713:0",),
+                )
+            ],
+            model="stub",
+            follow_ups=("Quelles sont les démarches pour renouveler mon titre ?",),
+        )
+
+
+class _AllowGuard:
+    def admit(self, ip: str) -> Admission:
+        return Admission("ok", 0)
+
+
+def test_get_locations_returns_communes() -> None:
+    app = create_app()
+    app.dependency_overrides[get_location_searcher] = lambda: LocationSearcher(_StubGeoClient())
+    client = TestClient(app)
+
+    res = client.get("/locations", params={"q": "75011"})
+    assert res.status_code == 200
+    assert res.json() == [
+        {"code": "75056", "name": "Paris", "department": "75", "postal_codes": ["75011"]}
+    ]
+
+
+def test_ask_with_and_without_commune_code() -> None:
+    office_lookup = _StubOfficeLookup()
+    graph = build_graph(Deps(_StubRetriever(), _StubAnswerer(), local_office=office_lookup))
+    logged: list[dict[str, object]] = []
+
+    app = create_app()
+    app.dependency_overrides[get_agent] = lambda: graph.invoke
+    app.dependency_overrides[get_guard] = lambda: _AllowGuard()
+    app.dependency_overrides[get_breaker] = lambda: CircuitBreaker()
+    app.dependency_overrides[get_query_logger] = lambda: logged.append
+    client = TestClient(app)
+
+    # Without commune_code -> next_question prompts for city/postal code, local_office is null.
+    res_no_loc = client.post(
+        "/ask",
+        json={"question": "Combien d'heures un étudiant peut-il travailler ?", "lang": "fr"},
+    )
+    assert res_no_loc.status_code == 200
+    body_no_loc = res_no_loc.json()
+    assert body_no_loc["local_office"] is None
+    assert body_no_loc["next_question"] is not None
+    assert "code postal" in body_no_loc["next_question"]
+
+    # With commune_code -> local_office card returned, next_question is null, not logged.
+    res_loc = client.post(
+        "/ask",
+        json={
+            "question": "Combien d'heures un étudiant peut-il travailler ?",
+            "lang": "fr",
+            "commune_code": "93066",
+        },
+    )
+    assert res_loc.status_code == 200
+    body_loc = res_loc.json()
+    assert body_loc["local_office"]["office_name"] == "Sous-préfecture - Saint-Denis"
+    assert body_loc["next_question"] is None
+    assert office_lookup.calls == ["93066"]
+
+    # Privacy check: commune_code never appears in query_logs, only boolean local_office_hit.
+    assert len(logged) == 2
+    assert logged[0]["eval_flags"]["local_office_hit"] is False  # type: ignore[index]
+    assert logged[1]["eval_flags"]["local_office_hit"] is True  # type: ignore[index]
+    assert "93066" not in str(logged[1])
+
+    # Invalid commune_code -> 422
+    res_bad = client.post(
+        "/ask",
+        json={"question": "Combien d'heures travailler ?", "commune_code": "invalid"},
+    )
+    assert res_bad.status_code == 422
+
+
+def test_log_entry_local_office_hit_flag() -> None:
+    entry = log_entry(
+        {"response": {"kind": "answer", "local_office": {"office_name": "Préfecture"}}},
+        stage="working",
+        latency_ms=100,
+    )
+    assert entry["eval_flags"]["local_office_hit"] is True
+
+
+def test_get_location_office_returns_prefecture_without_llm() -> None:
+    office_lookup = _StubOfficeLookup()
+    app = create_app()
+    app.dependency_overrides[get_office_lookup] = lambda: office_lookup
+    client = TestClient(app)
+
+    ok = client.get("/locations/93066/office")
+    assert ok.status_code == 200
+    assert ok.json()["office_name"] == "Sous-préfecture - Saint-Denis"
+    assert office_lookup.calls == ["93066"]
+
+    missing = client.get("/locations/75056/office")
+    assert missing.status_code == 404
+
+    invalid = client.get("/locations/not-a-code/office")
+    assert invalid.status_code == 422

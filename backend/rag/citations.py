@@ -32,6 +32,8 @@ _NUMBER = re.compile(rf"\d+(?:[{_SPACES}]\d{{3}})*(?:[.,]\d+)?")
 class AnswerSentence:
     text: str
     chunk_ids: tuple[str, ...]
+    section: str | None = None
+    style: Literal["prose", "bullet"] = "prose"
 
 
 @dataclass(frozen=True)

@@ -1,0 +1,811 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+import {
+  AnswerBlock,
+  AnswerSentence,
+  AskResponse,
+  CommuneOption,
+  COPY,
+  JourneyStage,
+  Lang,
+  Nationality,
+  SourceItem,
+} from "./i18n";
+import { LocationPicker } from "./location-picker";
+import { ToolCards } from "./tool-cards";
+
+export interface ThreadTurn {
+  id: string;
+  question: string;
+  nationality: Nationality;
+  stage: JourneyStage | "";
+  location?: CommuneOption | null;
+  lang: Lang;
+  status: "loading" | "done" | "error";
+  response?: AskResponse;
+  error?: string;
+}
+
+const SOURCE_TYPE_DOT: Record<string, string> = {
+  law: "bg-blue-500",
+  treaty: "bg-emerald-500",
+  case_law: "bg-teal-500",
+  fact_sheet: "bg-sky-500",
+  prefecture: "bg-amber-500",
+  tool: "bg-indigo-500",
+};
+
+const SOURCE_BADGE_STYLES: Record<string, string> = {
+  law: "bg-blue-50 text-blue-800 border-blue-200/80 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-900/70",
+  treaty:
+    "bg-emerald-50 text-emerald-800 border-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-900/70",
+  case_law:
+    "bg-teal-50 text-teal-800 border-teal-200/80 dark:bg-teal-950/60 dark:text-teal-300 dark:border-teal-900/70",
+  fact_sheet:
+    "bg-sky-50 text-sky-800 border-sky-200/80 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-900/70",
+  prefecture:
+    "bg-amber-50 text-amber-800 border-amber-200/80 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-900/70",
+  tool: "bg-indigo-50 text-indigo-800 border-indigo-200/80 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-900/70",
+};
+
+function shortHost(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+}
+
+function formatCopyText(question: string, res: AskResponse): string {
+  const lines: string[] = [`# ${question}`, ""];
+  const blocks =
+    res.blocks && res.blocks.length > 0
+      ? res.blocks
+      : [{ heading: null, style: "prose" as const, items: res.sentences }];
+
+  for (const block of blocks) {
+    if (block.heading) {
+      lines.push(`## ${block.heading}`);
+    }
+    if (block.style === "list") {
+      for (const s of block.items) {
+        const cites = s.sources.map((n) => `[${n}]`).join("");
+        lines.push(`- ${s.text}${cites ? ` ${cites}` : ""}`);
+      }
+      lines.push("");
+    } else {
+      const paragraph = block.items
+        .map((s) => {
+          const cites = s.sources.map((n) => `[${n}]`).join("");
+          return `${s.text}${cites ? ` ${cites}` : ""}`;
+        })
+        .join(" ");
+      lines.push(paragraph, "");
+    }
+  }
+
+  if (res.sources.length > 0) {
+    lines.push("---", "Sources:");
+    for (const src of res.sources) {
+      lines.push(`[${src.n}] ${src.title} — ${src.url} (${src.in_force_on})`);
+    }
+  }
+  return lines.join("\n").trim();
+}
+
+interface TurnCardProps {
+  turn: ThreadTurn;
+  isLatest: boolean;
+  disabled: boolean;
+  loadingOffice?: boolean;
+  onFollowUp: (question: string) => void;
+  onRetry: (turn: ThreadTurn) => void;
+  onSelectLocation?: (commune: CommuneOption | null) => void;
+}
+
+export function TurnCard({
+  turn,
+  isLatest,
+  disabled,
+  loadingOffice = false,
+  onFollowUp,
+  onRetry,
+  onSelectLocation,
+}: TurnCardProps) {
+  const [activeSource, setActiveSource] = useState<number | null>(null);
+  const [showAllSources, setShowAllSources] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [loadingStep, setLoadingStep] = useState(0);
+  const [slowLoading, setSlowLoading] = useState(false);
+
+  const isLoading = turn.status === "loading";
+
+  useEffect(() => {
+    if (!isLoading) {
+      return;
+    }
+    const t1 = window.setTimeout(() => setLoadingStep(1), 700);
+    const t2 = window.setTimeout(() => setLoadingStep(2), 1900);
+    const tSlow = window.setTimeout(() => setSlowLoading(true), 4500);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+      window.clearTimeout(tSlow);
+    };
+  }, [isLoading]);
+
+  const res = turn.response;
+  const uiLang: Lang = res?.lang ?? turn.lang;
+  const t = COPY[uiLang];
+
+  const blocks: AnswerBlock[] =
+    res && res.blocks && res.blocks.length > 0
+      ? res.blocks
+      : res
+        ? [{ heading: null, style: "prose", items: res.sentences }]
+        : [];
+
+  const inspectedSource: SourceItem | undefined =
+    activeSource !== null && res ? res.sources.find((s) => s.n === activeSource) : undefined;
+
+  const followUps: string[] = (() => {
+    if (!res || res.kind !== "answer") return [];
+    const fromApi = (res.follow_ups ?? []).filter(
+      (q) => q.trim().toLowerCase() !== turn.question.trim().toLowerCase(),
+    );
+    if (fromApi.length > 0) return fromApi.slice(0, 3);
+    const stageKey = turn.stage || "default";
+    return COPY[res.lang].fallbackFollowUps[stageKey]
+      .filter((q) => q.trim().toLowerCase() !== turn.question.trim().toLowerCase())
+      .slice(0, 3);
+  })();
+
+  function handleCitationClick(n: number) {
+    setActiveSource((prev) => (prev === n ? null : n));
+  }
+
+  async function handleCopy() {
+    if (!res) return;
+    try {
+      await navigator.clipboard.writeText(formatCopyText(turn.question, res));
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // Clipboard may be unavailable in restricted contexts.
+    }
+  }
+
+  function renderCitations(sentence: AnswerSentence) {
+    if (sentence.sources.length === 0) return null;
+    return (
+      <span className="ml-1 inline-flex flex-wrap items-center gap-0.5 align-baseline">
+        {sentence.sources.map((n) => {
+          const selected = activeSource === n;
+          return (
+            <button
+              key={n}
+              type="button"
+              onClick={() => handleCitationClick(n)}
+              aria-label={`Source ${n}`}
+              className={`inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 font-mono text-[10px] font-semibold leading-none transition-colors ${
+                selected
+                  ? "bg-blue-700 text-white dark:bg-blue-400 dark:text-zinc-950"
+                  : "bg-slate-200/80 text-slate-700 hover:bg-blue-100 hover:text-blue-800 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-blue-950 dark:hover:text-blue-300"
+              }`}
+            >
+              {n}
+            </button>
+          );
+        })}
+      </span>
+    );
+  }
+
+  return (
+    <article className="animate-turn-in flex flex-col gap-5 border-b border-slate-300/85 pb-8 last:border-b-0 dark:border-zinc-800/70">
+      {/* User query heading (Perplexity style) */}
+      <header className="flex flex-col gap-2">
+        <h2 className="text-xl font-semibold leading-snug tracking-tight text-slate-950 sm:text-2xl dark:text-zinc-50">
+          {turn.question}
+        </h2>
+        {(turn.nationality !== "unknown" || turn.stage !== "" || turn.location) && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {turn.nationality !== "unknown" && (
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
+                  turn.nationality === "algerian"
+                    ? "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/70 dark:bg-emerald-950/50 dark:text-emerald-300"
+                    : "border-slate-300 bg-white text-slate-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
+                }`}
+              >
+                {t.nationalityShort[turn.nationality]}
+              </span>
+            )}
+            {turn.stage !== "" && (
+              <span className="inline-flex items-center rounded-full border border-slate-300 bg-white px-2.5 py-0.5 text-[11px] font-medium text-slate-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300">
+                {t.stages[turn.stage]}
+              </span>
+            )}
+            {turn.location && (
+              <span className="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-medium text-blue-800 dark:border-blue-900/70 dark:bg-blue-950/50 dark:text-blue-300">
+                {turn.location.name} ({turn.location.department})
+              </span>
+            )}
+          </div>
+        )}
+      </header>
+
+      {/* Loading progress rail */}
+      {isLoading && (
+        <div role="status" className="flex flex-col gap-4 rounded-2xl border border-slate-300/90 bg-white p-5 dark:border-zinc-800/80 dark:bg-zinc-900/60">
+          <ol className="flex flex-col gap-2.5">
+            {t.loadingSteps.map((label, idx) => {
+              const done = idx < loadingStep;
+              const current = idx === loadingStep;
+              return (
+                <li
+                  key={label}
+                  className={`flex items-center gap-2.5 text-xs transition-opacity duration-300 ${
+                    done
+                      ? "text-slate-700 dark:text-zinc-400"
+                      : current
+                        ? "font-medium text-slate-900 dark:text-zinc-100"
+                        : "text-slate-700 opacity-50 dark:text-zinc-600"
+                  }`}
+                >
+                  <span
+                    className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] ${
+                      done
+                        ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
+                        : current
+                          ? "bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300"
+                          : "bg-slate-100 text-slate-700 dark:bg-zinc-800 dark:text-zinc-600"
+                    }`}
+                    aria-hidden="true"
+                  >
+                    {done ? "✓" : current ? <span className="h-1.5 w-1.5 animate-ping rounded-full bg-blue-500" /> : "•"}
+                  </span>
+                  <span>{label}</span>
+                </li>
+              );
+            })}
+          </ol>
+          {slowLoading && (
+            <p className="text-[11px] text-slate-700 dark:text-zinc-400">{t.loadingSlowNote}</p>
+          )}
+          <div className="flex flex-col gap-2 pt-1">
+            <div className="h-2.5 w-11/12 animate-pulse rounded-full bg-slate-200/80 dark:bg-zinc-800" />
+            <div className="h-2.5 w-4/5 animate-pulse rounded-full bg-slate-200/80 dark:bg-zinc-800" />
+            <div className="h-2.5 w-3/5 animate-pulse rounded-full bg-slate-200/80 dark:bg-zinc-800" />
+          </div>
+        </div>
+      )}
+
+      {/* Error alert */}
+      {turn.status === "error" && turn.error && (
+        <div
+          role="alert"
+          className="flex flex-col gap-3 rounded-2xl border border-red-200 bg-red-50/90 p-4 text-sm text-red-900 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-200"
+        >
+          <p>{turn.error}</p>
+          <div>
+            <button
+              type="button"
+              onClick={() => onRetry(turn)}
+              disabled={disabled}
+              className="rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-medium text-red-800 transition-colors hover:bg-red-100 disabled:opacity-50 dark:border-red-800 dark:bg-red-950 dark:text-red-200 dark:hover:bg-red-900"
+            >
+              {t.errors.retryButton}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Completed answer */}
+      {turn.status === "done" && res && (
+        <div className="flex flex-col gap-5">
+          {res.lang_detected === false && (
+            <div
+              role="status"
+              className="flex items-start gap-2.5 rounded-xl border border-amber-200/80 bg-amber-50/70 px-3.5 py-2.5 text-xs leading-relaxed text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200"
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="10" />
+                <path d="M12 16v-4" />
+                <path d="M12 8h.01" />
+              </svg>
+              <span>{t.langFallbackNotice}</span>
+            </div>
+          )}
+
+          {/* Top Sources Strip (Perplexity style) */}
+          {res.sources.length > 0 && (
+            <section className="flex flex-col gap-2.5" aria-label={t.sourcesHeading}>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-zinc-300">
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="h-3.5 w-3.5 text-blue-500"
+                    aria-hidden="true"
+                  >
+                    <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20" />
+                  </svg>
+                  <span>{t.sourcesHeading}</span>
+                  <span className="rounded-full bg-slate-200/80 px-1.5 py-0.5 font-mono text-[10px] font-medium text-slate-700 dark:bg-zinc-800 dark:text-zinc-400">
+                    {res.sources.length}
+                  </span>
+                </div>
+                {res.sources.length > 4 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllSources((v) => !v)}
+                    className="text-xs font-medium text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300"
+                  >
+                    {showAllSources ? t.hideSources : t.showAllSources(res.sources.length)}
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                {(showAllSources ? res.sources : res.sources.slice(0, 4)).map((src) => {
+                  const selected = activeSource === src.n;
+                  const dotColor = SOURCE_TYPE_DOT[src.source_type] ?? "bg-slate-400";
+                  return (
+                    <button
+                      key={src.n}
+                      type="button"
+                      onClick={() => handleCitationClick(src.n)}
+                      className={`group flex flex-col justify-between gap-2 rounded-xl border p-3 text-left transition-all ${
+                        selected
+                          ? "border-blue-500 bg-blue-50/70 ring-2 ring-blue-500/20 dark:border-blue-400 dark:bg-blue-950/40"
+                          : "border-slate-300 bg-white hover:border-slate-300 hover:bg-white dark:border-zinc-800 dark:bg-zinc-900/70 dark:hover:border-zinc-700 dark:hover:bg-zinc-900"
+                      }`}
+                    >
+                      <p className="line-clamp-2 text-xs font-medium leading-snug text-slate-900 dark:text-zinc-100">
+                        {src.title}
+                      </p>
+                      <div className="flex items-center justify-between gap-1.5 text-[11px] text-slate-700 dark:text-zinc-400">
+                        <span className="inline-flex items-center gap-1.5 truncate">
+                          <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotColor}`} aria-hidden="true" />
+                          <span className="truncate">
+                            {t.sourceTypes[src.source_type] ?? src.source_type}
+                          </span>
+                        </span>
+                        <span className="shrink-0 rounded bg-slate-100 px-1 py-0.5 font-mono text-[10px] font-semibold text-slate-700 dark:bg-zinc-800 dark:text-zinc-300">
+                          {src.n}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Inline Source Inspector when a citation or card is selected */}
+              {inspectedSource && (
+                <div className="flex flex-col gap-2 rounded-xl border border-blue-200 bg-blue-50/50 p-3.5 text-xs dark:border-blue-900/70 dark:bg-blue-950/30">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-2">
+                      <span className="mt-0.5 shrink-0 rounded-md bg-blue-700 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-white dark:bg-blue-600">
+                        {inspectedSource.n}
+                      </span>
+                      <a
+                        href={inspectedSource.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-semibold leading-snug text-blue-800 underline-offset-2 hover:underline dark:text-blue-300"
+                      >
+                        {inspectedSource.title}
+                        <span className="ml-1 text-[10px] opacity-75" aria-hidden="true">
+                          ↗
+                        </span>
+                      </a>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveSource(null)}
+                      aria-label="Close source details"
+                      className="rounded-md p-1 text-slate-700 hover:bg-blue-100 hover:text-slate-700 dark:hover:bg-blue-900/50 dark:hover:text-zinc-200"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-700 dark:text-zinc-400">
+                    <span
+                      className={`rounded-md border px-1.5 py-0.5 font-medium ${
+                        SOURCE_BADGE_STYLES[inspectedSource.source_type] ??
+                        "border-slate-300 bg-white text-slate-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
+                      }`}
+                    >
+                      {t.sourceTypes[inspectedSource.source_type] ?? inspectedSource.source_type}
+                    </span>
+                    {inspectedSource.authority === "secondary" && (
+                      <span className="rounded-md bg-amber-100 px-1.5 py-0.5 font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+                        {t.secondaryBadge}
+                      </span>
+                    )}
+                    {inspectedSource.rule && (
+                      <span className="rounded-md bg-emerald-100 px-1.5 py-0.5 font-medium text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">
+                        {t.verifiedRuleBadge}
+                      </span>
+                    )}
+                    <span>{shortHost(inspectedSource.url)}</span>
+                    <span>
+                      · {t.inForceOn} {inspectedSource.in_force_on}
+                    </span>
+                    {inspectedSource.checked_at && (
+                      <span>
+                        · {t.checkedAt} {inspectedSource.checked_at}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* Answer Body */}
+          <section
+            className={`flex flex-col gap-4 ${
+              res.kind === "handoff"
+                ? "rounded-2xl border border-amber-300/90 bg-amber-50/70 p-5 dark:border-amber-800/80 dark:bg-amber-950/25"
+                : res.kind !== "answer"
+                  ? "rounded-2xl border border-slate-300 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900/50"
+                  : ""
+            }`}
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-zinc-300">
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    res.kind === "answer"
+                      ? "bg-blue-500"
+                      : res.kind === "handoff"
+                        ? "bg-amber-500"
+                        : "bg-slate-400"
+                  }`}
+                  aria-hidden="true"
+                />
+                {res.kind === "answer" ? t.answerHeading : t.kindLabels[res.kind]}
+              </span>
+              {res.governing === "agreement" && (
+                <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800 dark:border-emerald-900/70 dark:bg-emerald-950/60 dark:text-emerald-300">
+                  {t.governingAgreement}
+                </span>
+              )}
+              {res.model && (
+                <span className="rounded-full border border-slate-300/90 bg-slate-50 px-2 py-0.5 font-mono text-[10px] font-medium text-slate-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
+                  {res.model}
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-col gap-4 text-[15px] leading-[1.7] text-slate-800 dark:text-zinc-200">
+              {blocks.map((block, bIdx) => (
+                <div key={bIdx} className="flex flex-col gap-2">
+                  {block.heading && (
+                    <h3 className="text-sm font-semibold tracking-tight text-slate-950 dark:text-zinc-50">
+                      {block.heading}
+                    </h3>
+                  )}
+                  {block.style === "list" ? (
+                    <ul className="flex flex-col gap-2 pl-1">
+                      {block.items.map((sentence, sIdx) => (
+                        <li key={sIdx} className="flex items-start gap-2.5">
+                          <span
+                            className="mt-2.5 h-1.5 w-1.5 shrink-0 rounded-full bg-blue-500/80 dark:bg-blue-400/80"
+                            aria-hidden="true"
+                          />
+                          <span>
+                            {sentence.text}
+                            {renderCitations(sentence)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p>
+                      {block.items.map((sentence, sIdx) => (
+                        <span key={sIdx}>
+                          {sIdx > 0 ? " " : ""}
+                          {sentence.text}
+                          {renderCitations(sentence)}
+                        </span>
+                      ))}
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {/* Action bar */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void handleCopy()}
+                  className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-zinc-400 dark:hover:bg-zinc-800/80 dark:hover:text-zinc-100"
+                >
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="h-3.5 w-3.5"
+                    aria-hidden="true"
+                  >
+                    <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+                    <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+                  </svg>
+                  {copied ? t.copied : t.copyAnswer}
+                </button>
+                {res.sources.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllSources((v) => !v)}
+                    className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-zinc-400 dark:hover:bg-zinc-800/80 dark:hover:text-zinc-100"
+                  >
+                    {showAllSources ? t.hideSources : t.showAllSources(res.sources.length)}
+                  </button>
+                )}
+              </div>
+              {res.sources[0]?.in_force_on && (
+                <span className="font-mono text-[11px] text-slate-700 dark:text-zinc-500">
+                  {t.inForceOn} {res.sources[0].in_force_on}
+                </span>
+              )}
+            </div>
+
+            {/* Expandable full source list with full official metadata (Rule 3) */}
+            {showAllSources && res.sources.length > 0 && (
+              <ol className="grid grid-cols-1 gap-2 rounded-xl border border-slate-300/90 bg-white/80 p-3 text-xs sm:grid-cols-2 dark:border-zinc-800 dark:bg-zinc-900/50">
+                {res.sources.map((src) => (
+                  <li
+                    key={src.n}
+                    className="flex flex-col justify-between gap-1.5 rounded-lg border border-slate-200 bg-slate-50/70 p-3 dark:border-zinc-800/80 dark:bg-zinc-950/50"
+                  >
+                    <div className="flex items-start gap-2">
+                      <span className="mt-0.5 shrink-0 rounded bg-slate-200/80 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-800 dark:bg-zinc-800 dark:text-zinc-200">
+                        {src.n}
+                      </span>
+                      <a
+                        href={src.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-medium leading-snug text-blue-700 hover:underline dark:text-blue-400"
+                      >
+                        {src.title} ↗
+                      </a>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-700 dark:text-zinc-400">
+                      <span>{t.sourceTypes[src.source_type] ?? src.source_type}</span>
+                      {src.authority === "secondary" && (
+                        <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+                          {t.secondaryBadge}
+                        </span>
+                      )}
+                      <span>
+                        · {t.inForceOn} {src.in_force_on}
+                      </span>
+                      {src.checked_at && (
+                        <span>
+                          · {t.checkedAt} {src.checked_at}
+                        </span>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </section>
+
+          {/* Structured official tool verification cards (Stage 4A) */}
+          {res.tool_cards && res.tool_cards.length > 0 && (
+            <ToolCards cards={res.tool_cards} lang={uiLang} />
+          )}
+
+          {/* Local Prefecture Card (deterministic DINUM API Géo + Annuaire lookup) */}
+          {res.local_office && (
+            <section
+              aria-label={t.localOfficeHeading}
+              className="flex flex-col gap-3 rounded-2xl border border-blue-200/80 bg-blue-50/40 p-4 dark:border-blue-900/60 dark:bg-blue-950/20"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-semibold text-blue-900 dark:text-blue-200">
+                    {t.localOfficeHeading}
+                  </span>
+                  <span className="rounded-full border border-blue-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-blue-700 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-300">
+                    {t.officeTypes[res.local_office.office_type]}
+                  </span>
+                </div>
+                <span className="font-mono text-[10px] text-slate-700 dark:text-zinc-400">
+                  {res.local_office.commune_name} ({res.local_office.department})
+                </span>
+              </div>
+
+              <div className="flex flex-col gap-1.5 text-xs text-slate-700 dark:text-zinc-300">
+                <p className="text-sm font-semibold text-slate-950 dark:text-zinc-50">
+                  {res.local_office.office_name}
+                </p>
+                {res.local_office.address && <p>{res.local_office.address}</p>}
+                {res.local_office.phone && (
+                  <p className="font-mono text-[11px] text-slate-700 dark:text-zinc-400">
+                    {res.local_office.phone}
+                  </p>
+                )}
+                {res.local_office.opening_hours.length > 0 && (
+                  <ul className="mt-1 flex flex-col gap-0.5 text-[11px] text-slate-700 dark:text-zinc-400">
+                    {res.local_office.opening_hours.map((line) => (
+                      <li key={line}>{line}</li>
+                    ))}
+                  </ul>
+                )}
+                {res.local_office.opening_hours_note && (
+                  <p className="text-[11px] italic text-amber-800 dark:text-amber-300">
+                    {res.local_office.opening_hours_note}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                {res.local_office.appointment_url && (
+                  <a
+                    href={res.local_office.appointment_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
+                  >
+                    {t.officeAppointment} ↗
+                  </a>
+                )}
+                {res.local_office.website_url && (
+                  <a
+                    href={res.local_office.website_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                  >
+                    {t.officeWebsite} ↗
+                  </a>
+                )}
+                <a
+                  href={res.local_office.service_public_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-blue-700 transition-colors hover:bg-slate-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-blue-300 dark:hover:bg-zinc-800"
+                >
+                  {t.officeServicePublic} ↗
+                </a>
+                {res.local_office.fallback_prefecture && (
+                  <a
+                    href={res.local_office.fallback_prefecture.service_public_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[11px] font-medium text-slate-700 underline-offset-2 hover:underline dark:text-zinc-400"
+                  >
+                    {t.officeFallbackLabel}: {res.local_office.fallback_prefecture.name} ↗
+                  </a>
+                )}
+              </div>
+
+              <p className="text-[10px] text-slate-700 dark:text-zinc-500">
+                {t.officeAttribution} · {t.checkedAt} {res.local_office.fetched_at}
+              </p>
+            </section>
+          )}
+
+          {/* Conversational next-step prompt when city/postal code was not provided */}
+          {isLatest && !res.local_office && res.next_question && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200/70 bg-blue-50/40 px-4 py-3 text-xs text-slate-700 dark:border-blue-900/60 dark:bg-blue-950/20 dark:text-zinc-300">
+              <p className="leading-relaxed">{res.next_question}</p>
+              {onSelectLocation && (
+                <div className="flex shrink-0 items-center gap-2">
+                  {loadingOffice && (
+                    <span
+                      className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-blue-300 border-t-blue-600 dark:border-blue-800 dark:border-t-blue-400"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <LocationPicker
+                    lang={uiLang}
+                    value={null}
+                    disabled={disabled || loadingOffice}
+                    onChange={onSelectLocation}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Compact Legal Notice strip (always shown per Rule 1) */}
+          {res.notices.length > 0 && (
+            <aside className="flex items-start gap-2.5 rounded-xl border border-slate-300/85 bg-slate-100 px-3.5 py-2.5 text-xs leading-relaxed text-slate-700 dark:border-zinc-800/70 dark:bg-zinc-900/40 dark:text-zinc-400">
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-700 dark:text-zinc-500"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="10" />
+                <path d="M12 16v-4" />
+                <path d="M12 8h.01" />
+              </svg>
+              <ul className="flex flex-col gap-1">
+                {res.notices.map((notice, idx) => (
+                  <li key={idx}>{notice}</li>
+                ))}
+              </ul>
+            </aside>
+          )}
+
+          {/* Related / Follow-up Questions (Perplexity signature) */}
+          {isLatest && followUps.length > 0 && (
+            <section className="flex flex-col gap-2 pt-1" aria-label={t.relatedHeading}>
+              <div className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-zinc-300">
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="h-3.5 w-3.5 text-blue-500"
+                  aria-hidden="true"
+                >
+                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                </svg>
+                <span>{t.relatedHeading}</span>
+              </div>
+              <div className="divide-y divide-slate-200/70 rounded-xl border border-slate-300/90 bg-white dark:divide-zinc-800/70 dark:border-zinc-800 dark:bg-zinc-900/50">
+                {followUps.map((q) => (
+                  <button
+                    key={q}
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => onFollowUp(q)}
+                    className="group flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-sm text-slate-700 transition-colors first:rounded-t-xl last:rounded-b-xl hover:bg-slate-50 hover:text-blue-700 disabled:opacity-50 dark:text-zinc-300 dark:hover:bg-zinc-800/60 dark:hover:text-blue-300"
+                  >
+                    <span>{q}</span>
+                    <span
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-slate-700 transition-colors group-hover:bg-blue-50 group-hover:text-blue-600 dark:text-zinc-500 dark:group-hover:bg-blue-950 dark:group-hover:text-blue-400"
+                      aria-hidden="true"
+                    >
+                      +
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+        </div>
+      )}
+    </article>
+  );
+}

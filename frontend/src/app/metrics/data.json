@@ -215,6 +215,34 @@
       "latency_ms_p50": 2511.2,
       "latency_ms_p95": 5045.0,
       "judge_completion_tokens": 64177
+    },
+    {
+      "id": "deepseek-flash-v7",
+      "step": "Step 6",
+      "label_fr": "deepseek-v4-1-flash-1017 (API Mistral UE, prompt v7)",
+      "label_en": "deepseek-v4-1-flash-1017 (Mistral EU API, prompt v7)",
+      "report": "step-6/2026-12-03-agent-v7-deepseek-flash-judge.json",
+      "date": "2026-12-02",
+      "production": false,
+      "eval_only": false,
+      "model": "deepseek-v4-1-flash-1017",
+      "prompt": "answer.v7",
+      "judge_model": "mistral-large-4-0",
+      "items": 32,
+      "behaviour_accuracy": 0.875,
+      "expected_source_cited": 1.0,
+      "citation_precision": 0.657,
+      "key_fact_figure_recall": 0.895,
+      "items_citing_rules": 10,
+      "removed_sentence_rate": 0.005,
+      "faithfulness": 0.97,
+      "sentences_supported": 194,
+      "sentences_judged": 200,
+      "items_with_unsupported": 4,
+      "items_judged": 20,
+      "latency_ms_p50": 2499.8,
+      "latency_ms_p95": 23554.7,
+      "judge_completion_tokens": 55081
     }
   ]
 }

@@ -5,6 +5,7 @@ import pytest
 from rag import faithfulness
 from rag.citations import AnswerSentence
 from rag.faithfulness import (
+    DeepSeekJudge,
     JudgedAnswer,
     MistralJudge,
     SentenceVerdict,
@@ -149,3 +150,67 @@ def test_mistral_judge_makes_no_call_without_sentences(monkeypatch: pytest.Monke
     judge, fake = make_judge(monkeypatch, {"parsed": verdicts(), "raw": Raw()})
     assert judge.judge("Q?", [], SOURCES).verdicts == []
     assert fake.prompts == []
+
+
+def test_deepseek_judge_parses_verdicts_and_retries_429() -> None:
+    import json
+
+    import httpx2
+
+    calls = 0
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return httpx2.Response(429, headers={"Retry-After": "0"})
+        payload = {
+            "choices": [
+                {
+                    "message": {
+                        "content": json.dumps(
+                            {
+                                "verdicts": [
+                                    {"sentence": 1, "supported": True, "reason": "stated"},
+                                    {"sentence": 2, "supported": False, "reason": "missing"},
+                                ]
+                            }
+                        )
+                    }
+                }
+            ],
+            "usage": {"prompt_tokens": 90, "completion_tokens": 25},
+        }
+        return httpx2.Response(200, json=payload)
+
+    sleeps: list[float] = []
+    client = httpx2.Client(
+        base_url="https://api.deepseek.test", transport=httpx2.MockTransport(handler)
+    )
+    judge = DeepSeekJudge("fake-key", client=client, sleep=sleeps.append)
+    result = judge.judge("Q?", [A, B], SOURCES)
+    assert calls == 2
+    assert len(sleeps) == 1
+    assert judge.provider == "deepseek"
+    assert [v.verdict for v in result.verdicts] == ["supported", "unsupported"]
+    assert (result.prompt_tokens, result.completion_tokens) == (90, 25)
+    assert judge.judge("Q?", [], SOURCES).verdicts == []
+    assert calls == 2
+
+
+def test_deepseek_judge_marks_unjudged_on_invalid_json() -> None:
+    import httpx2
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(
+            200,
+            json={"choices": [{"message": {"content": "not valid json"}}], "usage": {}},
+        )
+
+    client = httpx2.Client(
+        base_url="https://api.deepseek.test", transport=httpx2.MockTransport(handler)
+    )
+    judge = DeepSeekJudge("fake-key", client=client)
+    result = judge.judge("Q?", [A], SOURCES)
+    assert [v.verdict for v in result.verdicts] == ["unjudged"]
+    assert result.score is None

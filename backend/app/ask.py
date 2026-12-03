@@ -6,7 +6,9 @@ request keeps the journey stage, the retrieved chunk ids, latency, token counts 
 """
 
 import logging
+import math
 import secrets
+import threading
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -20,24 +22,104 @@ from sqlalchemy import Engine
 from app.limits import DatabaseGuard, Guard, Prices
 from app.tracing import Tracing
 from ingestion.manifest import JourneyStage
+from rag.answer import ANSWER_MODEL
 
 log = logging.getLogger(__name__)
 router = APIRouter()
 
+AllowedModel = Literal["mistral-medium-2604", "deepseek-v4-1-flash-1017"]
 Question = Annotated[str, StringConstraints(strip_whitespace=True, min_length=5, max_length=1000)]
+
+
+class HistoryTurn(BaseModel):
+    question: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)
+    ]
+    answer: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
 
 
 class AskRequest(BaseModel):
     question: Question
     lang: Literal["fr", "en"] | None = None
     """Answer language; detected from the question when absent."""
+    fallback_lang: Literal["fr", "en"] = "fr"
+    """Default language used when `lang` is absent and the prompt language is undetected."""
     stage: JourneyStage | None = None
     nationality: Literal["algerian", "other", "unknown"] = "unknown"
+    nationality_code: Annotated[
+        str | None,
+        Field(
+            default=None,
+            pattern=r"^[A-Za-z]{2}$",
+            description="Optional ISO-3166 alpha-2 country code for multi-regime precedence.",
+        ),
+    ] = None
+    commune_code: Annotated[
+        str | None,
+        Field(
+            default=None,
+            pattern=r"^(?:[0-9]{5}|2[AB][0-9]{3})$",
+            description="Optional 5-character INSEE commune code for local prefecture lookup.",
+        ),
+    ] = None
+    salary_gross: Annotated[
+        float | None,
+        Field(default=None, gt=0, le=5_000_000, description="Optional gross salary in EUR."),
+    ] = None
+    salary_period: Literal["monthly", "annual"] = "annual"
+    salary_cadre: bool = False
+    employer_query: Annotated[
+        str | None,
+        Field(
+            default=None,
+            min_length=2,
+            max_length=120,
+            description="Optional employer SIREN, SIRET or name for DINUM lookup.",
+        ),
+    ] = None
+    diploma_query: Annotated[
+        str | None,
+        Field(
+            default=None,
+            min_length=2,
+            max_length=140,
+            description="Optional RNCP code or French diploma name for MESR/RNCP lookup.",
+        ),
+    ] = None
+    rome_code: Annotated[
+        str | None,
+        Field(
+            default=None,
+            pattern=r"^[A-Na-n]\d{4}$",
+            description="Optional 5-character ROME code for regional tension-job lookup.",
+        ),
+    ] = None
+    region_code: Annotated[
+        str | None,
+        Field(
+            default=None,
+            pattern=r"^\d{2}$",
+            description="Optional 2-digit INSEE region code (e.g. 11 for Île-de-France).",
+        ),
+    ] = None
+    model: AllowedModel | None = None
+    """Optional allowlisted EU-hosted Mistral API model; defaults to `ANSWER_MODEL`."""
+    history: list[HistoryTurn] = Field(
+        default_factory=list,
+        max_length=6,
+        description="Ephemeral prior turns from the current browser session; never persisted.",
+    )
 
 
 class AnswerSentenceOut(BaseModel):
     text: str
     sources: list[int] = Field(description="Numbers of the sources in `sources`.")
+
+
+class AnswerBlockOut(BaseModel):
+    heading: str | None = None
+    style: Literal["prose", "list"] = "prose"
+    items: list[AnswerSentenceOut]
 
 
 class SourceOut(BaseModel):
@@ -53,10 +135,42 @@ class SourceOut(BaseModel):
     rule: str | None = Field(default=None, description="Rules-table row behind this source.")
 
 
+class OfficeFallbackOut(BaseModel):
+    name: str
+    service_public_url: str
+
+
+class LocalOfficeOut(BaseModel):
+    commune_code: str
+    commune_name: str
+    department: str
+    office_id: str
+    office_name: str
+    office_type: Literal["prefecture", "sous_prefecture", "prefecture_police"]
+    address: str | None = None
+    opening_hours: list[str] = Field(default_factory=list)
+    opening_hours_note: str | None = None
+    phone: str | None = None
+    website_url: str | None = None
+    appointment_url: str | None = None
+    contact_form_url: str | None = None
+    service_public_url: str
+    source_updated_at: str | None = None
+    fetched_at: str
+    fallback_prefecture: OfficeFallbackOut | None = None
+
+
 class AskResponse(BaseModel):
     kind: Literal["answer", "refuse", "handoff", "abstain"]
     lang: Literal["fr", "en"]
+    lang_detected: bool = True
+    model: str | None = None
     sentences: list[AnswerSentenceOut]
+    blocks: list[AnswerBlockOut] = Field(default_factory=list)
+    follow_ups: list[str] = Field(default_factory=list)
+    next_question: str | None = None
+    local_office: LocalOfficeOut | None = None
+    tool_cards: list[dict[str, Any]] = Field(default_factory=list)
     sources: list[SourceOut]
     notices: list[str] = Field(description="Always starts with the 'not legal advice' notice.")
     governing: Literal["agreement", "general"] | None = None
@@ -106,12 +220,19 @@ def make_agent(
     from app.config import get_settings
     from app.tracing import OFF
     from db.session import make_engine
+    from ingestion.annuaire.client import AnnuaireClient
     from rag.answer import MistralAnswerer
     from rag.embeddings import MistralEmbedder
     from rag.graph import Deps, build_graph
+    from rag.local_office import LocalOfficeTool, PostgresOfficeCache
     from rag.retrieval import HybridRetriever
     from rag.rules import RulesTool
     from rag.tracing import TracedEmbedder, text
+    from tools.diploma import DiplomaLookupTool
+    from tools.employer import EmployerLookupTool
+    from tools.runtime import PostgresToolCache
+    from tools.salary import SalaryThresholdTool
+    from tools.tension import JobTensionTool, PostgresTensionStore
 
     tracing = tracing or OFF
     settings = get_settings()
@@ -122,7 +243,22 @@ def make_agent(
     embedder = TracedEmbedder(MistralEmbedder(key), tracing.tracer)
     retriever = HybridRetriever(engine, embedder)
     tool = None if rules == "none" else RulesTool(engine, include_unverified=rules == "all")
-    graph = build_graph(Deps(retriever, answerer or MistralAnswerer(key), tool, tracing.tracer))
+    office_tool = LocalOfficeTool(AnnuaireClient(), cache=PostgresOfficeCache(engine))
+    tool_cache = PostgresToolCache(engine)
+    graph = build_graph(
+        Deps(
+            retriever,
+            answerer or MistralAnswerer(key),
+            tool,
+            tracing.tracer,
+            office_tool,
+            enabled_topics=frozenset(settings.enabled_topics),
+            salary_tool=SalaryThresholdTool(cache=tool_cache),
+            employer_tool=EmployerLookupTool(cache=tool_cache),
+            diploma_tool=DiplomaLookupTool(cache=tool_cache),
+            tension_tool=JobTensionTool(store=PostgresTensionStore(engine)),
+        )
+    )
 
     def run(request: dict[str, Any]) -> dict[str, Any]:
         trace_input = text(
@@ -154,15 +290,31 @@ def api_engine() -> Engine:
 
 
 @cache
-def _default_agent(rules: Literal["verified", "all", "none"] = "verified") -> Agent:
+def _default_agent(
+    rules: Literal["verified", "all", "none"] = "verified",
+    model: str = ANSWER_MODEL,
+) -> Agent:
     """The API's agent; traced as `TRACING_MODE` says (`metadata` in production)."""
+    from app.config import get_settings
     from app.tracing import default_tracing
+    from rag.answer import MistralAnswerer
 
-    return make_agent(rules, default_tracing(), engine=api_engine())
+    settings = get_settings()
+    if settings.mistral_api_key is None:
+        raise RuntimeError("MISTRAL_API_KEY is not set")
+    answerer = MistralAnswerer(settings.mistral_api_key.get_secret_value(), model=model)
+    return make_agent(rules, default_tracing(), engine=api_engine(), answerer=answerer)
 
 
 def get_agent() -> Agent:
     return _default_agent()
+
+
+ModelAgentFactory = Callable[[AllowedModel], Agent]
+
+
+def get_model_agent_factory() -> ModelAgentFactory:
+    return lambda model: _default_agent(model=model)
 
 
 def _write_log(entry: dict[str, Any]) -> None:
@@ -192,10 +344,13 @@ def log_entry(state: dict[str, Any], stage: str | None, latency_ms: int) -> dict
         "completion_tokens": draft.completion_tokens if draft else None,
         "eval_flags": {
             "kind": response["kind"],
+            "model": response.get("model"),
             "abstain_reason": response.get("abstain_reason"),
             "removed_sentences": len(checked.dropped) if checked else 0,
             "governing": response.get("governing"),
             "embedding_tokens": found.embedding_tokens if found else 0,
+            "local_office_hit": bool(response.get("local_office")),
+            "tools_invoked": list(state.get("tools_invoked") or []),
         },
     }
 
@@ -228,6 +383,49 @@ def get_guard() -> Guard:
     return _default_guard()
 
 
+class CircuitBreaker:
+    """Thread-safe consecutive-failure circuit breaker for upstream provider/database calls."""
+
+    def __init__(
+        self,
+        failure_threshold: int = 5,
+        recovery_s: float = 30.0,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._failure_threshold = failure_threshold
+        self._recovery_s = recovery_s
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._failures = 0
+        self._opened_until = 0.0
+
+    def retry_after(self) -> int:
+        """Seconds remaining while open (0 when closed or ready for a half-open probe)."""
+        with self._lock:
+            remaining = self._opened_until - self._clock()
+            return max(1, math.ceil(remaining)) if remaining > 0 else 0
+
+    def record_success(self) -> None:
+        with self._lock:
+            self._failures = 0
+            self._opened_until = 0.0
+
+    def record_failure(self) -> None:
+        with self._lock:
+            self._failures += 1
+            if self._failures >= self._failure_threshold:
+                self._opened_until = self._clock() + self._recovery_s
+
+
+@cache
+def _default_breaker() -> CircuitBreaker:
+    return CircuitBreaker()
+
+
+def get_breaker() -> CircuitBreaker:
+    return _default_breaker()
+
+
 def client_ip(http_request: Request) -> str:
     from app.config import get_settings
 
@@ -243,7 +441,12 @@ def client_ip(http_request: Request) -> str:
     response_model=AskResponse,
     responses={
         429: {"description": "Daily question limit reached for this visitor (`Retry-After`)."},
-        503: {"description": "Monthly spend cap reached; paused until next month."},
+        503: {
+            "description": (
+                "Monthly spend cap reached (`spend_cap`) or an upstream provider/database call "
+                "failed (`upstream_unavailable`); retry after `Retry-After`."
+            )
+        },
     },
 )
 def ask(
@@ -252,6 +455,10 @@ def ask(
     agent: Annotated[Agent, Depends(get_agent)],
     query_logger: Annotated[QueryLogger, Depends(get_query_logger)],
     guard: Annotated[Guard, Depends(get_guard)],
+    breaker: Annotated[CircuitBreaker, Depends(get_breaker)],
+    model_agent_factory: Annotated[
+        ModelAgentFactory | None, Depends(get_model_agent_factory)
+    ] = None,
 ) -> AskResponse:
     admission = guard.admit(client_ip(http_request))
     if admission.outcome != "ok":
@@ -259,15 +466,57 @@ def ask(
         raise HTTPException(
             status, admission.outcome, headers={"Retry-After": str(admission.retry_after_s)}
         )
+    if retry_after := breaker.retry_after():
+        raise HTTPException(503, "upstream_unavailable", headers={"Retry-After": str(retry_after)})
+    if request.model is not None and request.model != ANSWER_MODEL:
+        factory = model_agent_factory or get_model_agent_factory()
+        selected_agent = factory(request.model)
+    else:
+        selected_agent = agent
     started = time.perf_counter()
-    state = agent(
-        {
-            "question": request.question,
-            "nationality": request.nationality,
-            "on": datetime.now(UTC).date(),
-            **({"lang": request.lang} if request.lang else {}),
-        }
-    )
+    try:
+        state = selected_agent(
+            {
+                "question": request.question,
+                "nationality": request.nationality,
+                "fallback_lang": request.fallback_lang,
+                "on": datetime.now(UTC).date(),
+                **({"lang": request.lang} if request.lang else {}),
+                **(
+                    {"nationality_code": request.nationality_code.upper()}
+                    if request.nationality_code
+                    else {}
+                ),
+                **({"commune_code": request.commune_code} if request.commune_code else {}),
+                **(
+                    {
+                        "salary_gross": request.salary_gross,
+                        "salary_period": request.salary_period,
+                        "salary_cadre": request.salary_cadre,
+                    }
+                    if request.salary_gross is not None
+                    else {}
+                ),
+                **({"employer_query": request.employer_query} if request.employer_query else {}),
+                **({"diploma_query": request.diploma_query} if request.diploma_query else {}),
+                **(
+                    {"rome_code": request.rome_code.upper(), "region_code": request.region_code}
+                    if request.rome_code
+                    else {}
+                ),
+                **(
+                    {"history": [(t.question, t.answer) for t in request.history]}
+                    if request.history
+                    else {}
+                ),
+            }
+        )
+    except Exception as exc:
+        breaker.record_failure()
+        # Log only the error class, never the question text (CLAUDE.md, rule 5).
+        log.error("agent execution failed: %s", type(exc).__name__)
+        raise HTTPException(503, "upstream_unavailable", headers={"Retry-After": "30"}) from None
+    breaker.record_success()
     latency_ms = int((time.perf_counter() - started) * 1000)
     try:
         query_logger(log_entry(state, request.stage, latency_ms))
