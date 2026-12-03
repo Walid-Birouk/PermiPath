@@ -581,8 +581,8 @@ items:
     origin: "Drafted for held-out golden v2 (Phase 1-2 Morocco 1987 agreement)"
     notes: "Phase 2 target: index accord-franco-marocain-1987 (art. 3) and verify exact wording."
     must_cite:
-      - "treaty:accord-franco-marocain-1987"
-    winning_source: "treaty:accord-franco-marocain-1987"
+      - "treaty:accord-franco-marocain-1987:article-3"
+    winning_source: "treaty:accord-franco-marocain-1987:article-3"
     key_facts:
       - "L'accord franco-marocain du 9 octobre 1987 encadre spécifiquement l'exercice d'une activité salariée par les ressortissants marocains en France."
       - "En vertu de l'article 3 de l'accord, un ressortissant marocain titulaire d'une carte de séjour « salarié » peut obtenir une carte de résident de 10 ans après 3 ans de séjour régulier sous ce statut (au lieu de 5 ans en droit commun)."
@@ -602,7 +602,7 @@ items:
     notes: "Phase 2 target: index accord-franco-marocain-1987 and F2209. Because the 1987 agreement does not govern spouses of French nationals, CESEDA/F2209 governs."
     must_cite:
       - "fact_sheet:F2209"
-      - "treaty:accord-franco-marocain-1987"
+      - "treaty:accord-franco-marocain-1987:article-9"
     winning_source: "fact_sheet:F2209"
     key_facts:
       - "L'accord franco-marocain du 9 octobre 1987 ne comporte pas de disposition spécifique sur le séjour des conjoints de ressortissants français."

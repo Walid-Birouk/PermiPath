@@ -22,7 +22,7 @@ from ingestion.rules import RULES_PATH, RulesFile, check_rules, indexed_sources,
 from tools.runtime import ToolError
 from tools.salary import PublicodesClient
 
-DEFAULT_SMIC_BASELINE_EUR = 1801.80
+DEFAULT_SMIC_BASELINE_EUR = 1867.02
 """Expected monthly gross SMIC (EUR) for 35h/week until the next official revalorisation."""
 
 SMIC_TOLERANCE_EUR = 0.50

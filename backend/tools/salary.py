@@ -62,7 +62,7 @@ class PublicodesClient:
         if cadre:
             situation["salarié . contrat . statut cadre"] = "oui"
         payload = {
-            "expressions": ["SMIC", "salarié . contrat . salaire net"],
+            "expressions": ["SMIC", "salarié . rémunération . net . à payer avant impôt"],
             "situation": situation,
         }
         client = self._http or httpx2.Client(base_url=self._base_url, timeout=self._timeout_s)

@@ -235,18 +235,16 @@ treaties:
         cites this decree as the official source of the provisions it set.
     - jorf_cid: JORFTEXT000000527376
       title: "Décret n° 94-203 du 4 mars 1994 (accord franco-marocain du 9 octobre 1987)"
-      status: included
+      status: pending
       nationality_scope: moroccan
       note: >-
-        Phase 2 expansion (v2_029, v2_030): post-1990 JORF publication with machine-readable text
-        via Légifrance API `consult/jorf`.
+        No text in the Légifrance API; indexed via the verified consolidation below (v2_029, v2_030).
     - jorf_cid: JORFTEXT000000701193
       title: "Décret n° 89-87 du 8 février 1989 (accord franco-tunisien du 17 mars 1988)"
       status: pending
       nationality_scope: tunisian
       note: >-
-        Pre-1990 JO scan (11 Feb 1989); pending verified consolidation with 1992/2003/2009
-        amendments (v2_027, v2_028).
+        No text in the Légifrance API; indexed via the verified consolidation below (v2_027, v2_028).
   consolidations:
     # Current text of bilateral agreements, rebuilt from official texts and amendments.
     # Indexed once `status` is `verified` by the maintainer.
@@ -256,6 +254,9 @@ treaties:
     - source_id: accord-franco-tunisien-1988
       path: franco-tunisian-agreement.yaml
       nationality_scope: tunisian
+    - source_id: accord-franco-marocain-1987
+      path: franco-maroccan-agreement.yaml
+      nationality_scope: moroccan
 
 case_law:
   # Légifrance / DILA, Licence Ouverte 2.0. Decisions as published (pseudonymised by Légifrance).
