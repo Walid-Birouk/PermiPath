@@ -56,25 +56,46 @@ class SearchResult:
 
 
 def search(
-    retriever: Retriever, question: str, algerian: bool, on: date, depth: int = DEPTH
+    retriever: Retriever,
+    question: str,
+    algerian: bool,
+    on: date,
+    depth: int = DEPTH,
+    *,
+    regime_id: str | None = None,
+    domains: tuple[str, ...] | None = None,
 ) -> SearchResult:
-    scopes = ("all", "algerian") if algerian else ("all",)
-    decision = precedence.decide(question, algerian)
+    decision = precedence.decide(question, algerian, regime_id=regime_id)
+    scopes: tuple[str, ...] = (
+        ("all", decision.nationality_scope) if decision.nationality_scope != "all" else ("all",)
+    )
     result = retriever.retrieve(
-        question, Filters(nationality_scopes=scopes, in_force_on=on), depth=depth * 2
+        question,
+        Filters(nationality_scopes=scopes, domains=domains, in_force_on=on),
+        depth=depth * 2,
     )
     chunks = result.chunks
     tokens = result.embedding_tokens
     if decision.governing == "agreement":
         treaty = retriever.retrieve(
             question,
-            Filters(nationality_scopes=scopes, source_types=("treaty",), in_force_on=on),
+            Filters(
+                nationality_scopes=scopes,
+                source_types=("treaty",),
+                domains=domains,
+                in_force_on=on,
+            ),
             depth=precedence.GOVERNING_CANDIDATES,
             query_vector=result.query_vector,
         )
         case_law = retriever.retrieve(
             question,
-            Filters(nationality_scopes=scopes, source_types=("case_law",), in_force_on=on),
+            Filters(
+                nationality_scopes=scopes,
+                source_types=("case_law",),
+                domains=domains,
+                in_force_on=on,
+            ),
             depth=precedence.CASE_LAW_CANDIDATES,
             query_vector=result.query_vector,
         )

@@ -28,6 +28,7 @@ export async function POST(request: NextRequest) {
       headers,
       body: JSON.stringify(payload),
       cache: "no-store",
+      signal: AbortSignal.timeout(70_000),
     });
   } catch {
     return NextResponse.json({ detail: "backend_unreachable" }, { status: 502 });

@@ -100,16 +100,27 @@ class HybridEvalRetriever:
         }
 
     def retrieve(self, question: str, depth: int) -> Retrieval:
-        from guardrails.nationality import detect_nationality
+        from guardrails.nationality import detect_regime
+        from rag.precedence import get_regime
         from rag.retrieval import Filters
         from rag.search import search
 
-        algerian = detect_nationality(question) == "algerian"
+        regime_id = detect_regime(question)
+        algerian = regime_id == "algerian_1968"
         if self.precedence:
-            found = search(self.retriever, question, algerian, self.on, depth)
+            found = search(
+                self.retriever,
+                question,
+                algerian,
+                self.on,
+                depth,
+                regime_id=regime_id,
+            )
             chunks, tokens = found.chunks, found.embedding_tokens
         else:
-            scopes = ("all", "algerian") if algerian else ("all",)
+            spec = get_regime(regime_id)
+            scope = spec.nationality_scope if spec else "all"
+            scopes: tuple[str, ...] = ("all", scope) if scope != "all" else ("all",)
             result = self.retriever.retrieve(
                 question, Filters(nationality_scopes=scopes, in_force_on=self.on), depth=depth
             )

@@ -83,6 +83,8 @@ class FakeAnswerer:
         chunks: Sequence[RetrievedChunk],
         decision: PrecedenceDecision,
         rules: Sequence[RuleRow] = (),
+        history: Sequence[tuple[str, str]] = (),
+        tool_facts: Sequence[Any] = (),
     ) -> DraftAnswer:
         self.seen.append(decision)
         self.seen_chunks.append([c.id for c in chunks])

@@ -12,7 +12,19 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
-from sqlalchemy import ColumnElement, Engine, Select, Text, and_, cast, func, literal, or_, select
+from sqlalchemy import (
+    ColumnElement,
+    Engine,
+    Select,
+    Text,
+    and_,
+    cast,
+    func,
+    literal,
+    or_,
+    select,
+    text,
+)
 from sqlalchemy.dialects.postgresql import REGCONFIG, TSQUERY
 from sqlalchemy.orm import Session
 
@@ -22,6 +34,9 @@ from rag.fusion import DEFAULT_K, rrf
 
 CANDIDATES = 50
 """Depth of each ranking before fusion."""
+HNSW_EF_SEARCH = 100
+"""Minimum `hnsw.ef_search` for pgvector scans. The pgvector default (40) is smaller than
+`CANDIDATES` (50) and can truncate results when metadata `WHERE` filters are selective."""
 QUERY_CONFIG = "french"
 DEFAULT_WEIGHTS = {"lexical": 0.5, "vector": 1.0}
 """The lexical ranking alone is much weaker than the vector ranking on golden v1 (MRR 0.417 vs
@@ -50,8 +65,10 @@ def expand_query(question: str) -> str:
 @dataclass(frozen=True)
 class Filters:
     nationality_scopes: tuple[str, ...] = ("all",)
-    """`("all",)` excludes Algerian-specific sources; `("all", "algerian")` includes them."""
+    """`("all",)` excludes regime-specific sources; `("all", "algerian")` includes them."""
     source_types: tuple[str, ...] | None = None
+    domains: tuple[str, ...] | None = None
+    """Optional domain pre-filter (`immigration`, `labor`, `civil_status`, etc.)."""
     in_force_on: date | None = None
     prefecture: str | None = None
     """When set, prefecture-specific chunks of other prefectures are excluded."""
@@ -99,6 +116,8 @@ class HybridRetriever:
     rank_normalization: int = 0
     """`ts_rank_cd` normalization bitmask (0: none; 1: divide by 1 + log(length); 32: rank /
     (rank + 1)). PostgreSQL documentation, "Ranking Search Results"."""
+    hnsw_ef_search: int = HNSW_EF_SEARCH
+    """Transaction-local `hnsw.ef_search` floor for filtered pgvector queries."""
 
     def retrieve(
         self,
@@ -113,7 +132,9 @@ class HybridRetriever:
             vector, tokens = list(batch.vectors[0]), batch.prompt_tokens
         else:
             vector, tokens = list(query_vector), 0
+        ef_search = max(int(self.hnsw_ef_search), self.candidates * 2)
         with Session(self.engine) as session:
+            session.execute(text(f"SET LOCAL hnsw.ef_search = {ef_search}"))
             lexical = [
                 r.id for r in session.execute(self._lexical(expand_query(question), filters))
             ]
@@ -177,6 +198,8 @@ def _conditions(filters: Filters) -> list[ColumnElement[bool]]:
     ]
     if filters.source_types is not None:
         conditions.append(Chunk.source_type.in_(filters.source_types))
+    if filters.domains is not None:
+        conditions.append(Chunk.domain.in_(filters.domains))
     if filters.in_force_on is not None:
         on = filters.in_force_on
         conditions.append(

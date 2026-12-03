@@ -12,25 +12,47 @@ The model is behind `Judge`, so callers are tested with a fake. `MistralJudge` u
 2026-11-28): a different, larger model than the answer model, to limit self-preference.
 """
 
-from collections.abc import Mapping, Sequence
+import hashlib
+import random
+import time
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
+from rag.answer import DEEPSEEK_BASE_URL, DEEPSEEK_MODEL, EXCERPT_CHARS
 from rag.citations import AnswerSentence
 from rag.retrieval import RetrievedChunk
 from rag.rules import RuleRow
+from tools.runtime import ToolFact
 
 PROMPT_VERSION = "faithfulness.v1"
 """Prompt history: v1 first version (2026-11-28)."""
 PROMPT_PATH = Path(__file__).parent / "prompts" / f"{PROMPT_VERSION}.md"
 JUDGE_MODEL = "mistral-large-4-0"
+DEEPSEEK_JUDGE_MODEL = DEEPSEEK_MODEL
+JUDGE_TEMPERATURE = 0.0
+JUDGE_TIMEOUT_S = 90.0
+JUDGE_MAX_RETRIES = 2
+_RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
+_MAX_RETRY_DELAY_S = 30.0
+_JSON_SYSTEM = (
+    "Return only a valid JSON object matching this exact schema: "
+    '{"verdicts": [{"sentence": integer, "reason": string, "supported": boolean}]}. '
+    "Include one entry per numbered sentence."
+)
 ReasoningEffort = Literal["low", "medium", "high"]
 JUDGE_REASONING_EFFORT: ReasoningEffort = "low"
 """Mistral Large 4 defaults to `high` when omitted (~6,400 completion tokens per call in the
 2026-11-28 baseline run); `low` limits reasoning tokens billed as output."""
+
+
+def prompt_sha256(path: Path = PROMPT_PATH) -> str:
+    """SHA-256 hex digest of the faithfulness judge prompt template for provenance."""
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
 
 Verdict = Literal["supported", "unsupported", "unjudged"]
 """`unjudged`: the judge returned no verdict for the sentence (excluded from the score)."""
@@ -74,11 +96,14 @@ def citable_texts(
     chunks: Sequence[RetrievedChunk],
     rules: Sequence[RuleRow],
     lang: Literal["fr", "en"] = "fr",
+    tool_facts: Sequence[ToolFact] = (),
 ) -> dict[str, str]:
     """Source id -> the text a sentence citing it may rely on (as shown to the answer model:
-    titles carry figures too, e.g. the agreement's date, and rules use the answer language)."""
-    texts = {c.id: f"{c.title}\n{c.text}" for c in chunks}
+    titles carry figures too, e.g. the agreement's date, chunk text is sliced to `EXCERPT_CHARS`,
+    rules use the answer language, and quarantined tool facts use `tool:{fact.id}`)."""
+    texts = {c.id: f"{c.title}\n{c.text[:EXCERPT_CHARS]}" for c in chunks}
     texts |= {r.ref: r.text(lang) for r in rules}
+    texts |= {f"tool:{f.id}": f.render() for f in tool_facts}
     return texts
 
 
@@ -141,17 +166,24 @@ class MistralJudge:
         api_key: str,
         model: str = JUDGE_MODEL,
         reasoning_effort: ReasoningEffort = JUDGE_REASONING_EFFORT,
+        temperature: float = JUDGE_TEMPERATURE,
+        timeout_s: float = JUDGE_TIMEOUT_S,
+        max_retries: int = JUDGE_MAX_RETRIES,
     ) -> None:
         from langchain_mistralai import ChatMistralAI
 
         chat = ChatMistralAI(
             model=model,
             api_key=api_key,
-            temperature=0.0,
+            temperature=temperature,
             reasoning_effort=reasoning_effort,
+            timeout=timeout_s,
+            max_retries=max_retries,
         )
+        self.provider = "mistral"
         self.model = model
-        self.reasoning_effort = reasoning_effort
+        self.temperature = temperature
+        self.reasoning_effort: ReasoningEffort | None = reasoning_effort
         self._structured = chat.with_structured_output(
             StructuredVerdicts, method="json_schema", include_raw=True
         )
@@ -169,6 +201,99 @@ class MistralJudge:
             to_judged(parsed if isinstance(parsed, StructuredVerdicts) else None, sentences),
             prompt_tokens=int(usage.get("input_tokens", 0)),
             completion_tokens=int(usage.get("output_tokens", 0)),
+            model=self.model,
+            prompt_version=PROMPT_VERSION,
+        )
+
+
+class DeepSeekJudge:
+    """Offline evaluation-only cross-family faithfulness judge over `httpx2` (D-026, D-029).
+
+    Never used on production user traffic (GDPR / EU-hosting rule).
+    """
+
+    def __init__(
+        self,
+        api_key: str,
+        model: str = DEEPSEEK_JUDGE_MODEL,
+        temperature: float = JUDGE_TEMPERATURE,
+        base_url: str = DEEPSEEK_BASE_URL,
+        client: Any = None,
+        max_retries: int = JUDGE_MAX_RETRIES,
+        timeout_s: float = JUDGE_TIMEOUT_S,
+        sleep: Callable[[float], None] = time.sleep,
+        jitter: Callable[[float], float] | None = None,
+    ) -> None:
+        import httpx2
+
+        self.provider = "deepseek"
+        self.model = model
+        self.temperature = temperature
+        self.reasoning_effort: ReasoningEffort | None = None
+        self._max_retries = max_retries
+        self._sleep = sleep
+        self._jitter = jitter or (lambda d: random.uniform(d * 0.5, d))
+        self._client = client or httpx2.Client(
+            base_url=base_url.rstrip("/"),
+            headers={"Authorization": f"Bearer {api_key}"},
+            timeout=timeout_s,
+        )
+
+    def _post_chat(self, payload: dict[str, Any]) -> Any:
+        import httpx2
+
+        response: Any = None
+        for attempt in range(self._max_retries + 1):
+            try:
+                response = self._client.post("/chat/completions", json=payload)
+            except (httpx2.TimeoutException, httpx2.TransportError):
+                if attempt >= self._max_retries:
+                    raise
+                self._sleep(min(self._jitter(float(2**attempt)), _MAX_RETRY_DELAY_S))
+                continue
+            if response.status_code not in _RETRY_STATUSES or attempt >= self._max_retries:
+                break
+            retry_after = response.headers.get("Retry-After", "")
+            delay = (
+                min(float(retry_after), _MAX_RETRY_DELAY_S)
+                if retry_after.isdigit()
+                else min(self._jitter(float(2**attempt)), _MAX_RETRY_DELAY_S)
+            )
+            self._sleep(delay)
+        response.raise_for_status()
+        return response.json()
+
+    def judge(
+        self, question: str, sentences: Sequence[AnswerSentence], sources: Mapping[str, str]
+    ) -> JudgedAnswer:
+        if not sentences:
+            return JudgedAnswer([], model=self.model, prompt_version=PROMPT_VERSION)
+        body = self._post_chat(
+            {
+                "model": self.model,
+                "temperature": self.temperature,
+                "response_format": {"type": "json_object"},
+                "messages": [
+                    {"role": "system", "content": _JSON_SYSTEM},
+                    {"role": "user", "content": render_prompt(question, sentences, sources)},
+                ],
+            }
+        )
+        raw_usage = body.get("usage") or {}
+        prompt_tokens = int(raw_usage.get("prompt_tokens", 0))
+        completion_tokens = int(raw_usage.get("completion_tokens", 0))
+        content = ""
+        choices = body.get("choices") or []
+        if choices:
+            content = str((choices[0].get("message") or {}).get("content") or "").strip()
+        try:
+            parsed = StructuredVerdicts.model_validate_json(content) if content else None
+        except ValidationError:
+            parsed = None
+        return JudgedAnswer(
+            to_judged(parsed, sentences),
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
             model=self.model,
             prompt_version=PROMPT_VERSION,
         )

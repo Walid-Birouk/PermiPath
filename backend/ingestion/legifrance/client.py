@@ -26,9 +26,8 @@ import httpx2
 from ingestion.legifrance.settings import PisteEndpoints
 
 CESEDA_TITLE = "Code de l'entrée et du séjour des étrangers et du droit d'asile"
-LEGIFRANCE_ARTICLE_URL = "https://www.legifrance.gouv.fr/codes/article_lc/{id}/{date}"
-"""Public page of an article version on a date. URL pattern UNVERIFIED (seen on legifrance.gouv.fr
-for /loda/article_lc/ and /codes/id/ pages)."""
+LEGIFRANCE_ARTICLE_URL = "https://www.legifrance.gouv.fr/codes/article_lc/{id}"
+"""Canonical public page of a Légifrance code article version (without a trailing date suffix)."""
 
 # Légifrance encodes "no end date" as 2999-01-01.
 _OPEN_END_YEAR = 2999
@@ -90,8 +89,8 @@ class ArticleVersion:
         ends_ok = self.in_force_to is None or on < self.in_force_to
         return starts_ok and ends_ok
 
-    def url(self, on: date) -> str:
-        return LEGIFRANCE_ARTICLE_URL.format(id=self.id, date=on.isoformat())
+    def url(self, on: date | None = None) -> str:
+        return LEGIFRANCE_ARTICLE_URL.format(id=self.id)
 
 
 class LegifranceClient:
@@ -257,30 +256,57 @@ class LegifranceClient:
         return _parse_article(article), list(article.get("articleVersions") or [])
 
     def article_in_force(
-        self, num: str, on: date, code_title: str = CESEDA_TITLE
+        self,
+        num: str,
+        on: date,
+        code_title: str = CESEDA_TITLE,
+        *,
+        require_vigueur: bool = True,
     ) -> ArticleVersion:
-        """The version of article `num` in force on `on`, checked against its own dates."""
-        return self.version_in_force(self.find_article_id(num, on, code_title), on, label=num)
+        """The version of article `num` in force on `on`, checked against its own dates and
+        status (requires `status == "VIGUEUR"` unless `require_vigueur=False`)."""
+        return self.version_in_force(
+            self.find_article_id(num, on, code_title),
+            on,
+            label=num,
+            require_vigueur=require_vigueur,
+        )
 
-    def version_in_force(self, article_id: str, on: date, label: str = "") -> ArticleVersion:
+    def version_in_force(
+        self,
+        article_id: str,
+        on: date,
+        label: str = "",
+        *,
+        require_vigueur: bool = True,
+    ) -> ArticleVersion:
         """The version in force on `on` of the article that `article_id` (any version) belongs
-        to. Raises `NotFoundError` if none is."""
+        to. Requires `status == "VIGUEUR"` by default so superseded (`MODIFIE`) or repealed
+        (`ABROGE`) versions are never indexed. Raises `NotFoundError` if none matches."""
         article, versions = self.get_article(article_id)
         num = label or article.num
-        if article.in_force_on(on):
+        if _version_matches(article, on, require_vigueur):
             return article
-        # The search hit was another version: pick the one whose period covers `on`.
-        for version in versions:
+        # The search hit was another version (or non-VIGUEUR): check `articleVersions`,
+        # preferring `VIGUEUR` entries first.
+        candidates = sorted(versions, key=lambda v: v.get("etat") != "VIGUEUR")
+        for version in candidates:
+            if require_vigueur and version.get("etat") not in (None, "VIGUEUR"):
+                continue
             start, end = _parse_date(version.get("dateDebut")), _parse_date(version.get("dateFin"))
             covers = (start is None or start <= on) and (end is None or on < end)
             if covers and version.get("id") and version["id"] != article.id:
                 candidate, _ = self.get_article(version["id"])
-                if candidate.in_force_on(on):
+                if _version_matches(candidate, on, require_vigueur):
                     return candidate
         raise NotFoundError(f"No version of article {num} is in force on {on.isoformat()}")
 
 
 # --- pure helpers (unit-tested) -------------------------------------------------------------
+
+
+def _version_matches(article: ArticleVersion, on: date, require_vigueur: bool) -> bool:
+    return article.in_force_on(on) and (not require_vigueur or article.status == "VIGUEUR")
 
 
 def normalise_article_num(num: str) -> str:

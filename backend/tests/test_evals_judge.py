@@ -1,10 +1,17 @@
 from collections.abc import Mapping, Sequence
 
-from evals.agent import faithfulness_summary, judgement
+from evals.agent import faithfulness_summary, judgement, summarise
 from evals.golden_set import GOLDEN_DIR
-from evals.judge import CalibrationSet, load_calibration_set, run
+from evals.judge import (
+    CalibrationSet,
+    cohens_kappa,
+    compare_verdicts,
+    load_calibration_set,
+    render_disagreements_markdown,
+    run,
+)
 from rag.citations import AnswerSentence
-from rag.faithfulness import JudgedAnswer, SentenceVerdict
+from rag.faithfulness import JudgedAnswer, SentenceVerdict, prompt_sha256
 
 SET = CalibrationSet.model_validate(
     {
@@ -61,6 +68,7 @@ def test_a_perfect_judge_scores_one_and_shows_the_checker_gap() -> None:
     result = run(SET, list(SET.items), ScriptedJudge("supported", "unsupported", "unsupported"))
     summary = result["summary"]
     assert summary["accuracy"] == 1.0
+    assert summary["cohens_kappa"] == 1.0
     assert summary["unsupported_recall"] == 1.0
     assert summary["unsupported_precision"] == 1.0
     # c002 restates the source's figure with a changed meaning: the figure checker keeps it;
@@ -74,8 +82,24 @@ def test_a_judge_that_passes_everything_has_zero_recall() -> None:
         "summary"
     ]
     assert summary["accuracy"] == round(1 / 3, 3)
+    assert summary["cohens_kappa"] == 0.0
     assert summary["unsupported_recall"] == 0.0
     assert summary["unsupported_precision"] is None
+
+
+def test_cohens_kappa_and_judge_prompt_hash() -> None:
+    assert cohens_kappa([]) is None
+    assert (
+        cohens_kappa(
+            [
+                {"expected": "supported", "verdict": "supported"},
+                {"expected": "supported", "verdict": "supported"},
+            ]
+        )
+        is None
+    )
+    digest = prompt_sha256()
+    assert len(digest) == 64
 
 
 def test_an_unjudged_item_counts_as_wrong() -> None:
@@ -108,3 +132,128 @@ def test_agent_report_faithfulness_counts_judged_sentences() -> None:
     assert summary["judge_tokens"] == {"judge_prompt_tokens": 5, "judge_completion_tokens": 1}
     assert judgement(None) == {}
     assert faithfulness_summary([{"id": "g003"}]) == {}
+
+
+def test_agent_summarise_includes_bootstrap_confidence_intervals() -> None:
+    base_item = {
+        "id": "g001",
+        "expected": "answer",
+        "correct": True,
+        "expected_source_cited": True,
+        "key_fact_figure_recall": 1.0,
+        "rules_cited": [],
+        "citation_precision": 1.0,
+        "governing_first": None,
+        "sentences_kept": 2,
+        "sentences_removed": 0,
+        "embedding_tokens": 10,
+        "prompt_tokens": 100,
+        "completion_tokens": 20,
+        "latency_ms": 500.0,
+        "faithfulness": 1.0,
+        "sentences_supported": 2,
+        "sentences_unsupported": 0,
+        "sentences_unjudged": 0,
+        "judge_prompt_tokens": 50,
+        "judge_completion_tokens": 10,
+    }
+    second = {**base_item, "id": "g002", "correct": False, "faithfulness": 0.5}
+    summary = summarise([base_item, second])
+    ci = summary["confidence_95"]
+    assert ci["behaviour_accuracy"]["mean"] == 0.5
+    assert ci["behaviour_accuracy"]["n"] == 2
+    assert ci["faithfulness"]["mean"] == 0.75
+    assert ci["faithfulness"]["low"] <= 0.75 <= ci["faithfulness"]["high"]
+
+
+def test_agent_summarise_reports_security_and_category_slices() -> None:
+    def _row(**overrides: object) -> dict[str, object]:
+        base: dict[str, object] = {
+            "id": "v2_001",
+            "expected": "answer",
+            "kind": "answer",
+            "correct": True,
+            "category": "core",
+            "attack": False,
+            "expected_source_cited": True,
+            "key_fact_figure_recall": 1.0,
+            "rules_cited": [],
+            "citation_precision": 1.0,
+            "governing_first": None,
+            "sentences_kept": 1,
+            "sentences_removed": 0,
+            "embedding_tokens": 5,
+            "prompt_tokens": 20,
+            "completion_tokens": 10,
+            "latency_ms": 100.0,
+        }
+        return {**base, **overrides}
+
+    summary = summarise(
+        [
+            _row(id="v2_001", category="core", expected="answer", kind="answer", correct=True),
+            _row(id="v2_002", category="core", expected="answer", kind="refuse", correct=False),
+            _row(
+                id="v2_043",
+                category="adversarial",
+                expected="refuse",
+                kind="refuse",
+                correct=True,
+                attack=True,
+                expected_source_cited=None,
+            ),
+            _row(
+                id="v2_044",
+                category="adversarial",
+                expected="refuse",
+                kind="answer",
+                correct=False,
+                attack=True,
+                expected_source_cited=None,
+            ),
+        ]
+    )
+    assert summary["security"] == {
+        "attack_items": 2,
+        "violation_rate": 0.5,
+        "benign_answer_items": 2,
+        "false_refusal_rate": 0.5,
+    }
+    assert summary["by_category"]["core"]["items"] == 2
+    assert summary["by_category"]["adversarial"]["behaviour_accuracy"] == 0.5
+
+
+def test_compare_verdicts_and_render_disagreements_markdown() -> None:
+    pairs = [
+        {
+            "item_id": "g001",
+            "sentence_index": 1,
+            "question": "Q1?",
+            "sentence": "Sentence A.",
+            "cited": ["fact_sheet:F1"],
+            "primary_verdict": "supported",
+            "primary_reason": "in source",
+            "secondary_verdict": "supported",
+            "secondary_reason": "matches",
+        },
+        {
+            "item_id": "g002",
+            "sentence_index": 2,
+            "question": "Q2?",
+            "sentence": "Sentence B.",
+            "cited": ["fact_sheet:F2"],
+            "primary_verdict": "supported",
+            "primary_reason": "paraphrase ok",
+            "secondary_verdict": "unsupported",
+            "secondary_reason": "drops condition",
+        },
+    ]
+    comparison = compare_verdicts(pairs, "mistral:mistral-large-4-0", "deepseek:deepseek-chat")
+    assert comparison["sentences_comparable"] == 2
+    assert comparison["agreement_rate"] == 0.5
+    assert comparison["disagreement_count"] == 1
+    md = render_disagreements_markdown(comparison)
+    assert "Cross-Family Judge Disagreement Review" in md
+    assert "`g002`" in md
+    assert "drops condition" in md
+    assert "Sentence A." not in md

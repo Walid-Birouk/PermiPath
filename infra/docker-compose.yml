@@ -21,8 +21,8 @@ services:
 
   backend:
     build:
-      context: ../backend
-      dockerfile: ../infra/backend.Dockerfile
+      context: ..
+      dockerfile: infra/backend.Dockerfile
     env_file:
       - path: ../.env
         required: false

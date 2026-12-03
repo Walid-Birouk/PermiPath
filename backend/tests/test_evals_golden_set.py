@@ -106,4 +106,34 @@ def test_mix_counts_items() -> None:
     counts = mix(golden)
     assert counts["verified"] == {"verified": 1, "draft": 1}
     assert counts["lang"] == {"fr": 1, "en": 1}
+    assert counts["category"] == {"core": 2}
+    assert counts["regime"] == {"general": 2}
     assert GoldenItem.model_validate(_verified()).verified_at == date(2026, 1, 1)
+
+
+def test_v2_golden_set_and_unscoped_schema_rules() -> None:
+    v2 = load_golden_set(set_path("golden_v2"))
+    assert v2.version == 2
+    assert len(v2.items) >= 40
+    assert all(item.verified for item in v2.items)
+    expanded = GoldenItem.model_validate(
+        _item(
+            id="v2_099",
+            stage=None,
+            category="expanded_immigration",
+            domain="civil_status",
+            nationality="tunisian",
+            must_cite=["eu_directive:2021-1883", "tool:compute_salary_thresholds"],
+            expected_tools=["compute_salary_thresholds"],
+        )
+    )
+    assert expanded.effective_regime == "tunisian_1988"
+    with pytest.raises(ValidationError, match="duplicate tool"):
+        GoldenItem.model_validate(
+            _item(
+                id="v2_098",
+                stage=None,
+                category="tool_verification",
+                expected_tools=["lookup_employer", "lookup_employer"],
+            )
+        )

@@ -132,6 +132,7 @@ def consolidation_drafts(
                     meta=SourceMeta(
                         authority=meta.authority,
                         nationality_scope=meta.nationality_scope,
+                        domain=meta.domain,
                         journey_stages=provision.journey_stages,
                     ),
                     # Unknown when an instrument's entry-into-force date is not established.

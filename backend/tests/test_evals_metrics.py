@@ -4,8 +4,10 @@ import pytest
 
 from evals.metrics import (
     Hit,
+    bootstrap_ci,
     first_rank,
     mean_of,
+    ndcg_at_k,
     percentile,
     recall_at_k,
     reciprocal_rank,
@@ -55,3 +57,20 @@ def test_nearest_rank_percentile() -> None:
     assert percentile(values, 95) == 10.0
     assert percentile([7.0], 95) == 7.0
     assert percentile([], 50) is None
+
+
+def test_ndcg_at_k() -> None:
+    assert ndcg_at_k(RANKING, ["fact_sheet:A", "law:B"], 10) == pytest.approx(1.0)
+    assert ndcg_at_k(RANKING, ["law:B"], 10) == pytest.approx(1.0 / 1.5849625, rel=1e-4)
+    assert ndcg_at_k(RANKING, ["law:Z"], 10) == 0.0
+    assert ndcg_at_k(RANKING, [], 10) is None
+
+
+def test_bootstrap_ci_is_deterministic_and_bounds_the_mean() -> None:
+    ci = bootstrap_ci([0.0, 0.5, 1.0, 1.0, None], resamples=500, seed=7)
+    assert ci is not None
+    assert ci["n"] == 4
+    assert ci["low"] <= ci["mean"] <= ci["high"]
+    assert ci == bootstrap_ci([0.0, 0.5, 1.0, 1.0, None], resamples=500, seed=7)
+    assert bootstrap_ci([None]) is None
+    assert bootstrap_ci([0.8]) == {"mean": 0.8, "low": 0.8, "high": 0.8, "n": 1}

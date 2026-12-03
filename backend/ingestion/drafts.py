@@ -5,9 +5,19 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Literal
 
-SourceType = Literal["law", "treaty", "fact_sheet", "prefecture", "case_law"]
+SourceType = Literal[
+    "law",
+    "treaty",
+    "fact_sheet",
+    "prefecture",
+    "case_law",
+    "eu_directive",
+    "circular",
+    "collective_agreement",
+]
+Domain = Literal["immigration", "labor", "tax", "social", "civil_status", "general"]
 Authority = Literal["official", "secondary"]
-NationalityScope = Literal["all", "algerian"]
+NationalityScope = str
 
 
 @dataclass(frozen=True)
@@ -16,6 +26,7 @@ class SourceMeta:
 
     authority: Authority = "official"
     nationality_scope: NationalityScope = "all"
+    domain: Domain = "immigration"
     prefecture: str | None = None
     journey_stages: tuple[str, ...] = ()
     procedure_tags: tuple[str, ...] = ()

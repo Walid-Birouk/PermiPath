@@ -12,7 +12,9 @@ from pydantic import BaseModel
 from app.ask import get_agent, get_guard
 from app.ask import router as ask_router
 from app.config import get_settings
+from app.locations import router as locations_router
 from app.tracing import shutdown_default_tracing
+from app.usage import router as usage_router
 
 # Uvicorn configures only its own loggers; this one reaches the host's log stream.
 log = logging.getLogger("uvicorn.error")
@@ -58,6 +60,8 @@ def create_app() -> FastAPI:
         return HealthResponse(status="ok")
 
     application.include_router(ask_router)
+    application.include_router(locations_router)
+    application.include_router(usage_router)
     return application
 
 

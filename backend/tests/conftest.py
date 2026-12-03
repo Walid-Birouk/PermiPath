@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import Engine, create_engine
+from sqlalchemy import Engine, create_engine, text
 
 # Importing the app requires a DATABASE_URL; unit tests never connect to it.
 os.environ.setdefault("DATABASE_URL", "postgresql://unused:unused@localhost:5432/unused")
@@ -30,6 +30,19 @@ def migrated_engine(monkeypatch: pytest.MonkeyPatch) -> Iterator[Engine]:
     try:
         yield engine
     finally:
+        with engine.begin() as conn:
+            tables = [
+                row[0]
+                for row in conn.execute(
+                    text(
+                        "SELECT tablename FROM pg_tables"
+                        " WHERE schemaname = 'public' AND tablename != 'alembic_version'"
+                    )
+                )
+            ]
+            if tables:
+                quoted = ", ".join(f'"{t}"' for t in tables)
+                conn.execute(text(f"TRUNCATE TABLE {quoted} RESTART IDENTITY CASCADE"))
         engine.dispose()
         command.downgrade(cfg, "base")
         get_settings.cache_clear()
