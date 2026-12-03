@@ -216,9 +216,7 @@ def _office_tool_output(office: LocalOffice) -> ToolOutput:
     cite the competent prefecture when asked, while the full card stays in `local_office`."""
     source_name = "Annuaire des services publics (DILA)"
     source_url = (
-        office.service_public_url
-        or office.website_url
-        or "https://lannuaire.service-public.fr/"
+        office.service_public_url or office.website_url or "https://lannuaire.service-public.fr/"
     )
     fetched_date = (office.fetched_at or "")[:10]
     fact_value = (

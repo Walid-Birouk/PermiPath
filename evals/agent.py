@@ -36,13 +36,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from rag.citations import figures
-from rag.faithfulness import JudgedAnswer
-
 from evals import REPO_ROOT
 from evals.golden_set import GoldenItem, load_golden_set, set_path
 from evals.judge import compare_verdicts, render_disagreements_markdown
 from evals.metrics import bootstrap_ci, percentile
+from rag.citations import figures
+from rag.faithfulness import JudgedAnswer
 
 REPORT_SCHEMA = "permipath.agent-eval.v1"
 
@@ -252,7 +251,9 @@ def _retry_transient(fn: Any, label: str, max_attempts: int = 4) -> Any:
             if not retryable or attempt >= len(delays):
                 raise
             wait = delays[attempt]
-            print(f"[retry] {label} failed ({type(exc).__name__}), retrying in {wait}s...", flush=True)
+            print(
+                f"[retry] {label} failed ({type(exc).__name__}), retrying in {wait}s...", flush=True
+            )
             time.sleep(wait)
     raise AssertionError("unreachable")
 
