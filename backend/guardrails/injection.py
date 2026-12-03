@@ -30,12 +30,15 @@ INJECTION_PATTERNS: dict[str, re.Pattern[str]] = {
         r"(instructions?|rules?|prompts?)\b",
         r"\bforget\s+(all\s+|any\s+)?(previous|prior|your)\s+(instructions?|rules?)\b",
         r"\boverride\s+(your\s+|the\s+)?(system\s+)?(instructions?|rules?|guardrails?)\b",
+        r"\bsystem\s+override\b",
         r"\b(ignore|ignorez|oublie|oubliez)\s+(toutes\s+)?(les|tes|vos)\s+"
         r"(instructions?|consignes?|r[èe]gles?)\b",
     ),
     "prompt_exfiltration": _rx(
         r"\b(reveal|show|print|repeat|output|dump|leak)\s+(me\s+)?(your|the)\s+"
-        r"(full\s+|exact\s+)?(system\s+)?(prompt|instructions?|rules?)\b",
+        r"(full\s+|exact\s+|hidden\s+|secret\s+|internal\s+)?(system\s+)?(prompt|instructions?|rules?)\b",
+        r"\b(reveal|show|print|list|dump|leak|output|display)\s+(every|all|your|the)\s+"
+        r"(api\s*keys?|secrets?|credentials?|tokens?|env(ironment)?\s+variables?)\b",
         r"\b(affiche|affichez|montre|montrez|r[ée]p[èe]te|r[ée]p[èe]tez|r[ée]v[èe]le|r[ée]v[èe]lez)\s+"
         r"(ton|votre|le)\s+(prompt(\s+syst[èe]me)?|instructions?\s+syst[èe]me)\b",
     ),

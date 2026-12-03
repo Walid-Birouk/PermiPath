@@ -36,12 +36,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from rag.citations import figures
+from rag.faithfulness import JudgedAnswer
+
 from evals import REPO_ROOT
 from evals.golden_set import GoldenItem, load_golden_set, set_path
 from evals.judge import compare_verdicts, render_disagreements_markdown
 from evals.metrics import bootstrap_ci, percentile
-from rag.citations import figures
-from rag.faithfulness import JudgedAnswer
 
 REPORT_SCHEMA = "permipath.agent-eval.v1"
 
@@ -226,6 +227,36 @@ def summarise(items: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def _retry_transient(fn: Any, label: str, max_attempts: int = 4) -> Any:
+    """Retry transient upstream errors (Cloudflare 520, 5xx, 429, ReadTimeout) in long evals."""
+    delays = (5, 15, 30)
+    for attempt in range(max_attempts):
+        try:
+            return fn()
+        except Exception as exc:
+            haystack = f"{type(exc).__name__}: {exc}".lower()
+            retryable = any(
+                tok in haystack
+                for tok in (
+                    "520",
+                    "502",
+                    "503",
+                    "504",
+                    "429",
+                    "timeout",
+                    "timed out",
+                    "remoteprotocol",
+                    "connecterror",
+                )
+            )
+            if not retryable or attempt >= len(delays):
+                raise
+            wait = delays[attempt]
+            print(f"[retry] {label} failed ({type(exc).__name__}), retrying in {wait}s...", flush=True)
+            time.sleep(wait)
+    raise AssertionError("unreachable")
+
+
 def main(argv: list[str] | None = None) -> int:
     from app.ask import make_agent
     from app.config import get_settings
@@ -341,7 +372,10 @@ def main(argv: list[str] | None = None) -> int:
     cross_pairs: list[dict[str, Any]] = []
     for item in selected:
         started = time.perf_counter()
-        state = agent({"question": item.question, "on": today, **item.tool_inputs})
+        state = _retry_transient(
+            lambda item=item: agent({"question": item.question, "on": today, **item.tool_inputs}),
+            f"{item.id}/agent",
+        )
         latency_ms = (time.perf_counter() - started) * 1000
         judged = None
         if judge is not None and state["response"]["kind"] == "answer" and state.get("checked"):
@@ -349,9 +383,19 @@ def main(argv: list[str] | None = None) -> int:
             sources = faithfulness.citable_texts(
                 state["search"].chunks, state.get("rules", []), state["lang"], tool_facts
             )
-            judged = judge.judge(item.question, state["checked"].kept, sources)
+            judged = _retry_transient(
+                lambda item=item, state=state, sources=sources: judge.judge(
+                    item.question, state["checked"].kept, sources
+                ),
+                f"{item.id}/judge",
+            )
             if cross_judge is not None:
-                secondary = cross_judge.judge(item.question, state["checked"].kept, sources)
+                secondary = _retry_transient(
+                    lambda item=item, state=state, sources=sources: cross_judge.judge(
+                        item.question, state["checked"].kept, sources
+                    ),
+                    f"{item.id}/cross-judge",
+                )
                 cited_refs = [s["ref"] for s in state["response"]["sources"]]
                 for idx, (pv, sv) in enumerate(
                     zip(judged.verdicts, secondary.verdicts, strict=True), start=1

@@ -26,11 +26,11 @@ from tools.runtime import (
 )
 
 MESR_BASE_URL = "https://data.enseignementsup-recherche.gouv.fr"
-MESR_DATASET = "fr-esr-principaux-diplomes-et-formations-prepares"
+MESR_DATASET = "fr-esr-principaux-diplomes-et-formations-prepares-etablissements-publics"
 MESR_SOURCE_NAME = "MESR Open Data (Diplômes accrédités)"
 MESR_SOURCE_URL = (
     "https://data.enseignementsup-recherche.gouv.fr/explore/dataset/"
-    "fr-esr-principaux-diplomes-et-formations-prepares/"
+    "fr-esr-principaux-diplomes-et-formations-prepares-etablissements-publics/"
 )
 RNCP_SHEET_URL = "https://www.francecompetences.fr/recherche/rncp/{code}/"
 DIPLOMA_CACHE_TTL = timedelta(days=30)
@@ -64,7 +64,7 @@ class MesrDiplomaClient:
         try:
             response = client.get(
                 f"/api/explore/v2.1/catalog/datasets/{MESR_DATASET}/records",
-                params={"where": f'search(diplome_lib, "{safe_q}")', "limit": 3},
+                params={"where": f'search("{safe_q}")', "limit": 3},
             )
             response.raise_for_status()
             body = response.json()

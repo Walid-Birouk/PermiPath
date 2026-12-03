@@ -211,6 +211,39 @@ def _collect_tool_facts(outputs: Sequence[ToolOutput]) -> list[ToolFact]:
     return [fact for out in outputs for fact in out.facts]
 
 
+def _office_tool_output(office: LocalOffice) -> ToolOutput:
+    """Project a quarantined, citable `ToolFact` from `LocalOffice` so the LLM can name and
+    cite the competent prefecture when asked, while the full card stays in `local_office`."""
+    source_name = "Annuaire des services publics (DILA)"
+    source_url = (
+        office.service_public_url
+        or office.website_url
+        or "https://lannuaire.service-public.fr/"
+    )
+    fetched_date = (office.fetched_at or "")[:10]
+    fact_value = (
+        f"{office.office_name} (commune {office.commune_name}, code {office.commune_code}, "
+        f"département {office.department})"
+    )
+    return ToolOutput(
+        tool_name="lookup_local_office",
+        card=office_to_dict(office),
+        facts=(
+            ToolFact(
+                id="tool:lookup_local_office:0",
+                label=f"Préfecture compétente ({office.commune_name})",
+                value=fact_value,
+                source_name=source_name,
+                source_url=source_url,
+                fetched_at=fetched_date,
+            ),
+        ),
+        source_name=source_name,
+        source_url=source_url,
+        fetched_at=fetched_date,
+    )
+
+
 def build_graph(deps: Deps) -> Any:
     tracer = deps.tracer
 
@@ -388,9 +421,9 @@ def build_graph(deps: Deps) -> Any:
             found = _do_search()
             office = None
             tool_outputs = []
-        invoked = [o.tool_name for o in tool_outputs]
         if office is not None:
-            invoked.append("lookup_local_office")
+            tool_outputs = [*tool_outputs, _office_tool_output(office)]
+        invoked = [o.tool_name for o in tool_outputs]
         return {
             "search": found,
             "local_office": office,
@@ -555,7 +588,9 @@ def build_graph(deps: Deps) -> Any:
                 "follow_ups": list(state["draft"].follow_ups),
                 "next_question": next_question,
                 "local_office": office_to_dict(office) if office else None,
-                "tool_cards": [o.card for o in tool_outputs],
+                "tool_cards": [
+                    o.card for o in tool_outputs if o.tool_name != "lookup_local_office"
+                ],
                 "sources": sources,
                 "governing": found.decision.governing,
                 "notices": _notices(state, *extra),
@@ -581,7 +616,9 @@ def build_graph(deps: Deps) -> Any:
         office = state.get("local_office")
         if office is not None:
             response["local_office"] = office_to_dict(office)
-        tool_outputs = state.get("tool_outputs", [])
+        tool_outputs = [
+            o for o in state.get("tool_outputs", []) if o.tool_name != "lookup_local_office"
+        ]
         if tool_outputs:
             response["tool_cards"] = [o.card for o in tool_outputs]
         response["abstain_reason"] = state.get("abstain_reason") or "no_retrieval"

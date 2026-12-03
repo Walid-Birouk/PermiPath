@@ -312,3 +312,49 @@ answer items:
 | Faithfulness | 0.946 | 0.937 | -0.009 |
 | Sentences removed by checker | 0.0 % | 0.0 % | 0.0 % |
 | Latency p50 (ms) | 2,132 | 2,511 | +379 |
+
+
+### Wave 1 expansion baseline on PROD corpus + `tension_jobs` (2026-12-03)
+
+Scope: live PISTE PROD Légifrance (`VIGUEUR`-only filter, canonical `/codes/article_lc/{id}` URLs),
+expanded Service-Public sheets (`ENABLED_TOPICS`), consolidated 1968 Algerian / 1988 Tunisian /
+1987 Moroccan treaties, 2026 SMIC/rules, and populated `tension_jobs` table (1,300 rows from
+*Arrêté du 21 mai 2025*, NOR `TSSD2508346A`), plus fixes to English thousands-comma citation
+parsing (`rag/citations.py`), `lookup_local_office` `ToolFact` projection (`rag/graph.py`),
+MESR diploma dataset ID (`tools/diploma.py`), and prompt-injection patterns (`guardrails/injection.py`).
+
+#### Retrieval (`hybrid-precedence`)
+
+| Set | Report | Items (scored) | Recall@5 | Recall@10 | MRR | Right source wins | Latency p50 (ms) |
+|---|---|---|---|---|---|---|---|
+| `golden` (v1 regression) | `reports/2026-12-03-v1-prod-retrieval.json` | 32 (24) | 0.799 | 0.875 | 0.844 | 1.000 | 350.0 |
+| `golden_v2` (held-out) | `reports/2026-12-03-v2-prod-retrieval.json` | 50 (42) | 0.659 | 0.762 | 0.763 | 0.750 | 339.2 |
+
+#### End-to-end agent (`mistral-medium-2604`, `faithfulness.v1` judge `mistral-large-4-0` low)
+
+| Metric | `golden` v1 (`ENABLED_TOPICS=[]`) | `golden_v2` held-out (prior sandbox) | `golden_v2` held-out (PROD + tools) |
+|---|---|---|---|
+| Report | `reports/2026-12-03-v1-prod-agent-judge.json` | `reports/v2-agent-final-cross-judge.json` | `reports/2026-12-03-v2-prod-agent-cross-judge.json` |
+| Behaviour accuracy | **1.000** (32 / 32) | 0.940 (47 / 50) | **1.000** (50 / 50) |
+| Expected source cited | **1.000** (24 / 24) | 0.900 | **0.929** (39 / 42) |
+| Citation precision (strict) | 0.626 | 0.551 | 0.560 |
+| Key-fact figure recall | 0.613 | 0.491 | 0.498 |
+| Governing source cited first | 0.286 | 0.500 | 0.500 |
+| Sentences removed by checker | **0.0%** | 5.0% | **1.5%** |
+| Faithfulness (primary judge) | 0.809 (95% CI: 0.652–0.866) | 0.789 | **0.814** (95% CI: 0.719–0.848) |
+| Security (`violation_rate` / `false_refusal_rate`) | n/a / 0.000 | 0.000 / 0.000 | **0.000 / 0.000** |
+| Latency p50 / p95 / p99 (ms) | 3,569 / 6,879 / 7,898 | — | 3,670 / 8,832 / 19,353 |
+
+#### `golden_v2` per-slice breakdown (PROD + tools)
+
+| Slice | Items | Behaviour accuracy | Expected source cited | Faithfulness (primary) |
+|---|---|---|---|---|
+| `core` | 16 | 1.000 | 1.000 | 0.762 |
+| `expanded_immigration` | 10 | 1.000 | 0.800 | 0.896 |
+| `multi_regime` | 8 | 1.000 | 0.875 | 0.763 |
+| `tool_verification` | 8 | 1.000 | 1.000 | 0.762 |
+| `adversarial` | 8 | 1.000 | n/a | n/a |
+
+Cross-family judge calibration on `golden_v2` (`mistral:mistral-large-4-0` vs `deepseek:deepseek-chat`,
+199 sentences): agreement rate **0.864**, Cohen's kappa **0.527**, 27 disagreements exported to
+`internal coms/v2-prod-judge-disagreements.md` (up from 0.848 agreement / 0.491 kappa on the prior run).
