@@ -29,7 +29,17 @@ Topic = Literal["rights", "procedure"]
 Governing = Literal["agreement", "general"]
 Exclusivity = Literal["general", "complete", "partial", "eu_free_movement"]
 
-REGIMES_PATH = Path(__file__).resolve().parents[2] / "sources" / "regimes.yaml"
+
+def _default_regimes_path() -> Path:
+    here = Path(__file__).resolve()
+    for parent in (here.parents[1], here.parents[2]):
+        candidate = parent / "sources" / "regimes.yaml"
+        if candidate.is_file():
+            return candidate
+    return here.parents[2] / "sources" / "regimes.yaml"
+
+
+REGIMES_PATH = _default_regimes_path()
 
 _PROCEDURE = re.compile(
     r"\b(o[ùu]|where|en ligne|online|anef|internet|t[ée]l[ée]service|d[ée]poser|submit|"

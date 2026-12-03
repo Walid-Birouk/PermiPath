@@ -8,7 +8,7 @@ services:
     plan: free
     region: frankfurt # next to the Supabase database (eu-central-1)
     branch: main
-    dockerContext: ./backend
+    dockerContext: .
     dockerfilePath: ./infra/backend.Dockerfile
     healthCheckPath: /health
     # Deploy only commits whose GitHub checks (CI) pass.
@@ -16,6 +16,7 @@ services:
     buildFilter:
       paths:
         - backend/**
+        - sources/regimes.yaml
         - infra/backend.Dockerfile
     envVars:
       # --- secrets: entered in the Dashboard -------------------------------------------
@@ -27,7 +28,7 @@ services:
         sync: false
       - key: LANGFUSE_SECRET_KEY
         sync: false
-      - key: CORS_ORIGINS # the Vercel domain, e.g. https://permipath.vercel.app (JSON list or comma-separated)
+      - key: CORS_ORIGINS # the frontend origin, e.g. https://permipath.onrender.com (JSON list or comma-separated)
         sync: false
       # --- generated once by Render ------------------------------------------------------
       - key: IP_HASH_SECRET
