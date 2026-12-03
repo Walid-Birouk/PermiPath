@@ -35,6 +35,10 @@ fact_sheets:
     - id: F36206
       title: "Qu'est-ce qu'une attestation de demande de carte de séjour ?"
       journey_stages: [renewing]
+    - id: F12189
+      title: "Comment un étranger peut revenir en France après être sorti de l'espace Schengen ?"
+      journey_stages: [renewing]
+      note: Covers travel outside Schengen with a récépissé or attestation (v2_002).
     - id: F31969
       title: "Que faire en cas de difficulté lors d'une demande de titre de séjour ?"
       journey_stages: [renewing]

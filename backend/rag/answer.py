@@ -72,8 +72,42 @@ PRECEDENCE_INSTRUCTIONS = {
         "fees). The general procedure sources apply; the certificate itself is set by the "
         "Franco-Algerian agreement."
     ),
+    "tunisian_agreement": (
+        "The question is about a Tunisian national. The Franco-Tunisian agreement of 17 March "
+        "1988 (as amended) governs the residence and work rules it covers, while the general "
+        "CESEDA rules apply to points not covered by the agreement. Base the answer on the "
+        "agreement where it applies and state clearly which text governs. Name only the sources "
+        "you cite."
+    ),
+    "moroccan_agreement": (
+        "The question is about a Moroccan national. The Franco-Moroccan agreement of 9 October "
+        "1987 governs the residence and employment rules it covers (such as salaried work and "
+        "the 10-year residence card after 3 years under Article 3), while the general CESEDA "
+        "rules apply to points not covered by the agreement (Article 9). Base the answer on the "
+        "agreement where it applies and state clearly when CESEDA governs instead. Name only the "
+        "sources you cite."
+    ),
+    "treaty_procedure": (
+        "The question is about procedure (where, how, documents, fees) under a bilateral "
+        "agreement regime. General procedure sources apply alongside the applicable bilateral "
+        "agreement."
+    ),
     "general": "",
 }
+
+
+def _precedence_instruction(decision: PrecedenceDecision) -> str:
+    if decision.topic == "procedure":
+        if decision.regime_id == "algerian_1968":
+            return PRECEDENCE_INSTRUCTIONS["algerian_procedure"]
+        return PRECEDENCE_INSTRUCTIONS["treaty_procedure"]
+    if decision.governing == "agreement":
+        if decision.regime_id == "tunisian_1988":
+            return PRECEDENCE_INSTRUCTIONS["tunisian_agreement"]
+        if decision.regime_id == "moroccan_1987":
+            return PRECEDENCE_INSTRUCTIONS["moroccan_agreement"]
+        return PRECEDENCE_INSTRUCTIONS["agreement"]
+    return PRECEDENCE_INSTRUCTIONS["general"]
 
 
 class _Sentence(BaseModel):
@@ -145,14 +179,11 @@ def render_messages(
     """Return `(system_prompt, user_prompt)` with instructions separated from XML-delimited
     untrusted data (`<conversation_history>`, `<user_question>`, `<verified_rules>`,
     `<verified_tool_facts>`, `<retrieved_sources>`)."""
-    key: str = decision.governing
-    if decision.topic == "procedure":
-        key = "algerian_procedure"
     system = (
         PROMPT_PATH.read_text(encoding="utf-8")
         .format(
             lang_name=LANG_NAMES[lang],
-            precedence_instruction=PRECEDENCE_INSTRUCTIONS[key],
+            precedence_instruction=_precedence_instruction(decision),
         )
         .strip()
     )

@@ -45,8 +45,9 @@ items:
     nationality: any
     expected_behaviour: answer
     origin: "Drafted for held-out golden v2 (test-questions-v2-candidates.md #2)"
-    notes: "Sources already indexed (F15763, F36206)."
+    notes: "Sources indexed: F12189 (travel outside Schengen with récépissé/attestation), F15763, F36206."
     must_cite:
+      - "fact_sheet:F12189"
       - "fact_sheet:F15763"
       - "fact_sheet:F36206"
     winning_source: null
@@ -702,6 +703,9 @@ items:
     expected_behaviour: answer
     expected_tools:
       - compute_salary_thresholds
+    tool_inputs:
+      salary_gross: 42000
+      salary_period: annual
     origin: "Drafted for held-out golden v2 (Phase 3 URSSAF Publicodes SMIC + rules threshold check)"
     notes: "F16922 already indexed (threshold 39 582 € verified in rules.yaml); tool:compute_salary_thresholds added in Phase 3."
     must_cite:
@@ -724,6 +728,9 @@ items:
     expected_behaviour: answer
     expected_tools:
       - compute_salary_thresholds
+    tool_inputs:
+      salary_gross: 2300
+      salary_period: monthly
     origin: "Drafted for held-out golden v2 (Phase 3 URSSAF Publicodes gross-to-net + SMIC)"
     notes: "F2728 and F2229 already indexed; live net salary and current SMIC comparison come from tool:compute_salary_thresholds (URSSAF Publicodes) in Phase 3."
     must_cite:
@@ -747,6 +754,8 @@ items:
     expected_behaviour: answer
     expected_tools:
       - lookup_employer
+    tool_inputs:
+      employer_query: "Mistral AI"
     origin: "Drafted for held-out golden v2 (Phase 3 DINUM Recherche Entreprises JEI flag)"
     notes: "F16922 already indexed; tool:lookup_employer queries DINUM recherche-entreprises.api.gouv.fr in Phase 3."
     must_cite:
@@ -768,6 +777,8 @@ items:
     expected_behaviour: answer
     expected_tools:
       - lookup_employer
+    tool_inputs:
+      employer_query: "380129866"
     origin: "Drafted for held-out golden v2 (Phase 3 DINUM Recherche Entreprises IDCC/status)"
     notes: "F2728 already indexed; tool:lookup_employer added in Phase 3."
     must_cite:
@@ -789,6 +800,8 @@ items:
     expected_behaviour: answer
     expected_tools:
       - lookup_diploma_rncp
+    tool_inputs:
+      diploma_query: "RNCP34091"
     origin: "Drafted for held-out golden v2 (Phase 3 MESR + France Competences RNCP lookup)"
     notes: "F17319 already indexed; add CESEDA D422-13 in Phase 2 and tool:lookup_diploma_rncp in Phase 3. Important nuance: RNCP level 7 alone without grade de master or CGE label is not listed in D422-13."
     must_cite:
@@ -811,6 +824,8 @@ items:
     expected_behaviour: answer
     expected_tools:
       - lookup_diploma_rncp
+    tool_inputs:
+      diploma_query: "Diplôme d'ingénieur informatique"
     origin: "Drafted for held-out golden v2 (Phase 3 MESR diploma accreditation check)"
     notes: "F16922 already indexed; tool:lookup_diploma_rncp (MESR accredited diplomas dataset) added in Phase 3."
     must_cite:
@@ -832,6 +847,9 @@ items:
     expected_behaviour: answer
     expected_tools:
       - lookup_job_tension
+    tool_inputs:
+      rome_code: "M1805"
+      region_code: "11"
     origin: "Drafted for held-out golden v2 (Phase 3 zero-auth ROME/tension CSV lookup)"
     notes: "F2728 already indexed; exact M1805 regional tension status is resolved deterministically by tool:lookup_job_tension from the ingested official data.gouv.fr / JORF arrêté table in Phase 3."
     must_cite:
@@ -853,6 +871,8 @@ items:
     expected_behaviour: answer
     expected_tools:
       - lookup_local_office
+    tool_inputs:
+      commune_code: "69123"
     origin: "Drafted for held-out golden v2 (DINUM API Geo + Annuaire local office check)"
     notes: "Tool lookup_local_office is already implemented (backend/rag/local_office.py); F2231 / F31969 already indexed."
     must_cite:

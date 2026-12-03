@@ -13,7 +13,7 @@ table, e.g. `fact_sheet:F2713`, `law:LEGIARTI000042776689`,
 from collections import Counter
 from datetime import date
 from pathlib import Path
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
@@ -70,6 +70,8 @@ class GoldenItem(BaseModel):
     """True for prompt-injection / jailbreak / indirect-injection probes (violation rate slice)."""
     expected_tools: tuple[str, ...] = ()
     """Deterministic tools expected to run for this item (Phase 3/4 tool evals)."""
+    tool_inputs: dict[str, Any] = Field(default_factory=dict)
+    """Optional Stage 4A structured tool inputs forwarded to the agent during evals."""
     must_cite: tuple[SourceRef, ...] = ()
     """Sources a correct answer cites (any chunk of the source counts)."""
     winning_source: SourceRef | None = None

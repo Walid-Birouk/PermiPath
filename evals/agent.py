@@ -341,12 +341,13 @@ def main(argv: list[str] | None = None) -> int:
     cross_pairs: list[dict[str, Any]] = []
     for item in selected:
         started = time.perf_counter()
-        state = agent({"question": item.question, "on": today})
+        state = agent({"question": item.question, "on": today, **item.tool_inputs})
         latency_ms = (time.perf_counter() - started) * 1000
         judged = None
         if judge is not None and state["response"]["kind"] == "answer" and state.get("checked"):
+            tool_facts = [fact for out in state.get("tool_outputs", []) for fact in out.facts]
             sources = faithfulness.citable_texts(
-                state["search"].chunks, state.get("rules", []), state["lang"]
+                state["search"].chunks, state.get("rules", []), state["lang"], tool_facts
             )
             judged = judge.judge(item.question, state["checked"].kept, sources)
             if cross_judge is not None:
