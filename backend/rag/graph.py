@@ -560,6 +560,13 @@ def build_graph(deps: Deps) -> Any:
                 ),
                 metadata={"retrieved_chunk_ids": [c.id for c in found.chunks]},
             )
+        # The fixed orientation sentences must never appear without a citable official
+        # source (rule 2): with no retrieved chunk there is nothing to cite, so abstain.
+        if not found.chunks:
+            response = _fixed(state, "abstain", None)
+            response["abstain_reason"] = "no_retrieval"
+            response["next_question"] = _ORIENT_QUESTION[lang]
+            return {"response": response, "search": found}
         sources = [_source(c, i + 1, state["on"]) for i, c in enumerate(found.chunks[:2])]
         refs = list(range(1, len(sources) + 1))
         sentences = [{"text": t, "sources": refs} for t in _ORIENT_SENTENCES[lang]]

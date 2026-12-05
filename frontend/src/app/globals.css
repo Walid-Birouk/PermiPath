@@ -70,6 +70,14 @@ button:disabled,
   outline: none;
 }
 
+/* Sidebar form boxes (stage select, city picker) show one subtle focus ring
+   (Tailwind focus:ring-*, like the chat composer); the global :focus-visible
+   outline must not stack a second glow on top. Unlayered for the same reason. */
+.pp-field:focus-visible,
+.pp-field :focus-visible {
+  outline: none;
+}
+
 @keyframes fadeSlideUp {
   from {
     opacity: 0;
@@ -141,22 +149,24 @@ button:disabled,
   transition: filter 0.8s ease;
 }
 
-/* Blue de France */
+/* Blue de France — strong enough to read on the near-white light canvas */
 .flag-blob-a {
-  background: radial-gradient(closest-side, rgba(37, 99, 235, 0.14), transparent);
+  background: radial-gradient(closest-side, rgba(37, 99, 235, 0.25), transparent);
   animation: flag-drift-a 24s ease-in-out infinite;
 }
 
-/* Pearl white center highlight — keeps text 100% crisp */
+/* Pearl white center highlight — keeps text 100% crisp. Pure white is
+   invisible on the light canvas, so light mode uses a soft pearl-slate wash
+   instead (dark mode keeps a dimmer slate glow). */
 .flag-blob-b {
-  background: radial-gradient(closest-side, rgba(255, 255, 255, 0.9), transparent);
+  background: radial-gradient(closest-side, rgba(148, 163, 184, 0.3), transparent);
   animation: flag-drift-b 26s ease-in-out infinite;
   animation-delay: -8s;
 }
 
 /* Rouge de France */
 .flag-blob-c {
-  background: radial-gradient(closest-side, rgba(225, 29, 72, 0.1), transparent);
+  background: radial-gradient(closest-side, rgba(225, 29, 72, 0.18), transparent);
   animation: flag-drift-c 22s ease-in-out infinite;
   animation-delay: -15s;
 }

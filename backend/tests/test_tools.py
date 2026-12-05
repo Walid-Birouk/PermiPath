@@ -89,6 +89,62 @@ def test_salary_tool_evaluates_publicodes_and_checks_thresholds() -> None:
         SalaryThresholdInput.model_validate({"gross_amount": 40000, "unknown_field": 1})
 
 
+def test_salary_tool_thresholds_use_the_exact_annual_amount() -> None:
+    """An annual salary just below a threshold must not be rounded up to it: the
+    annual -> monthly -> annual round trip drifts by a few cents (59372.96 -> 4947.75
+    -> 59373.00) and would flip the boundary verdict."""
+
+    def handler(_: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(
+            200,
+            json={"evaluate": [{"nodeValue": 1801.8}, {"nodeValue": 2730.5}]},
+        )
+
+    http = httpx2.Client(
+        base_url="https://mon-entreprise.urssaf.fr", transport=httpx2.MockTransport(handler)
+    )
+    tool = SalaryThresholdTool(client=PublicodesClient(http=http), now_fn=lambda: NOW)
+
+    just_below = tool.execute(
+        SalaryThresholdInput(gross_amount=59372.96, period="annual")
+    )
+    assert just_below is not None
+    assert just_below.card["annual_gross_eur"] == 59372.96
+    assert just_below.card["thresholds"]["carte_bleue_europeenne"]["meets"] is False
+
+    at_threshold = tool.execute(SalaryThresholdInput(gross_amount=59373.0, period="annual"))
+    assert at_threshold is not None
+    assert at_threshold.card["thresholds"]["carte_bleue_europeenne"]["meets"] is True
+
+    just_above_talent = tool.execute(
+        SalaryThresholdInput(gross_amount=39582.04, period="annual")
+    )
+    assert just_above_talent is not None
+    assert just_above_talent.card["thresholds"]["talent_salarie_qualifie"]["meets"] is True
+
+    # A monthly input still uses the monthly -> annual conversion (no exact value exists).
+    monthly_boundary = tool.execute(
+        SalaryThresholdInput(gross_amount=4947.75, period="monthly")
+    )
+    assert monthly_boundary is not None
+    assert monthly_boundary.card["annual_gross_eur"] == 59373.0
+    assert monthly_boundary.card["thresholds"]["carte_bleue_europeenne"]["meets"] is True
+
+
+def test_safe_url_rejects_lookalike_hosts_without_a_label_boundary() -> None:
+    # The suffix must match at a dot boundary, not as a bare string suffix.
+    # (`xlegifrance.gouv.fr` stays allowed by design: the broad `.gouv.fr` suffix
+    # covers every subdomain, and only the French state registers under gouv.fr.)
+    assert safe_url("https://evil-service-public.fr/phish") is None
+    assert safe_url("https://service-public.fr.evil.com/") is None
+    assert safe_url("https://legifrance.gouv.fr.example.com/") is None
+    # Legitimate hosts still pass: exact match, subdomain of an allowed suffix.
+    assert safe_url("https://service-public.fr/particuliers") is not None
+    assert safe_url("https://www.service-public.fr/particuliers") is not None
+    assert safe_url("https://annuaire-entreprises.data.gouv.fr/entreprise/123456789") is not None
+    assert safe_url("https://www.legifrance.gouv.fr/eli/arrete/2025") is not None
+
+
 def test_salary_tool_degrades_gracefully_on_http_500() -> None:
     http = httpx2.Client(
         base_url="https://mon-entreprise.urssaf.fr",

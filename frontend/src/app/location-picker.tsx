@@ -78,7 +78,7 @@ export function LocationPicker({
   }, [query, open]);
 
   return (
-    <div ref={containerRef} className="relative inline-flex items-center">
+    <div ref={containerRef} className="pp-field relative inline-flex items-center">
       {value ? (
         <span
           title={t.cityHint}
@@ -121,17 +121,14 @@ export function LocationPicker({
             setQuery("");
             setOpen((v) => !v);
           }}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1 text-xs text-slate-700 transition-colors hover:bg-slate-100 focus:border-primary-500 focus:outline-none disabled:opacity-50 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-800"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1 text-xs text-slate-700 transition-colors hover:bg-slate-100 focus:ring-[3px] focus:ring-primary-500/25 focus:outline-none disabled:opacity-50 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-800"
         >
-          <span className="text-[11px] font-normal text-slate-700 dark:text-zinc-500">
-            {t.cityLabel}
-          </span>
           <span className="font-medium">{t.cityPlaceholder}</span>
         </button>
       )}
 
       {open && (
-        <div className="absolute bottom-full left-0 z-30 mb-2 w-64 rounded-xl border border-slate-300 bg-white p-2 shadow-lg dark:border-zinc-700 dark:bg-zinc-900">
+        <div className="absolute bottom-full left-0 z-30 mb-2 w-64 rounded-xl border border-slate-300 bg-white p-2 shadow-[0_4px_24px_rgba(15,23,42,0.06)] transition-all focus-within:ring-[3px] focus-within:ring-[#1A56DB]/25 dark:border-zinc-700 dark:bg-zinc-900">
           <input
             ref={inputRef}
             type="text"
@@ -146,11 +143,47 @@ export function LocationPicker({
             }}
             placeholder={t.cityPlaceholder}
             aria-label={t.cityLabel}
-            className="w-full rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-700 focus:border-primary-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500"
+            className="w-full rounded-lg bg-slate-50 px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-700 focus:outline-none dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500"
           />
           <div className="mt-1.5 max-h-48 overflow-y-auto">
             {searching && (
-              <p className="px-2 py-1.5 text-[11px] text-slate-700 dark:text-zinc-500">…</p>
+              <div className="flex items-center gap-2 px-2 py-1.5">
+                {/* Rotating French tricolor spinner (blue → white → red) */}
+                <svg
+                  className="h-4 w-4 animate-spin"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <defs>
+                    <linearGradient id="fr-spinner" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stopColor="#0055A4" />
+                      <stop offset="50%" stopColor="#FFFFFF" />
+                      <stop offset="100%" stopColor="#EF4135" />
+                    </linearGradient>
+                  </defs>
+                  <circle
+                    cx="12"
+                    cy="12"
+                    r="9"
+                    stroke="currentColor"
+                    strokeWidth="3"
+                    className="text-slate-900/10 dark:text-zinc-100/10"
+                  />
+                  <circle
+                    cx="12"
+                    cy="12"
+                    r="9"
+                    stroke="url(#fr-spinner)"
+                    strokeWidth="3"
+                    strokeLinecap="round"
+                    strokeDasharray="42.4 14.1"
+                  />
+                </svg>
+                <span className="text-[11px] text-slate-700 dark:text-zinc-500">
+                  {t.citySearching}
+                </span>
+              </div>
             )}
             {!searching && query.trim().length >= 2 && results.length === 0 && (
               <p className="px-2 py-1.5 text-[11px] text-slate-700 dark:text-zinc-400">

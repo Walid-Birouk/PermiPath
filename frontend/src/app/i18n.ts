@@ -138,6 +138,7 @@ export interface Copy {
   tagline: string;
   trustPoints: [string, string, string];
   newThread: string;
+  sourcesBadge: string;
   sessionThreads: string;
   sessionPrivacyHint: string;
   emptyThreads: string;
@@ -165,6 +166,7 @@ export interface Copy {
   cityHint: string;
   cityClear: string;
   cityNoResults: string;
+  citySearching: string;
   localOfficeHeading: string;
   officeTypes: Record<LocalOffice["office_type"], string>;
   officeAppointment: string;
@@ -214,13 +216,14 @@ export const COPY: Record<Lang, Copy> = {
   fr: {
     heroTitle: "Par quoi commencez-vous ?",
     tagline:
-      "Réponses sourcées sur les titres de séjour étudiant, citées à l’article. Jamais de conseil juridique.",
+      "Réponses sourcées sur les titres de séjour étudiant, citées à l’article.",
     trustPoints: [
       "Sources officielles uniquement",
       "Citations vérifiées à l’article",
       "Historique local · stocké uniquement dans votre navigateur",
     ],
     newThread: "Nouveau fil",
+    sourcesBadge: "Sources officielles",
     sessionThreads: "Fils de la session",
     sessionPrivacyHint:
       "Historique stocké localement dans votre navigateur · rien n'est envoyé au serveur",
@@ -520,6 +523,7 @@ export const COPY: Record<Lang, Copy> = {
       "Optionnel : affiche la préfecture ou sous-préfecture compétente (adresse, horaires, lien de rendez-vous).",
     cityClear: "Effacer la ville",
     cityNoResults: "Aucune commune trouvée",
+    citySearching: "Recherche…",
     localOfficeHeading: "Votre préfecture compétente",
     officeTypes: {
       prefecture: "Préfecture",
@@ -536,13 +540,14 @@ export const COPY: Record<Lang, Copy> = {
   en: {
     heroTitle: "Where should we start?",
     tagline:
-      "Sourced answers on French student residence permits, cited at article level. Never legal advice.",
+      "Sourced answers on French student residence permits, cited at article level.",
     trustPoints: [
       "Official sources only",
       "Article-level citations",
       "Local history · stored only in your browser",
     ],
     newThread: "New thread",
+    sourcesBadge: "Official sources",
     sessionThreads: "Session threads",
     sessionPrivacyHint: "History stored locally in your browser · nothing sent to the server",
     emptyThreads: "Your threads from this session will appear here.",
@@ -841,6 +846,7 @@ export const COPY: Record<Lang, Copy> = {
       "Optional: displays your competent prefecture or sub-prefecture (address, hours, appointment link).",
     cityClear: "Clear city",
     cityNoResults: "No commune found",
+    citySearching: "Searching…",
     localOfficeHeading: "Your competent prefecture",
     officeTypes: {
       prefecture: "Prefecture",

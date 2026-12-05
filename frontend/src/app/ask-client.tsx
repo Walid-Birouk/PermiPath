@@ -21,6 +21,7 @@ import {
 import { LocationPicker } from "./location-picker";
 import { ThemeToggle } from "./theme-toggle";
 import { ThreadTurn, TurnCard } from "./turn-card";
+import { BrandMark } from "../components/brand-mark";
 
 const MODELS: ModelId[] = ["mistral-medium-2604", "deepseek-v4-1-flash-1017"];
 
@@ -41,10 +42,19 @@ function loadSession(): PersistedSession | null {
     const parsed = JSON.parse(raw) as PersistedSession;
     if (!parsed || !Array.isArray(parsed.threads)) return null;
     // Turns still loading when the page closed can never finish: drop them.
-    parsed.threads = parsed.threads.map((th) => ({
-      ...th,
-      turns: th.turns.filter((t) => t.status !== "loading"),
-    }));
+    // A single malformed thread (e.g. saved by an older build) must not fail the
+    // whole restore: drop that thread, keep the valid ones.
+    parsed.threads = parsed.threads
+      .filter((th) => th && Array.isArray(th.turns))
+      .map((th) => ({
+        ...th,
+        turns: th.turns.filter((t) => t && t.status !== "loading"),
+      }));
+    // A session saved by an older or newer build may carry a model or lang this
+    // build does not know: fall back to the defaults instead of restoring a
+    // value the API would reject (model) or a missing copy table (lang).
+    if (!MODELS.includes(parsed.model)) parsed.model = "deepseek-v4-1-flash-1017";
+    if (parsed.lang !== "fr" && parsed.lang !== "en") parsed.lang = "fr";
     return parsed;
   } catch {
     return null;
@@ -99,6 +109,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
         setActiveThreadId(null);
         setQuestion("");
         setInputError(null);
+        setStage("");
         setSidebarOpen(false);
         window.setTimeout(() => {
           textareaRef.current?.focus();
@@ -116,7 +127,11 @@ export function AskClient({ statusSlot }: AskClientProps) {
   }, [activeTurnCount]);
 
   // Restore the persisted session after mount (client-only), then keep saving on change.
-  const hydratedRef = useRef(false);
+  // `hydrated` is state, not a ref: on the mount pass the save effect below sees
+  // `false` and is skipped, so the initial empty SSR-matching state can never
+  // overwrite the stored session (a ref set synchronously in this effect would
+  // run before the save effect in the same commit and leak the empty state).
+  const [hydrated, setHydrated] = useState(false);
   useEffect(() => {
     const session = loadSession();
     if (session) {
@@ -125,22 +140,24 @@ export function AskClient({ statusSlot }: AskClientProps) {
       setActiveThreadId(session.activeThreadId);
       setModel(session.model);
     }
-    hydratedRef.current = true;
+    setHydrated(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Persist the session locally so a reload keeps threads and the active conversation.
-  // Browser-only storage: nothing is sent to the server. Skipped until the restore ran so
-  // the initial empty SSR-matching state never overwrites the stored session.
+  // Browser-only storage: nothing is sent to the server. The first run happens only
+  // after hydration, together with the restored state, so a reload can never wipe
+  // saved history with an empty session.
   useEffect(() => {
-    if (!hydratedRef.current) return;
+    if (!hydrated) return;
     try {
       const payload: PersistedSession = { lang, threads, activeThreadId, model };
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch {
-      // Storage blocked or full: the session simply stays in memory for this visit.
+      // Storage blocked or full: the previous stored session stays intact and the
+      // session lives in memory for this visit.
     }
-  }, [lang, threads, activeThreadId, model]);
+  }, [hydrated, lang, threads, activeThreadId, model]);
 
   function autoResize(el: HTMLTextAreaElement | null) {
     if (!el) return;
@@ -152,6 +169,8 @@ export function AskClient({ statusSlot }: AskClientProps) {
     setActiveThreadId(null);
     setQuestion("");
     setInputError(null);
+    // A fresh question starts from a blank slate: an old stage must not bleed in.
+    setStage("");
     setSidebarOpen(false);
     window.setTimeout(() => {
       textareaRef.current?.focus();
@@ -437,8 +456,10 @@ export function AskClient({ statusSlot }: AskClientProps) {
           </p>
         )}
 
-        {/* Single inline row: input + model picker + send (Gemini-style), no toolbar row */}
-        <div className="flex items-end gap-1.5 px-3 pt-3 pb-2">
+        {/* Two-row composer: full-width input on top, model picker (left) and send
+            button (right) on a bottom action bar — the textarea is never crushed,
+            even on narrow screens */}
+        <div className="px-3 pt-3">
           <textarea
             ref={textareaRef}
             rows={isHero ? 2 : 1}
@@ -452,12 +473,14 @@ export function AskClient({ statusSlot }: AskClientProps) {
             placeholder={isHero ? t.questionPlaceholder : t.followUpPlaceholder}
             disabled={isBusy}
             aria-label={isHero ? t.questionPlaceholder : t.followUpPlaceholder}
-            className="max-h-[168px] min-h-7 flex-1 resize-none bg-transparent px-1.5 pb-0.5 text-[15px] leading-relaxed text-[#1F1F1F] placeholder:text-[#5F6368] focus:outline-none disabled:opacity-60 dark:text-zinc-50 dark:placeholder:text-zinc-500"
+            className="max-h-[168px] min-h-7 w-full resize-none bg-transparent px-1.5 pb-0.5 text-[15px] leading-relaxed text-[#1F1F1F] placeholder:text-[#5F6368] focus:outline-none disabled:opacity-60 dark:text-zinc-50 dark:placeholder:text-zinc-500"
           />
+        </div>
 
+        <div className="flex items-center gap-1.5 px-3 pb-2">
           <label
             title={t.modelHint}
-            className="relative mb-0.5 inline-flex shrink-0 items-center rounded-full transition-colors hover:bg-black/[0.04] focus-within:bg-black/[0.04] dark:hover:bg-zinc-800 dark:focus-within:bg-zinc-800"
+            className="relative mr-auto inline-flex shrink-0 items-center rounded-full transition-colors hover:bg-black/[0.04] focus-within:bg-black/[0.04] dark:hover:bg-zinc-800 dark:focus-within:bg-zinc-800"
           >
             <select
               value={model}
@@ -486,7 +509,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
 
           {trimmedLength > 800 && (
             <span
-              className={`mb-1.5 shrink-0 font-mono text-[11px] ${
+              className={`shrink-0 font-mono text-[11px] ${
                 trimmedLength > 1000
                   ? "text-red-600 dark:text-red-400"
                   : "text-[#5F6368] dark:text-zinc-500"
@@ -499,7 +522,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
             type="submit"
             disabled={isBusy || trimmedLength < 5 || trimmedLength > 1000}
             aria-label={t.askButton}
-            className="mb-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#1A56DB] text-white shadow-xs transition-all hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:bg-black/[0.06] disabled:text-[#5F6368] dark:disabled:bg-zinc-800 dark:disabled:text-zinc-600"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#1A56DB] text-white shadow-xs transition-all hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:bg-black/[0.06] disabled:text-[#5F6368] dark:disabled:bg-zinc-800 dark:disabled:text-zinc-600"
           >
               {isBusy ? (
                 <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/40 border-t-white" />
@@ -549,12 +572,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
             onClick={startNewThread}
             className="flex items-center gap-2.5 text-left"
           >
-            <span
-              className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#1A56DB] text-xs font-bold text-white shadow-xs"
-              aria-hidden="true"
-            >
-              P
-            </span>
+            <BrandMark size={28} />
             <span className="text-[15px] font-semibold tracking-tight text-[#1F1F1F] dark:text-zinc-50">
               PermiPath
             </span>
@@ -662,7 +680,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
                       );
                     }
                   }}
-                  className="w-full cursor-pointer appearance-none rounded-lg border border-black/[0.07] bg-white px-2 py-1 text-[11px] font-medium text-[#1F1F1F] focus:border-[#1A56DB] focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200"
+                  className="pp-field w-full cursor-pointer appearance-none rounded-lg border border-black/[0.07] bg-white px-2 py-1 text-[11px] font-medium text-[#1F1F1F] focus:ring-[3px] focus:ring-[#1A56DB]/25 focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200"
                 >
                   <option value="">{t.stageAny}</option>
                   {(Object.keys(t.stages) as JourneyStage[]).map((s) => (
@@ -823,8 +841,8 @@ export function AskClient({ statusSlot }: AskClientProps) {
           <div className="flag-blob flag-blob-b top-[30%] left-[45%] h-[30rem] w-[30rem]" />
           <div className="flag-blob flag-blob-c -bottom-40 -right-40 h-[36rem] w-[36rem]" />
         </div>
-        {/* Minimal Top Utility Bar — fully transparent so the aurora has no seam */}
-        <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-3 bg-transparent px-4 sm:px-6">
+        {/* Minimal Top Utility Bar — frosted so scrolled content never collides with it */}
+        <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-black/[0.06] bg-background/90 px-4 backdrop-blur-md sm:px-6 dark:border-zinc-800/80">
           <div className="flex min-w-0 items-center gap-2.5">
             <button
               type="button"
@@ -854,7 +872,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
               </span>
             ) : (
               <span className="rounded-full bg-[#E8F0FE] px-2.5 py-0.5 text-[11px] font-medium text-[#174EA6] dark:bg-[#1A56DB]/20 dark:text-[#8AB4F8]">
-                Beta · Official RAG
+                {t.sourcesBadge}
               </span>
             )}
           </div>

@@ -807,6 +807,24 @@ def test_vague_renewal_in_english_orients_in_english() -> None:
     assert not answerer.seen
 
 
+def test_vague_renewal_with_no_retrieved_chunk_abstains_instead_of_answering_uncited() -> None:
+    """Orientation must not emit the fixed template sentences without a citable source
+    (rule 2): an empty retrieval abstains, with the orient follow-up kept."""
+    answerer = FakeAnswerer(SUPPORTED)
+    graph = build_graph(Deps(FakeRetriever([]), answerer))
+    state = graph.invoke({"question": "Comment puis-je renouveler mon titre de séjour ?", "on": ON})
+    response = state["response"]
+    assert response["kind"] == "abstain"
+    assert response["abstain_reason"] == "no_retrieval"
+    assert response["sources"] == []
+    # The fixed abstain sentence cites nothing and the orient follow-up is kept.
+    assert response["sentences"] == [{"text": response["sentences"][0]["text"], "sources": []}]
+    assert response["next_question"] == (
+        "Quel type de titre de séjour détenez-vous : étudiant, salarié ou pluriannuel ?"
+    )
+    assert not answerer.seen
+
+
 def test_renewal_question_with_permit_type_takes_the_normal_answer_path() -> None:
     response = run("Comment renouveler mon titre de séjour étudiant ?", [SHEET, SHEET_2], SUPPORTED)
     assert response["kind"] == "answer"

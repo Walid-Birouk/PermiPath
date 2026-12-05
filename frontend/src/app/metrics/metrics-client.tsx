@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { Lang } from "../i18n";
 import { ThemeToggle } from "../theme-toggle";
+import { BrandMark } from "../../components/brand-mark";
 
 export interface RetrievalRun {
   id: string;
@@ -422,12 +423,7 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
         <div className="mx-auto flex h-14 w-full max-w-5xl items-center justify-between gap-4 px-5 sm:px-8">
           <div className="flex items-center gap-4">
             <Link href="/" className="flex items-center gap-2.5">
-              <span
-                className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-700 text-xs font-bold text-white shadow-xs dark:bg-blue-600"
-                aria-hidden="true"
-              >
-                P
-              </span>
+              <BrandMark size={28} />
               <span className="text-[15px] font-semibold tracking-tight text-slate-950 dark:text-zinc-50">
                 PermiPath
               </span>
