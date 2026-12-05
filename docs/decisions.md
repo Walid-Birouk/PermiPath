@@ -553,7 +553,7 @@ image applies migrations on start. A scheduled workflow (`keepalive.yml`) calls 
 10 minutes when the repository variable `BACKEND_URL` is set.
 
 **Consequences.** Render describes free instances as unsuitable for production and may restart
-them; for a portfolio service with a rate limit and a spend cap this is accepted. Moving to Fly.io
+them; for a service with a rate limit and a spend cap this is accepted. Moving to Fly.io
 or Cloud Run needs no code change (same image). The Dockerfile now copies files with `--chown`
 instead of a final `chown -R` (image 974 MB to 506 MB) and the tests are no longer in the image.
 
