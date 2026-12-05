@@ -58,6 +58,7 @@ class _StubGeoClient(AnnuaireClient):
 class FakeSalaryTool:
     meets_smic: bool = True
     meets_talent: bool = False
+    meets_rece_exemption: bool = False
     broken: bool = False
     seen: list[SalaryThresholdInput] = field(default_factory=list)
 
@@ -71,7 +72,10 @@ class FakeSalaryTool:
             "annual_gross_eur": params.gross_amount,
             "thresholds": {
                 "smic_salarie": {"required_monthly_eur": 1234.56, "meets": self.meets_smic},
-                "rece_master_exemption": {"required_monthly_eur": 2345.67, "meets": False},
+                "rece_master_exemption": {
+                    "required_monthly_eur": 2345.67,
+                    "meets": self.meets_rece_exemption,
+                },
                 "talent_salarie_qualifie": {
                     "required_annual_eur": 34567.89,
                     "meets": self.meets_talent,
@@ -176,6 +180,7 @@ class FakeEmployerTool:
 
 @dataclass
 class FakeOfficeLookup:
+    broken: bool = False
     office: LocalOffice | None = field(
         default_factory=lambda: LocalOffice(
             commune_code="75056",
@@ -200,6 +205,8 @@ class FakeOfficeLookup:
 
     def lookup(self, commune_code: str) -> LocalOffice | None:
         self.seen.append(commune_code)
+        if self.broken:
+            raise RuntimeError("annuaire down")
         return self.office
 
 
@@ -363,7 +370,41 @@ def test_non_tension_job_stays_conditional(client: TestClient) -> None:
     body = client.post("/eligibility/check", json=payload()).json()
     assert body["verdict"] == "conditional"
     tension = next(c for c in body["checks"] if c["name"] == "tension")
-    assert tension["status"] == "fail"
+    # Not a hard disqualifier: the job is simply absent from the shortage list.
+    assert tension["status"] == "not_listed"
+
+
+def test_talent_salary_with_licence_diploma_stays_conditional(client: TestClient) -> None:
+    """A qualifying salary alone is not enough: the talent threshold also requires a
+    master/doctorate diploma, so a `licence` holder stays `conditional`."""
+    swap_engine(
+        client,
+        make_deps(
+            salary=FakeSalaryTool(meets_talent=True), tension=FakeTensionTool(in_tension=False)
+        ),
+    )
+    body = client.post("/eligibility/check", json=payload(diploma_level="licence")).json()
+    assert body["verdict"] == "conditional"
+    assert body["recommended_permit"] == "cst_salarie"
+    assert body["non_applicable_permits"] == []
+
+
+def test_rece_master_exemption_is_eligible_without_tension_job(client: TestClient) -> None:
+    """General CESEDA regime: a RECE holder who meets the master-exemption threshold is
+    admissible to `salarié` even when the job is not in shortage."""
+    swap_engine(
+        client,
+        make_deps(
+            salary=FakeSalaryTool(meets_rece_exemption=True),
+            tension=FakeTensionTool(in_tension=False),
+        ),
+    )
+    body = client.post(
+        "/eligibility/check", json=payload(current_status="rece")
+    ).json()
+    assert body["verdict"] == "eligible"
+    tension = next(c for c in body["checks"] if c["name"] == "tension")
+    assert tension["status"] == "not_listed"
 
 
 def test_talent_salary_with_master_recommends_talent(client: TestClient) -> None:
@@ -418,8 +459,22 @@ def test_dz_talent_permit_is_named_never_transposed(client: TestClient) -> None:
     body = client.post(
         "/eligibility/check", json=payload(nationality="DZ", diploma_level="master")
     ).json()
-    assert body["recommended_permit"] == "talent_salarie_qualifie"
-    assert body["verdict"] == "needs_review"  # no agreement equivalent: human review
+    # The agreement's own title is always recommended, never a CESEDA transposition...
+    assert body["recommended_permit"] == "cr_salarie"
+    # ...the CESEDA permit the offer would qualify for is named separately, and the
+    # case goes to human review (no agreement equivalent).
+    assert body["non_applicable_permits"] == ["talent_salarie_qualifie"]
+    assert body["verdict"] == "needs_review"
+
+
+def test_dz_non_talent_offer_stays_conditional_with_no_non_applicable(
+    client: TestClient,
+) -> None:
+    swap_engine(client, make_deps(salary=FakeSalaryTool(meets_talent=True)))
+    body = client.post("/eligibility/check", json=payload(nationality="DZ")).json()
+    assert body["recommended_permit"] == "cr_salarie"
+    assert body["non_applicable_permits"] == []  # licence-level diploma defaults to None
+    assert body["verdict"] == "conditional"
 
 
 def test_eu_free_movement_needs_no_permit(client: TestClient) -> None:
@@ -470,6 +525,20 @@ def test_local_office_lookup_uses_the_resolved_commune(client: TestClient) -> No
     assert check["data"]["office_name"] == "Préfecture fictive de Paris"
 
 
+def test_annuaire_outage_degrades_local_office_to_unavailable(client: TestClient) -> None:
+    """An Annuaire outage is contained like any other tool: the check degrades to
+    `unavailable`, the request never fails with a 503."""
+    swap_engine(client, make_deps(office=FakeOfficeLookup(broken=True)))
+    response = client.post("/eligibility/check", json=payload())
+    assert response.status_code == 200
+    body = response.json()
+    check = next(c for c in body["checks"] if c["name"] == "local_office")
+    assert check["status"] == "unavailable"
+    assert check["data"] == {}
+    # The rest of the check still concludes.
+    assert body["verdict"] == "eligible"
+
+
 def test_unresolvable_location_skips_the_office(client: TestClient) -> None:
     body = client.post("/eligibility/check", json=payload(location="Zorglubcity")).json()
     check = next(c for c in body["checks"] if c["name"] == "local_office")
@@ -506,6 +575,24 @@ def test_model_decline_falls_back_to_tool_facts(client: TestClient) -> None:
     assert "Seuils fictifs" in body["summary"]
     assert body["citations"][0]["ref"] == "tool:compute_salary_thresholds"
     assert body["citations"][0]["source_type"] == "tool"
+
+
+def test_ungrounded_eligible_verdict_is_downgraded(client: TestClient) -> None:
+    """No grounded sentence and no tool-fact fallback (model declined): `eligible` from
+    the deterministic checks alone is never returned, it degrades to `needs_review`."""
+    swap_engine(client, make_deps(draft=DraftAnswer(declined=True, sentences=[])))
+    body = client.post("/eligibility/check", json=payload()).json()
+    assert body["summary"] == ""
+    assert body["citations"] == []
+    assert body["verdict"] == "needs_review"
+
+
+def test_eu_eligible_verdict_survives_empty_citations(client: TestClient) -> None:
+    """EU free movement needs no permit and no grounding to be `eligible`."""
+    swap_engine(client, make_deps(draft=DraftAnswer(declined=True, sentences=[])))
+    body = client.post("/eligibility/check", json=payload(nationality="DE")).json()
+    assert body["citations"] == []
+    assert body["verdict"] == "eligible"
 
 
 def test_run_check_cites_a_rules_table_row() -> None:

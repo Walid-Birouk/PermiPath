@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 Lang = Literal["fr", "en"]
 Verdict = Literal["eligible", "conditional", "ineligible", "needs_review"]
 CheckName = Literal["salary", "tension", "employer", "local_office"]
-CheckStatus = Literal["pass", "fail", "unavailable", "skipped"]
+CheckStatus = Literal["pass", "fail", "not_listed", "unavailable", "skipped"]
 Exclusivity = Literal["general", "complete", "partial", "eu_free_movement"]
 
 NationalityCode = Annotated[str, Field(pattern=r"^[A-Za-z]{2}$")]
@@ -106,6 +106,12 @@ class EligibilityResponse(BaseModel):
         default=None,
         description="Canonical permit id from the rules table, or null when no CESEDA permit"
         " applies (EU free movement) or the requested permit has no treaty equivalent.",
+    )
+    non_applicable_permits: list[str] = Field(
+        default_factory=list,
+        description="CESEDA permits the offer would qualify for but that the governing"
+        " treaty has no equivalent for (e.g. `talent_salarie_qualifie` for an Algerian"
+        " national): named explicitly, never put in `recommended_permit`.",
     )
     checks: list[CheckOut] = Field(min_length=4, max_length=4)
     summary: str = Field(

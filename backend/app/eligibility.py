@@ -108,7 +108,7 @@ class EligibilityEngine:
         return run_check(self.deps, request, on)
 
 
-def _safe(fn: Callable[[], ToolOutput | None]) -> ToolOutput | None:
+def _safe[T](fn: Callable[[], T | None]) -> T | None:
     """Run one deterministic tool; an upstream outage degrades to `None` (status
     `unavailable`), never a failed request — the tools carry their own breakers."""
     try:
@@ -147,7 +147,9 @@ def _tension_check(request: EligibilityRequest, out: ToolOutput | None) -> Check
         if card.get("mode") == "exact_rome"
         else int(card.get("match_count", 0)) > 0
     )
-    return CheckOut(name="tension", status="pass" if in_tension else "fail", data=dict(card))
+    # `fail` is reserved for hard disqualifiers (below-SMIC salary, inactive employer); a
+    # job simply absent from the shortage list is `not_listed`, not a disqualification.
+    return CheckOut(name="tension", status="pass" if in_tension else "not_listed", data=dict(card))
 
 
 def _employer_check(request: EligibilityRequest, out: ToolOutput | None) -> CheckOut:
@@ -167,24 +169,38 @@ def _office_check(resolved: ResolvedLocation | None, office: LocalOffice | None)
     return CheckOut(name="local_office", status="pass", data=office_to_dict(office))
 
 
+def _qualifies_talent(request: EligibilityRequest, salary: CheckOut) -> bool:
+    """A talent - salarié qualifié recommendation needs both the qualifying salary AND a
+    master/doctorate-level diploma — a high salary alone is not enough."""
+    thresholds = salary.data.get("thresholds", {})
+    meets_talent = bool(thresholds.get("talent_salarie_qualifie", {}).get("meets"))
+    return meets_talent and request.diploma_level in _TALENT_PERMITS
+
+
 def _recommended_permit(
     regime: RegimeSpec, request: EligibilityRequest, salary: CheckOut
 ) -> str | None:
     """Canonical rules-table permit id (AGENTS.md, rule 6: no invented names or figures)."""
     if regime.exclusivity == "eu_free_movement":
         return None
-    thresholds = salary.data.get("thresholds", {})
-    meets_talent = bool(thresholds.get("talent_salarie_qualifie", {}).get("meets"))
-    qualifies_talent = meets_talent and request.diploma_level in _TALENT_PERMITS
     if regime.exclusivity == "complete":
-        # Franco-Algerian agreement: only agreement titles exist; a CESEDA permit with no
-        # agreement equivalent is named as such (never transposed), handled by the caller.
-        if qualifies_talent and "talent_salarie_qualifie" in regime.non_applicable_permits:
-            return "talent_salarie_qualifie"
+        # Franco-Algerian agreement: only agreement titles exist, so the recommendation is
+        # always the agreement's `cr_salarie`; a CESEDA permit with no agreement equivalent
+        # is named as such (never transposed) in `non_applicable_permits`.
         return "cr_salarie"
-    if qualifies_talent:
+    if _qualifies_talent(request, salary):
         return "talent_salarie_qualifie"
     return "cst_salarie"
+
+
+def _non_applicable_permits(
+    regime: RegimeSpec, request: EligibilityRequest, salary: CheckOut
+) -> list[str]:
+    """CESEDA permits the offer qualifies for but the treaty has no equivalent for; named
+    explicitly, never put in `recommended_permit` (AGENTS.md, bilateral regimes)."""
+    if regime.exclusivity == "complete" and _qualifies_talent(request, salary):
+        return [p for p in ("talent_salarie_qualifie",) if p in regime.non_applicable_permits]
+    return []
 
 
 def _verdict(
@@ -192,13 +208,14 @@ def _verdict(
     request: EligibilityRequest,
     recommended_permit: str | None,
     checks: dict[str, CheckOut],
+    non_applicable: list[str],
 ) -> Verdict:
     """Deterministic mapping from the check outcomes to the verdict; conservative by design."""
     if regime.exclusivity == "eu_free_movement":
         return "eligible"
     if request.current_status == "other":
         return "needs_review"
-    if recommended_permit is not None and recommended_permit in regime.non_applicable_permits:
+    if non_applicable:
         # e.g. `talent` for an Algerian national: the agreement has no equivalent; the case
         # needs a human/advisor review, never a silent CESEDA transposition.
         return "needs_review"
@@ -216,7 +233,15 @@ def _verdict(
     if checks["tension"].status == "pass":
         return "eligible"
     thresholds = checks["salary"].data.get("thresholds", {})
-    if thresholds.get("talent_salarie_qualifie", {}).get("meets"):
+    if request.current_status == "rece" and thresholds.get("rece_master_exemption", {}).get(
+        "meets"
+    ):
+        # General CESEDA regime: a RECE holder who meets the master-exemption threshold is
+        # admissible to `salarié` without a shortage job.
+        return "eligible"
+    if _qualifies_talent(request, checks["salary"]):
+        # A qualifying salary alone is not enough: the talent threshold also requires a
+        # master/doctorate-level diploma.
         return "eligible"
     return "conditional"
 
@@ -336,8 +361,15 @@ def run_check(deps: EligibilityDeps, request: EligibilityRequest, on: date) -> C
         )
         tension_out = _safe(lambda: tension_tool.execute(tension_params))
     office: LocalOffice | None = None
-    if deps.local_office is not None and resolved is not None and resolved.commune_code is not None:
-        office = deps.local_office.lookup(resolved.commune_code)
+    if (
+        deps.local_office is not None
+        and resolved is not None
+        and (commune_code := resolved.commune_code) is not None
+    ):
+        local_office = deps.local_office
+        # Same contract as the other tools: an Annuaire outage degrades the check to
+        # `unavailable` instead of failing the whole request with a 503.
+        office = _safe(lambda: local_office.lookup(commune_code))
 
     checks = {
         "salary": _salary_check(salary_out),
@@ -346,7 +378,8 @@ def run_check(deps: EligibilityDeps, request: EligibilityRequest, on: date) -> C
         "local_office": _office_check(resolved, office),
     }
     recommended = _recommended_permit(regime, request, checks["salary"])
-    verdict = _verdict(regime, request, recommended, checks)
+    non_applicable = _non_applicable_permits(regime, request, checks["salary"])
+    verdict = _verdict(regime, request, recommended, checks, non_applicable)
 
     # Grounded summary: same retrieval, same precedence, same citation gate as `/ask`.
     query = _retrieval_query(request, regime)
@@ -369,10 +402,15 @@ def run_check(deps: EligibilityDeps, request: EligibilityRequest, on: date) -> C
         checked = check(_tool_fact_fallback(tool_facts), citable)
 
     citations = _summary_citations(checked, found.chunks, rules, tool_outputs, on)
+    if verdict == "eligible" and regime.exclusivity != "eu_free_movement" and not citations:
+        # Ungrounded eligibility is never returned (rule 2): if the model declined or the
+        # citation gate dropped every sentence, the check cannot justify `eligible`.
+        verdict = "needs_review"
     response = EligibilityResponse(
         regime=RegimeOut(code=regime.id, label=regime.label, treaty_override=regime.exclusivity),
         verdict=verdict,
         recommended_permit=recommended,
+        non_applicable_permits=non_applicable,
         checks=[checks["salary"], checks["tension"], checks["employer"], checks["local_office"]],
         summary=" ".join(s.text for s in checked.kept),
         citations=citations,
