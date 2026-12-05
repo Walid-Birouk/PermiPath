@@ -737,7 +737,7 @@ def test_model_decline_with_office_tool_fact_still_abstains() -> None:
         Deps(
             FakeRetriever([SHEET]),
             DecliningAnswerer(DraftAnswer(True, [])),
-            local_office=FakeOfficeLookup(),  # type: ignore[arg-type]
+            local_office=FakeOfficeLookup(),
             extractor=FakeExtractor(
                 __import__("rag.extract", fromlist=["ExtractedIntent"]).ExtractedIntent(
                     location_query="lyon"
@@ -932,7 +932,9 @@ def test_non_treaty_nationality_iso_sets_other_and_skips_algerian_disclaimer() -
 def test_group_blocks_renders_a_reused_heading_only_once() -> None:
     from rag.graph import _group_blocks
 
-    item = lambda text: {"text": text, "sources": [1]}  # noqa: E731
+    def item(text: str) -> dict[str, Any]:
+        return {"text": text, "sources": [1]}
+
     blocks = _group_blocks(
         [
             (None, "prose", item("Délai de dépôt.")),

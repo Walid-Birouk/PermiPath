@@ -221,12 +221,19 @@ def test_tension_tool_and_csv_parser(tmp_path: Path) -> None:
                 and any(t in _normalize_label(r.job_label) for t in terms)
             ][:limit]
 
+        def closest_by_label(
+            self, query: str, region_code: str | None = None, limit: int = 5
+        ) -> list[TensionRecord]:
+            return []
+
     tool = JobTensionTool(store=InMemoryTensionStore(), now_fn=lambda: NOW)
     hit = tool.execute(JobTensionInput(rome_code="m1805", region_code="11"))
+    assert hit is not None
     assert hit.card["in_tension"] is True
     assert hit.card["mode"] == "exact_rome"
     assert hit.card["arrete_date"] == date(2025, 5, 21).isoformat()
     miss = tool.execute(JobTensionInput(rome_code="M1805", region_code="75"))
+    assert miss is not None
     assert miss.card["in_tension"] is False
 
     with pytest.raises(ValidationError):
@@ -290,6 +297,7 @@ def test_tension_tool_search_job_and_list_region_modes() -> None:
     tool = JobTensionTool(store=InMemoryTensionStore(), now_fn=lambda: NOW)
 
     search = tool.execute(JobTensionInput(mode="search_job", job_query="developer"))
+    assert search is not None
     assert search.card["mode"] == "search_job"
     assert search.card["match_count"] == 1
     assert search.card["jobs"][0]["rome_code"] == "M1805"
@@ -297,14 +305,17 @@ def test_tension_tool_search_job_and_list_region_modes() -> None:
     assert "1 métier(s) listé(s)" in search.facts[0].value
 
     cook = tool.execute(JobTensionInput(mode="search_job", job_query="cook", region_code="84"))
+    assert cook is not None
     assert cook.card["match_count"] == 1
     assert cook.card["jobs"][0]["job_label"] == "Cuisinier / Cuisinière"
 
     none = tool.execute(JobTensionInput(mode="search_job", job_query="astronaut", region_code="11"))
+    assert none is not None
     assert none.card["match_count"] == 0
     assert "aucun" in none.facts[0].value
 
     listed = tool.execute(JobTensionInput(mode="list_region", region_code="84"))
+    assert listed is not None
     assert listed.card["mode"] == "list_region"
     assert listed.card["total_count"] == 1
     assert listed.card["region_name"] == "Auvergne-Rhône-Alpes"
@@ -556,16 +567,27 @@ def test_tension_tool_caches_per_mode_query_and_region() -> None:
             self.calls.append(("search", region_code))
             return records
 
+        def closest_by_label(
+            self, query: str, region_code: str | None = None, limit: int = 5
+        ) -> list[TensionRecord]:
+            self.calls.append(("closest", region_code))
+            return []
+
     class DictCache(ToolCacheStore):
         def __init__(self) -> None:
-            self.rows: dict[tuple[str, str], dict] = {}
+            self.rows: dict[tuple[str, str], dict[str, Any]] = {}
 
-        def get(self, tool_name: str, cache_key: str, now: datetime) -> dict | None:
+        def get(self, tool_name: str, cache_key: str, now: datetime) -> dict[str, Any] | None:
             row = self.rows.get((tool_name, cache_key))
             return row
 
         def put(
-            self, tool_name: str, cache_key: str, payload: dict, now: datetime, expires_at: datetime
+            self,
+            tool_name: str,
+            cache_key: str,
+            payload: dict[str, Any],
+            now: datetime,
+            expires_at: datetime,
         ) -> None:
             self.rows[(tool_name, cache_key)] = payload
 
@@ -675,6 +697,7 @@ def test_tension_search_falls_back_to_closest_matches_when_not_listed() -> None:
     hit = tool.execute(
         JobTensionInput(mode="search_job", job_query="développeur", region_code="11")
     )
+    assert hit is not None
     assert hit.card["match_count"] == 1
     assert hit.card["closest_matches"] == []
 
@@ -682,6 +705,7 @@ def test_tension_search_falls_back_to_closest_matches_when_not_listed() -> None:
     miss = tool.execute(
         JobTensionInput(mode="search_job", job_query="développement web", region_code="11")
     )
+    assert miss is not None
     assert miss.card["match_count"] == 0
     assert miss.card["closest_matches"]  # token fallback found the dev métier
     assert "plus proches" in miss.facts[0].value
@@ -690,6 +714,7 @@ def test_tension_search_falls_back_to_closest_matches_when_not_listed() -> None:
     none = tool.execute(
         JobTensionInput(mode="search_job", job_query="astrophysicien", region_code="11")
     )
+    assert none is not None
     assert none.card["match_count"] == 0
     assert none.card["closest_matches"] == []
     assert "aucun" in none.facts[0].value

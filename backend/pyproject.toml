@@ -62,6 +62,9 @@ strict = true
 plugins = ["pydantic.mypy"]
 files = ["app", "db", "ingestion", "rag", "guardrails", "tests", "../evals"]
 explicit_package_bases = true
+# The eval harness (`evals/`) lives at the repository root (D-001): make it importable
+# even when mypy is given CLI targets (e.g. `uv run mypy .`), which override `files`.
+mypy_path = ".."
 
 [[tool.mypy.overrides]]
 module = ["pgvector.*"]
