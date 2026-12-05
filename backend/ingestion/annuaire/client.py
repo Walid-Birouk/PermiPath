@@ -32,6 +32,7 @@ _BODY_EXCERPT = 300
 
 COMMUNE_CODE_RE = re.compile(r"^(?:[0-9]{5}|2[AB][0-9]{3})$")
 POSTAL_CODE_RE = re.compile(r"^[0-9]{5}$")
+REGION_CODE_RE = re.compile(r"^\d{2}$")
 OFFICE_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{4,64}$")
 _WS_RE = re.compile(r"\s+")
 _APPOINTMENT_HINT_RE = re.compile(r"rendez[- ]?vous|\brdv\b|appointment", re.IGNORECASE)
@@ -57,6 +58,44 @@ class Commune:
     name: str
     department: str
     postal_codes: tuple[str, ...]
+    region_code: str | None = None
+
+
+def _normalize_region_key(label: str) -> str:
+    """Lowercase, strip accents and keep only alphanumerics: `Île-de-France` -> `iledefrance`."""
+    decomposed = unicodedata.normalize("NFKD", label.lower())
+    return "".join(ch for ch in decomposed if ch.isalnum())
+
+
+# INSEE region codes with canonical names and common aliases (accent/case-insensitive lookup
+# via `_normalize_region_key`). Covers the 13 metropolitan regions and the 5 overseas regions.
+_REGION_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    ("11", "Île-de-France", ("idf", "paris region", "region parisienne")),
+    ("24", "Centre-Val de Loire", ("centre", "centre val de loire")),
+    ("27", "Bourgogne-Franche-Comté", ("bfc", "bourgogne franche comte")),
+    ("28", "Normandie", ()),
+    ("32", "Hauts-de-France", ("hdf", "hauts de france", "nord pas de calais picardie")),
+    ("44", "Grand Est", ("grandest", "alsace champagne ardenne lorraine")),
+    ("52", "Pays de la Loire", ("pays de loire", "loire atlantique")),
+    ("53", "Bretagne", ("breizh",)),
+    ("75", "Nouvelle-Aquitaine", ("aquitaine", "nouvelle aquitaine")),
+    ("76", "Occitanie", ("midi pyrenees languedoc roussillon",)),
+    ("84", "Auvergne-Rhône-Alpes", ("auvergne rhone alpes", "rhone alpes", "ara")),
+    ("93", "Provence-Alpes-Côte d'Azur", ("paca", "provence alpes cote dazur", "cote d azur")),
+    ("94", "Corse", ("corsica",)),
+    ("01", "Guadeloupe", ()),
+    ("02", "Martinique", ()),
+    ("03", "Guyane", ("guiana", "french guiana")),
+    ("04", "La Réunion", ("la reunion", "reunion")),
+    ("06", "Mayotte", ()),
+)
+
+FRENCH_REGIONS: dict[str, tuple[str, str]] = {
+    key: (code, name)
+    for code, name, aliases in _REGION_SPECS
+    for key in {_normalize_region_key(name), *(_normalize_region_key(a) for a in aliases)}
+}
+"""Normalized region name/alias -> `(region_code, canonical_name)` for deterministic lookup."""
 
 
 @dataclass(frozen=True)
@@ -291,7 +330,7 @@ class AnnuaireClient:
         cleaned = _clean_text(query)
         if not cleaned or len(cleaned) < 2:
             return []
-        params: dict[str, Any] = {"fields": "nom,code,codeDepartement,codesPostaux"}
+        params: dict[str, Any] = {"fields": "nom,code,codeDepartement,codeRegion,codesPostaux"}
         if POSTAL_CODE_RE.match(cleaned):
             params["codePostal"] = cleaned
         else:
@@ -308,20 +347,29 @@ class AnnuaireClient:
             code = _clean_text(row.get("code"))
             name = _clean_text(row.get("nom"))
             dept = _clean_text(row.get("codeDepartement"))
+            region = _clean_text(row.get("codeRegion"))
             if not code or not name or not dept or not COMMUNE_CODE_RE.match(code):
                 continue
             raw_postals = row.get("codesPostaux") or []
             postals = tuple(
                 p for item in raw_postals if (p := _clean_text(item)) and POSTAL_CODE_RE.match(p)
             )
-            communes.append(Commune(code=code, name=name, department=dept, postal_codes=postals))
+            communes.append(
+                Commune(
+                    code=code,
+                    name=name,
+                    department=dept,
+                    postal_codes=postals,
+                    region_code=region if region and REGION_CODE_RE.match(region) else None,
+                )
+            )
         return communes
 
     def get_commune(self, commune_code: str) -> Commune | None:
         if not COMMUNE_CODE_RE.match(commune_code):
             return None
         url = f"{GEO_BASE_URL}/communes/{commune_code}"
-        params = {"fields": "nom,code,codeDepartement,codesPostaux"}
+        params = {"fields": "nom,code,codeDepartement,codeRegion,codesPostaux"}
         try:
             payload = self._get_json(url, params, f"geo_commune_{commune_code}")
         except AnnuaireApiError as exc:
@@ -333,13 +381,20 @@ class AnnuaireClient:
         code = _clean_text(payload.get("code"))
         name = _clean_text(payload.get("nom"))
         dept = _clean_text(payload.get("codeDepartement"))
+        region = _clean_text(payload.get("codeRegion"))
         if not code or not name or not dept:
             return None
         raw_postals = payload.get("codesPostaux") or []
         postals = tuple(
             p for item in raw_postals if (p := _clean_text(item)) and POSTAL_CODE_RE.match(p)
         )
-        return Commune(code=code, name=name, department=dept, postal_codes=postals)
+        return Commune(
+            code=code,
+            name=name,
+            department=dept,
+            postal_codes=postals,
+            region_code=region if region and REGION_CODE_RE.match(region) else None,
+        )
 
     def find_competence(self, commune_code: str) -> list[CompetenceMatch]:
         if not COMMUNE_CODE_RE.match(commune_code):

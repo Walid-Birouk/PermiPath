@@ -14,7 +14,14 @@ from app.ask import (
     log_entry,
 )
 from app.limits import Admission
-from app.locations import LocationSearcher, get_location_searcher, get_office_lookup
+from app.locations import (
+    DEPARTMENT_TO_REGION,
+    LocationSearcher,
+    get_location_searcher,
+    get_office_lookup,
+    match_region_in_text,
+    resolve_location_text,
+)
 from app.main import create_app
 from ingestion.annuaire.client import AnnuaireClient, Commune, LocalOffice
 from rag.answer import DraftAnswer
@@ -28,7 +35,10 @@ from rag.rules import RuleRow
 class _StubGeoClient(AnnuaireClient):
     def search_communes(self, query: str, *, limit: int = 5) -> list[Commune]:
         if "75011" in query or "paris" in query.lower():
-            return [Commune("75056", "Paris", "75", ("75011",))]
+            return [Commune("75056", "Paris", "75", ("75011",), "11")]
+        if "lyon" in query.lower():
+            # No codeRegion from the API: department fallback must resolve the region.
+            return [Commune("69123", "Lyon", "69", ("69001",))]
         return []
 
 
@@ -123,8 +133,58 @@ def test_get_locations_returns_communes() -> None:
     res = client.get("/locations", params={"q": "75011"})
     assert res.status_code == 200
     assert res.json() == [
-        {"code": "75056", "name": "Paris", "department": "75", "postal_codes": ["75011"]}
+        {
+            "code": "75056",
+            "name": "Paris",
+            "department": "75",
+            "postal_codes": ["75011"],
+            "region_code": "11",
+        }
     ]
+
+
+def test_resolve_location_text_region_alias_commune_and_department_fallback() -> None:
+    searcher = LocationSearcher(_StubGeoClient())
+
+    # Region alias resolves directly with no commune lookup.
+    region = resolve_location_text("Île-de-France", searcher)
+    assert region is not None
+    assert region.commune_code is None
+    assert region.region_code == "11"
+    assert region.region_name == "Île-de-France"
+
+    alias = resolve_location_text("PACA", searcher)
+    assert alias is not None and alias.region_code == "93"
+
+    # Commune hit carries the API Géo codeRegion.
+    paris = resolve_location_text("75011", searcher)
+    assert paris is not None
+    assert paris.commune_code == "75056"
+    assert paris.department == "75"
+    assert paris.region_code == "11"
+
+    # Commune without codeRegion falls back to DEPARTMENT_TO_REGION (69 -> 84).
+    lyon = resolve_location_text("Lyon", searcher)
+    assert lyon is not None
+    assert lyon.commune_code == "69123"
+    assert lyon.region_code == "84"
+    assert lyon.region_name == "Auvergne-Rhône-Alpes"
+
+    assert resolve_location_text("nulle part", searcher) is None
+    assert resolve_location_text("   ", searcher) is None
+
+    # Spot-check the department map: Corsica, overseas and Île-de-France departments.
+    assert DEPARTMENT_TO_REGION["2A"] == "94"
+    assert DEPARTMENT_TO_REGION["974"] == "04"
+    assert DEPARTMENT_TO_REGION["93"] == "11"
+
+
+def test_match_region_in_text_finds_aliases_in_free_text() -> None:
+    assert match_region_in_text("Quels métiers en tension en Bretagne ?") == ("53", "Bretagne")
+    assert match_region_in_text("je cherche plutôt en idf") == ("11", "Île-de-France")
+    assert match_region_in_text("ÎLE-DE-FRANCE") == ("11", "Île-de-France")
+    assert match_region_in_text("quel temps fait-il demain") is None
+    assert match_region_in_text("") is None
 
 
 def test_ask_with_and_without_commune_code() -> None:

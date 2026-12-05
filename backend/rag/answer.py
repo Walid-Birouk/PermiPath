@@ -23,16 +23,11 @@ from rag.retrieval import RetrievedChunk
 from rag.rules import RuleRow
 from tools.runtime import ToolFact
 
-PROMPT_VERSION = "answer.v7"
-"""Prompt history (each version is kept for the reports made with it):
-v1 first version (2026-11-27); v2 sources labelled S1..Sn (long chunk ids were mangled by the
-model), partial and "does not apply" answers allowed; v3 a related rule is not an answer (decline
-when no source states what is asked, e.g. statistics or one prefecture's practice); v4 rules from
-the rules table, labelled R1..Rn (build step 5); v5 preserve every condition, scope limit,
-prerequisite and obligation/permission strength (2026-11-29, after the first judged run);
-v6 system/user role separation and XML-escaped data blocks for instruction-data delimiting;
-v7 conversational history block, scannable section/bullet structure, deduplication, and
-figure-free follow-up suggestions."""
+PROMPT_VERSION = "answer"
+"""Active answer prompt (`prompts/answer.md`); the version string is recorded in eval reports.
+History: v1..v10 were iterated during the 2026-11-27..29 evals (labelled sources, rules as R*,
+conversational history block, Socratic follow-up, vague-renewal handling); the consolidated
+active prompt is the v10 content."""
 PROMPT_PATH = Path(__file__).parent / "prompts" / f"{PROMPT_VERSION}.md"
 ANSWER_MODEL = "mistral-medium-2604"
 ANSWER_TIMEOUT_S = 60.0
@@ -100,7 +95,9 @@ def _precedence_instruction(decision: PrecedenceDecision) -> str:
     if decision.topic == "procedure":
         if decision.regime_id == "algerian_1968":
             return PRECEDENCE_INSTRUCTIONS["algerian_procedure"]
-        return PRECEDENCE_INSTRUCTIONS["treaty_procedure"]
+        if decision.regime_id:
+            return PRECEDENCE_INSTRUCTIONS["treaty_procedure"]
+        return PRECEDENCE_INSTRUCTIONS["general"]
     if decision.governing == "agreement":
         if decision.regime_id == "tunisian_1988":
             return PRECEDENCE_INSTRUCTIONS["tunisian_agreement"]

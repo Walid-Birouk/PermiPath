@@ -266,7 +266,7 @@ class OfficeCache(Base):
 
 class ToolCache(Base):
     """Shared Postgres TTL cache for read-only public API tools (D-029). Keys are public reference
-    identifiers (`siren:...`, `smic:current`, `rncp:...`), never user PII."""
+    identifiers (`siren:...`, `smic:current`), never user PII."""
 
     __tablename__ = "tool_cache"
 
