@@ -777,11 +777,24 @@ def test_renewal_follow_up_uses_permit_type_from_extractor_history() -> None:
 def test_unrelated_follow_up_after_vague_renewal_takes_the_normal_path() -> None:
     # Turn 1 was a vague renewal (orient), turn 2 asks something unrelated: it must go to
     # eligibility/answer, not be hijacked back into orient by the previous question.
+    # Live repro: the tension flow must run, extractor and tension tool active.
+    from rag.extract import ExtractedIntent
+
+    tension = FakeTensionTool()
     answerer = FakeAnswerer(SUPPORTED)
-    graph = build_graph(Deps(FakeRetriever([SHEET, SHEET_2]), answerer))
+    graph = build_graph(
+        Deps(
+            FakeRetriever([SHEET, SHEET_2]),
+            answerer,
+            tension_tool=tension,
+            extractor=FakeExtractor(
+                ExtractedIntent(job_query="développeur", tension_mode="search_job")
+            ),
+        )
+    )
     state = graph.invoke(
         {
-            "question": "Quels sont les différents titres de séjour existants ?",
+            "question": "Est-ce que le métier de développeur est en tension en Île-de-France ?",
             "on": ON,
             "history": [
                 ("Comment renouveler mon titre de séjour ?", "Quel type de titre détenez-vous ?")
@@ -790,6 +803,7 @@ def test_unrelated_follow_up_after_vague_renewal_takes_the_normal_path() -> None
     )
     assert answerer.seen, "unrelated follow-up must reach the answerer (eligibility path)"
     assert state["response"].get("reason") != "vague_renewal"
+    assert tension.params, "the tension follow-up must actually run the tension flow"
 
 
 def test_vague_non_renewal_question_takes_the_normal_path() -> None:
@@ -813,6 +827,30 @@ def test_treaty_nationalities_map_to_their_regime() -> None:
         )
         assert state["regime_id"] == regime
         assert state["nationality"] == nat
+
+
+def test_non_treaty_nationality_iso_sets_other_and_skips_algerian_disclaimer() -> None:
+    # "Je suis brésilien" with the UI selector on "unknown": the extractor returns ISO "BR",
+    # which matches no bilateral regime. The nationality is known (not treaty, but known),
+    # so it must not stay "unknown" and must not trigger the Algerian disclaimer.
+    from rag.extract import ExtractedIntent
+
+    extractor = FakeExtractor(ExtractedIntent(nationality_iso="br"))
+    graph = build_graph(
+        Deps(FakeRetriever([SHEET, SHEET_2]), FakeAnswerer(SUPPORTED), extractor=extractor)
+    )
+    state = graph.invoke(
+        {
+            "question": (
+                "Je suis brésilien, quels sont les délais pour déposer une demande de "
+                "carte de séjour salarié en préfecture ?"
+            ),
+            "on": ON,
+        }
+    )
+    assert state["nationality"] == "other"
+    assert state["nationality_code"] == "BR"
+    assert texts.notice("algerian_rules_differ", "fr") not in state["response"]["notices"]
 
 
 def test_group_blocks_renders_a_reused_heading_only_once() -> None:

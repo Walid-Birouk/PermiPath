@@ -439,6 +439,10 @@ def build_graph(deps: Deps) -> Any:
                 nat_label = _REGIME_NATIONALITY.get(regime.id)
                 if nat_label is not None:
                     updates["nationality"] = nat_label
+            else:
+                # Known nationality outside the three treaty regimes: not "unknown" anymore,
+                # so the Algerian disclaimer must not fire.
+                updates["nationality"] = "other"
         # Merge order per field: explicit AskRequest > LLM extraction > deterministic region
         # fallback (pure lookup, only fills what the LLM left null).
         # Merge order: explicit AskRequest > LLM extraction > deterministic region fallback.
