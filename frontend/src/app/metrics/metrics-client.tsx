@@ -101,10 +101,6 @@ const DEFAULT_AVG_EMBED_TOKENS = 22;
 // Verified against https://docs.mistral.ai/inference/pricing (USD per 1M tokens).
 const MISTRAL_SMALL_INPUT_PER_M = 0.15;
 const MISTRAL_SMALL_OUTPUT_PER_M = 0.6;
-const MISTRAL_MEDIUM_CACHED_INPUT_PER_M = 0.15;
-const DEEPSEEK_FLASH_INPUT_PER_M = 0.3;
-const DEEPSEEK_FLASH_OUTPUT_PER_M = 1.2;
-const ESTIMATED_SYSTEM_PROMPT_TOKENS = 900;
 
 const VOLUME_PRESETS = [100, 500, 1000, 5000, 10000] as const;
 
@@ -112,10 +108,10 @@ const COPY = {
   fr: {
     navAsk: "Poser une question",
     navMetrics: "Métriques & Coûts",
-    stackBadge: "Production UE · answer.v8 · Zéro requête stockée",
+    stackBadge: "Production UE · answer.md · Zéro requête stockée",
     title: "Qualité vérifiée & coûts réels",
     subtitle:
-      "Ce que PermiPath garantit aux étudiants (fidélité aux textes officiels, préséance de l’accord de 1968, outils connectés) et ce que coûte réellement son exécution sur l’API Mistral (answer.v8).",
+      "Ce que PermiPath garantit aux étudiants (fidélité aux textes officiels, préséance de l’accord de 1968, outils connectés) et ce que coûte réellement son exécution sur l’API Mistral (prompt consolidé answer.md).",
     kpiFaithfulness: "Fidélité vérifiée",
     kpiFaithfulnessHint: (sup: number, tot: number, delta: string) =>
       `${sup}/${tot} phrases validées par juge indépendant (${delta})`,
@@ -149,13 +145,6 @@ const COPY = {
     driverInput: "Entrée (contexte RAG)",
     driverOutput: "Sortie (réponse JSON)",
     driverEmbed: "Embeddings",
-    rateCardTitle: "Grille tarifaire Mistral configurée",
-    rateDocsLink: "Tarifs Mistral",
-    apiDocsLink: "Docs API Mistral",
-    perMillion: "/ 1M tokens",
-    input: "Entrée",
-    output: "Sortie",
-    cachedInput: "Entrée cachée",
 
     calcTitle: "Simulateur de coût mensuel",
     calcSub:
@@ -164,10 +153,6 @@ const COPY = {
     perDay: "/ jour",
     optProd: "Production actuelle · mistral-medium-2604",
     optProdNote: (faith: string) => `${faith} de fidélité · hébergé UE`,
-    optCached: "Avec prompt caching (système ~900 tok)",
-    optCachedNote: "Entrée cachée à 0,15 $/M (-90 % sur le prompt fixe)",
-    optDeepSeekFlash: "Mistral UE · deepseek-v4-1-flash-1017",
-    optDeepSeekFlashNote: (faith: string) => `${faith} de fidélité · 87,5 % comportement · ~5× moins cher`,
     optSmall: "Option économique · mistral-small-latest",
     optSmallNote: (faith: string) => `${faith} de fidélité · ~10× moins cher`,
     exceedsCap: (cap: number) => `Dépasse le plafond actuel de ${cap.toFixed(0)} €/mois`,
@@ -175,14 +160,15 @@ const COPY = {
 
     qualitySectionTitle: "2. Benchmarks de qualité (dernier run jugé vs baseline)",
     qualitySectionSub:
-      "Mesurés sur le jeu de référence v1 (32 questions officielles, dont 7 cas régis par l’accord franco-algérien de 1968). La production actuelle tourne en answer.v8.",
-    v7NoteTitle: "Prompt en production : answer.v8",
-    v7NoteBody:
-      "Les benchmarks jugés ci-dessous correspondent à la dernière campagne complète (answer.v5/v7, 29/11–03/12/2026). La production utilise désormais answer.v8 (sections structurées, suivi multi-tours, extraction d’intentions silencieuse, outils : salaire, employeur, métiers en tension, préfecture) avec les mêmes garde-fous mécaniques de citation.",
+      "Mesurés sur le jeu de référence v1 (32 questions officielles, dont 7 cas régis par l’accord franco-algérien de 1968). La production actuelle tourne avec le prompt consolidé answer.md.",
+    prodNoteTitle: "Prompt en production : answer.md (consolidé)",
+    prodNoteBody:
+      "Les benchmarks jugés ci-dessous correspondent à la dernière campagne complète (answer.v5, 28–29/11/2026). La production utilise désormais le prompt consolidé answer.md (sections structurées, conversation multi-tours, extraction d’intentions silencieuse, outils : salaire, employeur, métiers en tension, préfecture) avec les mêmes garde-fous mécaniques de citation.",
     retrievalCardTitle: "Recherche de sources (Retrieval)",
     retrievalBefore: "Baseline Service-Public (bge-m3)",
-    retrievalAfter: "Hybride + préséance + diversité + plafond par source (prod)",
-    agentCardTitle: "Fidélité des réponses par modèle",
+    retrievalAfter: "Hybride + préséance (production)",
+    agentCardTitle: "Fidélité des réponses (baseline → production)",
+    vsBaseline: "vs baseline jugée",
     prodBadge: "Production UE",
     evalOnlyBadge: "Éval uniquement",
     showTables: "Afficher les tableaux détaillés (evals/results/)",
@@ -203,7 +189,7 @@ const COPY = {
     methodItems: [
       "Jeu de référence v1 : 32 questions vérifiées (24 réponses, 3 refus hors périmètre, 3 orientations urgentes, 2 abstentions), dont 7 cas relevant de l’accord franco-algérien de 1968.",
       "Juge indépendant : chaque phrase est contrôlée par mistral-large-4-0 face aux extraits officiels cités (modèle distinct du modèle de production).",
-      "Architecture actuelle (answer.v8) : graphe RAG hybride (FTS + vectoriel + préséance 1968) + outils connectés (seuils salariaux, annuaire entreprises DINUM, métiers en tension par région, préfecture compétente) + extraction d’intentions multi-tours.",
+      "Architecture actuelle (answer.md) : graphe RAG hybride (FTS + vectoriel + préséance 1968) + outils connectés (seuils salariaux, annuaire entreprises DINUM, métiers en tension par région, préfecture compétente) + extraction d’intentions multi-tours.",
       "Garde-fous de coût : limite quotidienne par visiteur (hash salé de l’IP) et coupure automatique au plafond mensuel configuré.",
       "Confidentialité stricte : aucune question ni réponse n’est enregistrée en base ; seuls les métadonnées (latence, tokens, drapeaux d’eval) sont journalisées.",
     ],
@@ -211,10 +197,10 @@ const COPY = {
   en: {
     navAsk: "Ask a question",
     navMetrics: "Metrics & Costs",
-    stackBadge: "EU Production · answer.v8 · Zero stored queries",
+    stackBadge: "EU Production · answer.md · Zero stored queries",
     title: "Verified quality & real running costs",
     subtitle:
-      "What PermiPath guarantees for students (article-level faithfulness, 1968 Algerian Agreement precedence, connected tools) and what it actually costs to run on the Mistral API (answer.v8).",
+      "What PermiPath guarantees for students (article-level faithfulness, 1968 Algerian Agreement precedence, connected tools) and what it actually costs to run on the Mistral API (consolidated answer.md prompt).",
     kpiFaithfulness: "Verified faithfulness",
     kpiFaithfulnessHint: (sup: number, tot: number, delta: string) =>
       `${sup}/${tot} sentences verified by independent judge (${delta})`,
@@ -248,13 +234,6 @@ const COPY = {
     driverInput: "Input (RAG context)",
     driverOutput: "Output (JSON answer)",
     driverEmbed: "Embeddings",
-    rateCardTitle: "Configured Mistral rate card",
-    rateDocsLink: "Mistral Pricing",
-    apiDocsLink: "Mistral API Docs",
-    perMillion: "/ 1M tokens",
-    input: "Input",
-    output: "Output",
-    cachedInput: "Cached input",
 
     calcTitle: "Monthly cost estimator",
     calcSub:
@@ -263,10 +242,6 @@ const COPY = {
     perDay: "/ day",
     optProd: "Current production · mistral-medium-2604",
     optProdNote: (faith: string) => `${faith} faithfulness · EU-hosted`,
-    optCached: "With prompt caching (~900 tok system prompt)",
-    optCachedNote: "Cached input at $0.15/M (90% off static instructions)",
-    optDeepSeekFlash: "Mistral EU · deepseek-v4-1-flash-1017",
-    optDeepSeekFlashNote: (faith: string) => `${faith} faithfulness · 87.5% behaviour · ~5× cheaper`,
     optSmall: "Economy option · mistral-small-latest",
     optSmallNote: (faith: string) => `${faith} faithfulness · ~10× cheaper`,
     exceedsCap: (cap: number) => `Exceeds current €${cap.toFixed(0)}/mo cap`,
@@ -274,14 +249,15 @@ const COPY = {
 
     qualitySectionTitle: "2. Quality benchmarks (latest judged run vs baseline)",
     qualitySectionSub:
-      "Measured on golden set v1 (32 verified official questions, including 7 Algerian 1968 Agreement precedence cases). Current production runs answer.v8.",
-    v7NoteTitle: "Production prompt: answer.v8",
-    v7NoteBody:
-      "The judged benchmarks below come from the latest full golden-v1 run (answer.v5/v7, 2026-11-29 to 2026-12-03). Production now runs answer.v8 (structured sections, multi-turn history, silent intent extraction, tools: salary, employer, shortage occupations, prefecture) with the same mechanical citation checks.",
+      "Measured on golden set v1 (32 verified official questions, including 7 Algerian 1968 Agreement precedence cases). Current production runs the consolidated answer.md prompt.",
+    prodNoteTitle: "Production prompt: answer.md (consolidated)",
+    prodNoteBody:
+      "The judged benchmarks below come from the last full golden-v1 campaign (answer.v5, 2026-11-28/29). Production now runs the consolidated answer.md prompt (structured sections, multi-turn conversation, silent intent extraction, tools: salary, employer, shortage occupations, prefecture) with the same mechanical citation checks.",
     retrievalCardTitle: "Official source retrieval",
     retrievalBefore: "Pre-vectorised Service-Public baseline (bge-m3)",
-    retrievalAfter: "Hybrid + precedence + per-source cap + case law (prod)",
-    agentCardTitle: "Answer faithfulness by model",
+    retrievalAfter: "Hybrid + precedence (production)",
+    agentCardTitle: "Answer faithfulness (baseline → production)",
+    vsBaseline: "vs judged baseline",
     prodBadge: "EU Production",
     evalOnlyBadge: "Eval-only",
     showTables: "Show detailed benchmark tables (evals/results/)",
@@ -302,7 +278,7 @@ const COPY = {
     methodItems: [
       "Golden set v1: 32 verified items (24 answers, 3 out-of-scope refusals, 3 urgent referrals, 2 abstentions), including 7 cases governed by the 1968 Franco-Algerian Agreement.",
       "Independent judge: every answer sentence is checked by mistral-large-4-0 against the exact official excerpts it cites (separate from the production model).",
-      "Current architecture (answer.v8): hybrid RAG graph (FTS + vector + 1968 precedence) + connected tools (salary thresholds, DINUM company directory, shortage occupations by region, competent prefecture) + multi-turn intent extraction.",
+      "Current architecture (answer.md): hybrid RAG graph (FTS + vector + 1968 precedence) + connected tools (salary thresholds, DINUM company directory, shortage occupations by region, competent prefecture) + multi-turn intent extraction.",
       "Cost guardrails: daily per-visitor question limit (salted IP hash) and automatic pause when monthly spend hits the configured cap.",
       "Strict privacy: no question or answer text is stored in Postgres; only metadata (latency, tokens, eval flags) is logged.",
     ],
@@ -396,7 +372,6 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
     data.agent[data.agent.length - 1];
   const smallAgent =
     [...data.agent].reverse().find((a) => a.model?.startsWith("mistral-small")) ?? baseAgent;
-  const deepSeekFlashAgent = data.agent.find((a) => a.model === "deepseek-v4-1-flash-1017");
 
   // Derive per-question token footprint from live Postgres data when available, else fallback.
   const liveRef =
@@ -431,28 +406,13 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
   const embedShare = Math.max(0, 100 - inputShare - outputShare);
 
   // Simulator projections
-  const cachedTokens = Math.min(ESTIMATED_SYSTEM_PROMPT_TOKENS, avgPromptTokens);
-  const uncachedTokens = Math.max(0, avgPromptTokens - cachedTokens);
-  const unitCachedUsd =
-    (uncachedTokens * chatInRate +
-      cachedTokens * MISTRAL_MEDIUM_CACHED_INPUT_PER_M +
-      avgCompletionTokens * chatOutRate +
-      avgEmbedTokens * embedRate) /
-    1_000_000;
   const unitSmallUsd =
     (avgPromptTokens * MISTRAL_SMALL_INPUT_PER_M +
       avgCompletionTokens * MISTRAL_SMALL_OUTPUT_PER_M +
       avgEmbedTokens * embedRate) /
     1_000_000;
-  const unitDeepSeekFlashUsd =
-    (avgPromptTokens * DEEPSEEK_FLASH_INPUT_PER_M +
-      avgCompletionTokens * DEEPSEEK_FLASH_OUTPUT_PER_M +
-      avgEmbedTokens * embedRate) /
-    1_000_000;
 
   const projProdUsd = unitTotalUsd * monthlyVolume;
-  const projCachedUsd = unitCachedUsd * monthlyVolume;
-  const projDeepSeekFlashUsd = unitDeepSeekFlashUsd * monthlyVolume;
   const projSmallUsd = unitSmallUsd * monthlyVolume;
 
   return (
@@ -521,7 +481,7 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
         <header className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-medium text-blue-700 dark:border-blue-900/70 dark:bg-blue-950/60 dark:text-blue-300">
-              {usage ? `${usage.model} · ${usage.prompt_version}` : "mistral-medium-2604 · answer.v8"}
+              {usage ? `${usage.model} · ${usage.prompt_version}` : "mistral-medium-2604 · answer"}
             </span>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:border-emerald-900/70 dark:bg-emerald-950/60 dark:text-emerald-300">
               {t.stackBadge}
@@ -628,9 +588,8 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
             </button>
           </div>
 
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
             {/* Live Spend & Cap Panel */}
-            <div className="flex flex-col gap-5 rounded-2xl border border-slate-300 bg-white p-5 shadow-xs lg:col-span-7 dark:border-zinc-800 dark:bg-zinc-900/70">
+            <div className="flex flex-col gap-5 rounded-2xl border border-slate-300 bg-white p-5 shadow-xs dark:border-zinc-800 dark:bg-zinc-900/70">
               <div className="flex items-end justify-between gap-4">
                 <div className="flex flex-col gap-1">
                   <span className="text-xs font-medium text-slate-700 dark:text-zinc-400">
@@ -743,101 +702,6 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
                   </span>
                 </div>
               </div>
-            </div>
-
-            {/* Mistral Rate Card */}
-            <div className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-300 bg-white p-5 shadow-xs lg:col-span-5 dark:border-zinc-800 dark:bg-zinc-900/70">
-              <div className="flex flex-col gap-3">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold text-slate-950 dark:text-zinc-50">
-                    {t.rateCardTitle}
-                  </h3>
-                </div>
-
-                <div className="flex flex-col gap-2.5 text-xs">
-                  <div className="rounded-xl border border-blue-200/80 bg-blue-50/40 p-3 dark:border-blue-900/60 dark:bg-blue-950/25">
-                    <div className="flex items-center justify-between">
-                      <span className="font-mono font-semibold text-slate-950 dark:text-zinc-50">
-                        {usage?.model ?? "mistral-medium-2604"}
-                      </span>
-                      <span className="rounded-full bg-blue-700 px-2 py-0.5 text-[10px] font-semibold text-white dark:bg-blue-600">
-                        {t.prodBadge}
-                      </span>
-                    </div>
-                    <div className="mt-2 grid grid-cols-3 gap-2 font-mono text-[11px]">
-                      <div>
-                        <div className="font-sans text-slate-700 dark:text-zinc-400">{t.input}</div>
-                        <div className="font-semibold text-slate-900 dark:text-zinc-100">
-                          ${chatInRate.toFixed(2)}
-                        </div>
-                      </div>
-                      <div>
-                        <div className="font-sans text-slate-700 dark:text-zinc-400">
-                          {t.output}
-                        </div>
-                        <div className="font-semibold text-slate-900 dark:text-zinc-100">
-                          ${chatOutRate.toFixed(2)}
-                        </div>
-                      </div>
-                      <div>
-                        <div className="font-sans text-slate-700 dark:text-zinc-400">
-                          {t.cachedInput}
-                        </div>
-                        <div className="font-semibold text-emerald-700 dark:text-emerald-400">
-                          ${MISTRAL_MEDIUM_CACHED_INPUT_PER_M.toFixed(2)}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between rounded-xl border border-slate-300/90 bg-slate-50/70 px-3 py-2.5 dark:border-zinc-800 dark:bg-zinc-950/60">
-                    <span className="font-mono font-medium text-slate-800 dark:text-zinc-200">
-                      {usage?.embed_model ?? "mistral-embed"}
-                    </span>
-                    <span className="font-mono text-slate-700 dark:text-zinc-300">
-                      ${embedRate.toFixed(2)} {t.perMillion}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center justify-between rounded-xl border border-emerald-200/80 bg-emerald-50/40 px-3 py-2.5 dark:border-emerald-900/60 dark:bg-emerald-950/20">
-                    <span className="font-mono font-medium text-slate-900 dark:text-zinc-100">
-                      deepseek-v4-1-flash-1017
-                    </span>
-                    <span className="font-mono text-emerald-800 dark:text-emerald-300">
-                      $0.30 / $1.20 {t.perMillion}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center justify-between rounded-xl border border-slate-300/90 bg-slate-50/70 px-3 py-2.5 dark:border-zinc-800 dark:bg-zinc-950/60">
-                    <span className="font-mono font-medium text-slate-800 dark:text-zinc-200">
-                      mistral-small-latest
-                    </span>
-                    <span className="font-mono text-slate-700 dark:text-zinc-300">
-                      $0.15 / $0.60 {t.perMillion}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3 border-t border-slate-200 pt-3 text-xs dark:border-zinc-800/80">
-                <a
-                  href="https://docs.mistral.ai/inference/pricing"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="font-medium text-blue-600 hover:underline dark:text-blue-400"
-                >
-                  {t.rateDocsLink} ↗
-                </a>
-                <a
-                  href="https://docs.mistral.ai/api"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="font-medium text-slate-700 hover:text-slate-950 hover:underline dark:text-zinc-400 dark:hover:text-zinc-200"
-                >
-                  {t.apiDocsLink} ↗
-                </a>
-              </div>
-            </div>
           </div>
 
           {/* Interactive Monthly Cost Calculator */}
@@ -888,22 +752,23 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
               />
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="flex flex-col justify-between gap-2 rounded-xl border border-blue-200/80 bg-blue-50/40 p-4 dark:border-blue-900/60 dark:bg-blue-950/25">
-                <div>
-                  <div className="text-xs font-semibold text-slate-900 dark:text-zinc-100">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              {/* Current Production */}
+              <div className="flex flex-col justify-between gap-4 rounded-2xl border border-blue-200/80 bg-blue-50/40 p-5 dark:border-blue-900/60 dark:bg-blue-950/25">
+                <div className="flex flex-col gap-1">
+                  <div className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
                     {t.optProd}
                   </div>
-                  <div className="text-[11px] text-slate-700 dark:text-zinc-400">
+                  <div className="text-xs text-slate-700 dark:text-zinc-400">
                     {t.optProdNote(pct(prodAgent.faithfulness))}
                   </div>
                 </div>
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className="font-mono text-2xl font-semibold text-slate-950 dark:text-zinc-50">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <span className="font-mono text-3xl font-semibold text-slate-950 dark:text-zinc-50">
                     {fmtUsd(projProdUsd)}
                   </span>
                   <span
-                    className={`text-[11px] font-medium ${
+                    className={`text-xs font-medium ${
                       projProdUsd > monthlyCap
                         ? "text-amber-700 dark:text-amber-400"
                         : "text-emerald-700 dark:text-emerald-400"
@@ -914,65 +779,23 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
                 </div>
               </div>
 
-              <div className="flex flex-col justify-between gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-4 dark:border-emerald-900/60 dark:bg-emerald-950/20">
-                <div>
-                  <div className="text-xs font-semibold text-slate-900 dark:text-zinc-100">
-                    {t.optDeepSeekFlash}
-                  </div>
-                  <div className="text-[11px] text-slate-700 dark:text-zinc-400">
-                    {t.optDeepSeekFlashNote(pct(deepSeekFlashAgent?.faithfulness ?? 0.97))}
-                  </div>
-                </div>
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className="font-mono text-2xl font-semibold text-slate-950 dark:text-zinc-50">
-                    {fmtUsd(projDeepSeekFlashUsd)}
-                  </span>
-                  <span className="font-mono text-[11px] text-emerald-700 dark:text-emerald-400">
-                    -
-                    {Math.round(
-                      ((projProdUsd - projDeepSeekFlashUsd) / Math.max(projProdUsd, 1e-9)) * 100,
-                    )}
-                    %
-                  </span>
-                </div>
-              </div>
-
-              <div className="flex flex-col justify-between gap-2 rounded-xl border border-slate-300 bg-slate-50/70 p-4 dark:border-zinc-800 dark:bg-zinc-950/60">
-                <div>
-                  <div className="text-xs font-semibold text-slate-900 dark:text-zinc-100">
-                    {t.optCached}
-                  </div>
-                  <div className="text-[11px] text-slate-700 dark:text-zinc-400">
-                    {t.optCachedNote}
-                  </div>
-                </div>
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className="font-mono text-2xl font-semibold text-slate-950 dark:text-zinc-50">
-                    {fmtUsd(projCachedUsd)}
-                  </span>
-                  <span className="font-mono text-[11px] text-emerald-700 dark:text-emerald-400">
-                    -{Math.round(((projProdUsd - projCachedUsd) / Math.max(projProdUsd, 1e-9)) * 100)}
-                    %
-                  </span>
-                </div>
-              </div>
-
-              <div className="flex flex-col justify-between gap-2 rounded-xl border border-slate-300 bg-slate-50/70 p-4 dark:border-zinc-800 dark:bg-zinc-950/60">
-                <div>
-                  <div className="text-xs font-semibold text-slate-900 dark:text-zinc-100">
+              {/* Economy option */}
+              <div className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-300 bg-slate-50/70 p-5 dark:border-zinc-800 dark:bg-zinc-950/60">
+                <div className="flex flex-col gap-1">
+                  <div className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
                     {t.optSmall}
                   </div>
-                  <div className="text-[11px] text-slate-700 dark:text-zinc-400">
+                  <div className="text-xs text-slate-700 dark:text-zinc-400">
                     {t.optSmallNote(pct(smallAgent.faithfulness))}
                   </div>
                 </div>
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className="font-mono text-2xl font-semibold text-slate-950 dark:text-zinc-50">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <span className="font-mono text-3xl font-semibold text-slate-950 dark:text-zinc-50">
                     {fmtUsd(projSmallUsd)}
                   </span>
-                  <span className="font-mono text-[11px] text-emerald-700 dark:text-emerald-400">
-                    -{Math.round(((projProdUsd - projSmallUsd) / Math.max(projProdUsd, 1e-9)) * 100)}
-                    %
+                  <span className="font-mono text-xs text-emerald-700 dark:text-emerald-400">
+                    -{Math.round(((projProdUsd - projSmallUsd) / Math.max(projProdUsd, 1e-9)) * 100)}%
+                    vs production
                   </span>
                 </div>
               </div>
@@ -989,14 +812,14 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
             <p className="text-sm text-slate-700 dark:text-zinc-400">{t.qualitySectionSub}</p>
           </div>
 
-          {/* Current v7 vs v5 benchmark transparency note */}
+          {/* Production prompt transparency note */}
           <div className="flex items-start gap-2.5 rounded-xl border border-slate-300 bg-white px-4 py-3 text-xs leading-relaxed text-slate-700 dark:border-zinc-800 dark:bg-zinc-900/60 dark:text-zinc-300">
             <span className="mt-0.5 h-2 w-2 shrink-0 rounded-full bg-blue-500" aria-hidden="true" />
             <div>
               <strong className="font-semibold text-slate-900 dark:text-zinc-100">
-                {t.v7NoteTitle} —{" "}
+                {t.prodNoteTitle} —{" "}
               </strong>
-              {t.v7NoteBody}
+              {t.prodNoteBody}
             </div>
           </div>
 
@@ -1063,49 +886,41 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
               </h3>
 
               <div className="flex flex-col gap-3 text-xs">
-                {data.agent.map((run) => (
-                  <div key={run.id} className="flex flex-col gap-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="flex flex-wrap items-center gap-1.5">
-                        <span
-                          className={
-                            run.production
-                              ? "font-semibold text-slate-950 dark:text-zinc-50"
-                              : "text-slate-700 dark:text-zinc-400"
-                          }
-                        >
-                          {run.model} ({run.prompt})
-                        </span>
-                        {run.production && (
-                          <span className="rounded-full bg-blue-700 px-1.5 py-0.5 text-[10px] font-semibold text-white dark:bg-blue-600">
-                            {t.prodBadge}
-                          </span>
-                        )}
-                        {run.eval_only && (
-                          <span className="rounded-full border border-slate-300 px-1.5 py-0.5 text-[10px] text-slate-700 dark:border-zinc-700 dark:text-zinc-400">
-                            {t.evalOnlyBadge}
-                          </span>
-                        )}
-                      </span>
-                      <span className="shrink-0 font-mono font-semibold text-slate-900 dark:text-zinc-100">
-                        {pct(run.faithfulness)}{" "}
-                        <span className="font-normal text-slate-700 dark:text-zinc-500">
-                          ({run.sentences_supported}/{run.sentences_judged})
-                        </span>
-                      </span>
-                    </div>
-                    <Bar
-                      value={run.faithfulness}
-                      color={
-                        run.production
-                          ? "bg-emerald-500"
-                          : run.eval_only
-                            ? "bg-sky-500"
-                            : "bg-slate-400 dark:bg-zinc-600"
-                      }
-                    />
+                {/* Judged baseline (earliest judged run) */}
+                <div className="flex flex-col gap-1.5">
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-700 dark:text-zinc-400">
+                      {lang === "fr" ? baseAgent.label_fr : baseAgent.label_en}
+                    </span>
+                    <span className="shrink-0 font-mono text-slate-700 dark:text-zinc-400">
+                      {pct(baseAgent.faithfulness)}
+                    </span>
                   </div>
-                ))}
+                  <Bar value={baseAgent.faithfulness} color="bg-slate-400 dark:bg-zinc-600" />
+                </div>
+
+                {/* Current production benchmark (latest full judged run) */}
+                <div className="flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex min-w-0 flex-wrap items-center gap-1.5 font-medium text-slate-900 dark:text-zinc-100">
+                      <span>{lang === "fr" ? prodAgent.label_fr : prodAgent.label_en}</span>
+                      <span className="rounded-full bg-blue-700 px-1.5 py-0.5 text-[10px] font-semibold text-white dark:bg-blue-600">
+                        {t.prodBadge}
+                      </span>
+                    </span>
+                    <span className="shrink-0 font-mono font-semibold text-emerald-600 dark:text-emerald-400">
+                      {pct(prodAgent.faithfulness)}{" "}
+                      <span className="font-normal text-slate-700 dark:text-zinc-500">
+                        ({prodAgent.sentences_supported}/{prodAgent.sentences_judged})
+                      </span>
+                    </span>
+                  </div>
+                  <Bar value={prodAgent.faithfulness} color="bg-emerald-500" />
+                </div>
+
+                <div className="text-[11px] text-slate-700 dark:text-zinc-500">
+                  {fmtDelta(prodAgent.faithfulness, baseAgent.faithfulness)} {t.vsBaseline}
+                </div>
               </div>
             </div>
           </div>

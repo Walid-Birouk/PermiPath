@@ -195,7 +195,7 @@
       "label_en": "mistral-medium-2604 (prompt v5 + diversity + rules matching) — latest full judged benchmark",
       "report": "step-6/2026-11-29-agent-v5-rules-judge.json",
       "date": "2026-11-29",
-      "production": false,
+      "production": true,
       "eval_only": false,
       "model": "mistral-medium-2604",
       "prompt": "answer.v5",
