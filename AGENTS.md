@@ -6,9 +6,9 @@ students in France about their residence permits — from the first student perm
 change of status to salarié (or talent – salarié qualifié). Grounded ONLY in official
 sources, cited at article level.
 
-Portfolio project for an AI engineer job search. Revenue is not a goal; real users and
-published metrics (retrieval quality, citation accuracy, "right source wins", latency,
-cost) are. Code, docs and commits are English; answers are FR and EN.
+Real users and published metrics (retrieval quality, citation accuracy, "right source
+wins", latency, cost) are the goal; revenue is not. Code, docs and commits are English;
+answers are FR and EN.
 
 ## Scope
 IN scope (the "journey"):

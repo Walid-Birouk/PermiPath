@@ -29,15 +29,15 @@ The conversational advisor and tool layer, merged as `V2 expansion`:
 **Status:** done. Quality gates: `uv run --project backend pytest -q` green; golden-set
 evals in `reports/`.
 
-## Phase 2 — Prod release & recruiter-ready README/metrics
+## Phase 2 — Prod release & public metrics
 
-Ship v1 to real users and make the repo speak for itself in a job search.
+Ship v1 to real users and make the repo speak for itself.
 
 - Prod deploy: EU host for the backend image, frontend on Vercel, DB (EU), DNS; PROD
   PISTE app if Légifrance PROD data is still ingested nightly.
 - Freeze the public surface: `/`, `/metrics`, `/usage`, `/health`; verify CORS, rate
   limits and the spend cap against real traffic.
-- README as the recruiter landing page: problem, architecture diagram, eval table
+- README as the project landing page: problem, architecture diagram, eval table
   (retrieval, faithfulness, citation accuracy, latency, cost), demo GIF, "what I would
   do next" section. Screenshots of the metrics page.
 - A final eval run with the faithfulness judge on the full golden set; paste the table
