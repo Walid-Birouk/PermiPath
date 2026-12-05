@@ -9,9 +9,12 @@ import {
   COPY,
   formatRetryAfter,
   JourneyStage,
+  isTreatyNationality,
   Lang,
   LocalOffice,
   ModelId,
+  NATIONALITY_ISO,
+  NATIONALITY_ORDER,
   Nationality,
   StarterExample,
 } from "./i18n";
@@ -19,17 +22,34 @@ import { LocationPicker } from "./location-picker";
 import { ThemeToggle } from "./theme-toggle";
 import { ThreadTurn, TurnCard } from "./turn-card";
 
-const STAGES: JourneyStage[] = [
-  "arriving",
-  "renewing",
-  "working",
-  "finishing",
-  "job_offer",
-  "settling",
-];
-
-const NATIONALITIES: Nationality[] = ["unknown", "other", "algerian"];
 const MODELS: ModelId[] = ["mistral-medium-2604", "deepseek-v4-1-flash-1017"];
+
+const STORAGE_KEY = "permipath:session:v1";
+
+interface PersistedSession {
+  lang: Lang;
+  threads: Thread[];
+  activeThreadId: string | null;
+  model: ModelId;
+}
+
+function loadSession(): PersistedSession | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PersistedSession;
+    if (!parsed || !Array.isArray(parsed.threads)) return null;
+    // Turns still loading when the page closed can never finish: drop them.
+    parsed.threads = parsed.threads.map((th) => ({
+      ...th,
+      turns: th.turns.filter((t) => t.status !== "loading"),
+    }));
+    return parsed;
+  } catch {
+    return null;
+  }
+}
 
 interface Thread {
   id: string;
@@ -49,6 +69,8 @@ interface AskClientProps {
 }
 
 export function AskClient({ statusSlot }: AskClientProps) {
+  // Initial render must match SSR (empty session); localStorage is read after mount to
+  // avoid hydration mismatches.
   const [lang, setLang] = useState<Lang>("fr");
   const [threads, setThreads] = useState<Thread[]>([]);
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
@@ -56,21 +78,12 @@ export function AskClient({ statusSlot }: AskClientProps) {
   const [nationality, setNationality] = useState<Nationality>("unknown");
   const [stage, setStage] = useState<JourneyStage | "">("");
   const [location, setLocation] = useState<CommuneOption | null>(null);
-  const [model, setModel] = useState<ModelId>("mistral-medium-2604");
-  const [checksOpen, setChecksOpen] = useState(false);
-  const [salaryGross, setSalaryGross] = useState("");
-  const [salaryPeriod, setSalaryPeriod] = useState<"annual" | "monthly">("annual");
-  const [salaryCadre, setSalaryCadre] = useState(false);
-  const [employerQuery, setEmployerQuery] = useState("");
-  const [diplomaQuery, setDiplomaQuery] = useState("");
-  const [romeCode, setRomeCode] = useState("");
-  const [regionCode, setRegionCode] = useState("");
+  const [model, setModel] = useState<ModelId>("deepseek-v4-1-flash-1017");
   const [inputError, setInputError] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [loadingOfficeTurnId, setLoadingOfficeTurnId] = useState<string | null>(null);
+  const [contextOpen, setContextOpen] = useState(true);
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const locationTriggerRef = useRef<HTMLButtonElement | null>(null);
   const threadEndRef = useRef<HTMLDivElement | null>(null);
 
   const t = COPY[lang];
@@ -78,22 +91,6 @@ export function AskClient({ statusSlot }: AskClientProps) {
   const activeTurnCount = activeThread?.turns.length ?? 0;
   const isBusy = activeThread?.turns.some((turn) => turn.status === "loading") ?? false;
   const trimmedLength = question.trim().length;
-  const parsedSalary = Number.parseFloat(salaryGross.replace(",", "."));
-  const hasSalary = Number.isFinite(parsedSalary) && parsedSalary > 0;
-  const activeChecksCount =
-    (hasSalary ? 1 : 0) +
-    (employerQuery.trim().length >= 2 ? 1 : 0) +
-    (diplomaQuery.trim().length >= 2 ? 1 : 0) +
-    (romeCode.trim().length === 5 ? 1 : 0);
-
-  function clearChecks() {
-    setSalaryGross("");
-    setSalaryCadre(false);
-    setEmployerQuery("");
-    setDiplomaQuery("");
-    setRomeCode("");
-    setRegionCode("");
-  }
 
   useEffect(() => {
     function onGlobalKeyDown(e: globalThis.KeyboardEvent) {
@@ -117,6 +114,33 @@ export function AskClient({ statusSlot }: AskClientProps) {
       threadEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
     }
   }, [activeTurnCount]);
+
+  // Restore the persisted session after mount (client-only), then keep saving on change.
+  const hydratedRef = useRef(false);
+  useEffect(() => {
+    const session = loadSession();
+    if (session) {
+      setLang(session.lang);
+      setThreads(session.threads);
+      setActiveThreadId(session.activeThreadId);
+      setModel(session.model);
+    }
+    hydratedRef.current = true;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Persist the session locally so a reload keeps threads and the active conversation.
+  // Browser-only storage: nothing is sent to the server. Skipped until the restore ran so
+  // the initial empty SSR-matching state never overwrites the stored session.
+  useEffect(() => {
+    if (!hydratedRef.current) return;
+    try {
+      const payload: PersistedSession = { lang, threads, activeThreadId, model };
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // Storage blocked or full: the session simply stays in memory for this visit.
+    }
+  }, [lang, threads, activeThreadId, model]);
 
   function autoResize(el: HTMLTextAreaElement | null) {
     if (!el) return;
@@ -251,25 +275,11 @@ export function AskClient({ statusSlot }: AskClientProps) {
           question: cleaned,
           fallback_lang: currentLang,
           nationality: nat,
+          ...(NATIONALITY_ISO[nat] ? { nationality_code: NATIONALITY_ISO[nat] } : {}),
           model,
           ...(loc ? { commune_code: loc.code } : {}),
           ...(stg ? { stage: stg } : {}),
           ...(history.length > 0 ? { history } : {}),
-          ...(hasSalary
-            ? {
-                salary_gross: parsedSalary,
-                salary_period: salaryPeriod,
-                salary_cadre: salaryCadre,
-              }
-            : {}),
-          ...(employerQuery.trim().length >= 2 ? { employer_query: employerQuery.trim() } : {}),
-          ...(diplomaQuery.trim().length >= 2 ? { diploma_query: diplomaQuery.trim() } : {}),
-          ...(romeCode.trim().length === 5
-            ? {
-                rome_code: romeCode.trim().toUpperCase(),
-                ...(regionCode ? { region_code: regionCode } : {}),
-              }
-            : {}),
         }),
       });
 
@@ -330,6 +340,9 @@ export function AskClient({ statusSlot }: AskClientProps) {
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    // IME composition (FR accents, CJK input methods) uses Enter to confirm a candidate:
+    // never submit while composing.
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === "Enter" && !event.shiftKey && !isBusy) {
       event.preventDefault();
       if (trimmedLength >= 5) {
@@ -376,7 +389,6 @@ export function AskClient({ statusSlot }: AskClientProps) {
 
     if (!targetTurn || targetTurn.status !== "done" || !targetTurn.response) return;
 
-    setLoadingOfficeTurnId(targetTurn.id);
     try {
       const res = await fetch(
         `/api/locations/${encodeURIComponent(commune.code)}/office`,
@@ -408,8 +420,6 @@ export function AskClient({ statusSlot }: AskClientProps) {
       );
     } catch {
       // Non-fatal: the city stays selected for future turns even if the instant lookup fails.
-    } finally {
-      setLoadingOfficeTurnId((prev) => (prev === targetTurn.id ? null : prev));
     }
   }
 
@@ -418,13 +428,17 @@ export function AskClient({ statusSlot }: AskClientProps) {
     return (
       <form
         onSubmit={handleSubmit}
-        className={`flex flex-col rounded-2xl border bg-white transition-all focus-within:border-blue-500/70 focus-within:ring-2 focus-within:ring-blue-500/15 dark:bg-zinc-900/90 dark:focus-within:border-blue-400/70 ${
-          isHero
-            ? "border-slate-300 shadow-md shadow-slate-900/[0.04] dark:border-zinc-800 dark:shadow-black/30"
-            : "border-slate-300 shadow-lg shadow-slate-900/[0.06] dark:border-zinc-700/80 dark:shadow-black/40"
-        }`}
+        data-thinking={isBusy ? "true" : "false"}
+        className="ask-composer relative flex flex-col rounded-[28px] border border-black/[0.07] bg-white/90 shadow-[0_4px_24px_rgba(15,23,42,0.06)] backdrop-blur-xl transition-all focus-within:ring-[3px] focus-within:ring-[#1A56DB]/25 dark:border-zinc-800 dark:bg-zinc-900/90"
       >
-        <div className="px-4 pt-3.5 pb-2">
+        {inputError && (
+          <p className="px-4 pt-2.5 text-xs text-red-600 dark:text-red-400" role="alert">
+            {inputError}
+          </p>
+        )}
+
+        {/* Single inline row: input + model picker + send (Gemini-style), no toolbar row */}
+        <div className="flex items-end gap-1.5 px-3 pt-3 pb-2">
           <textarea
             ref={textareaRef}
             rows={isHero ? 2 : 1}
@@ -438,291 +452,55 @@ export function AskClient({ statusSlot }: AskClientProps) {
             placeholder={isHero ? t.questionPlaceholder : t.followUpPlaceholder}
             disabled={isBusy}
             aria-label={isHero ? t.questionPlaceholder : t.followUpPlaceholder}
-            className="max-h-[168px] w-full resize-none bg-transparent text-[15px] leading-relaxed text-slate-950 placeholder:text-slate-700 focus:outline-none disabled:opacity-60 dark:text-zinc-50 dark:placeholder:text-zinc-500"
+            className="max-h-[168px] min-h-7 flex-1 resize-none bg-transparent px-1.5 pb-0.5 text-[15px] leading-relaxed text-[#1F1F1F] placeholder:text-[#5F6368] focus:outline-none disabled:opacity-60 dark:text-zinc-50 dark:placeholder:text-zinc-500"
           />
-        </div>
 
-        {inputError && (
-          <p className="px-4 pb-1.5 text-xs text-red-600 dark:text-red-400" role="alert">
-            {inputError}
-          </p>
-        )}
-
-        {checksOpen && (
-          <div className="border-t border-slate-200 bg-slate-50/70 px-3.5 py-3 text-xs dark:border-zinc-800/80 dark:bg-zinc-950/60">
-            <div className="mb-2 flex items-center justify-between">
-              <span className="font-medium text-slate-800 dark:text-zinc-200">
-                {lang === "fr"
-                  ? "Vérifications officielles optionnelles (sans stockage)"
-                  : "Optional official checks (not stored)"}
-              </span>
-              {activeChecksCount > 0 && (
-                <button
-                  type="button"
-                  onClick={clearChecks}
-                  className="text-[11px] font-medium text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-zinc-100"
-                >
-                  {lang === "fr" ? "Effacer" : "Clear"}
-                </button>
-              )}
-            </div>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <div className="flex items-center gap-1.5">
-                <input
-                  type="number"
-                  min={1}
-                  step="any"
-                  value={salaryGross}
-                  disabled={isBusy}
-                  onChange={(e) => setSalaryGross(e.target.value)}
-                  placeholder={lang === "fr" ? "Salaire brut (€)" : "Gross salary (€)"}
-                  aria-label={lang === "fr" ? "Salaire brut" : "Gross salary"}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-500 focus:border-blue-500 focus:outline-none dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
-                />
-                <select
-                  value={salaryPeriod}
-                  disabled={isBusy}
-                  aria-label={lang === "fr" ? "Période de salaire" : "Salary period"}
-                  onChange={(e) => setSalaryPeriod(e.target.value as "annual" | "monthly")}
-                  className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-900 focus:border-blue-500 focus:outline-none dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
-                >
-                  <option value="annual">{lang === "fr" ? "/an" : "/yr"}</option>
-                  <option value="monthly">{lang === "fr" ? "/mois" : "/mo"}</option>
-                </select>
-                <label className="inline-flex shrink-0 items-center gap-1 text-[11px] text-slate-700 dark:text-zinc-300">
-                  <input
-                    type="checkbox"
-                    checked={salaryCadre}
-                    disabled={isBusy}
-                    onChange={(e) => setSalaryCadre(e.target.checked)}
-                    className="rounded border-slate-300"
-                  />
-                  Cadre
-                </label>
-              </div>
-              <input
-                type="text"
-                value={employerQuery}
-                disabled={isBusy}
-                onChange={(e) => setEmployerQuery(e.target.value)}
-                placeholder={
-                  lang === "fr"
-                    ? "Employeur (SIREN, SIRET ou nom)"
-                    : "Employer (SIREN, SIRET, or name)"
-                }
-                aria-label={lang === "fr" ? "Employeur" : "Employer"}
-                className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-500 focus:border-blue-500 focus:outline-none dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
-              />
-              <input
-                type="text"
-                value={diplomaQuery}
-                disabled={isBusy}
-                onChange={(e) => setDiplomaQuery(e.target.value)}
-                placeholder={
-                  lang === "fr"
-                    ? "Diplôme ou code RNCP (ex. RNCP34091)"
-                    : "Diploma or RNCP code (e.g. RNCP34091)"
-                }
-                aria-label={lang === "fr" ? "Diplôme ou RNCP" : "Diploma or RNCP"}
-                className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-500 focus:border-blue-500 focus:outline-none dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
-              />
-              <div className="flex items-center gap-1.5">
-                <input
-                  type="text"
-                  maxLength={5}
-                  value={romeCode}
-                  disabled={isBusy}
-                  onChange={(e) => setRomeCode(e.target.value.toUpperCase())}
-                  placeholder={lang === "fr" ? "Code ROME (ex. M1805)" : "ROME code (e.g. M1805)"}
-                  aria-label={lang === "fr" ? "Code ROME" : "ROME code"}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-500 focus:border-blue-500 focus:outline-none dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
-                />
-                <select
-                  value={regionCode}
-                  disabled={isBusy}
-                  aria-label={lang === "fr" ? "Région" : "Region"}
-                  onChange={(e) => setRegionCode(e.target.value)}
-                  className="max-w-[140px] rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-900 focus:border-blue-500 focus:outline-none dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
-                >
-                  <option value="">{lang === "fr" ? "Toutes régions" : "All regions"}</option>
-                  <option value="11">Île-de-France</option>
-                  <option value="84">Auvergne-Rhône-Alpes</option>
-                  <option value="75">Nouvelle-Aquitaine</option>
-                  <option value="76">Occitanie</option>
-                  <option value="93">PACA</option>
-                  <option value="32">Hauts-de-France</option>
-                  <option value="44">Grand Est</option>
-                  <option value="52">Pays de la Loire</option>
-                  <option value="53">Bretagne</option>
-                  <option value="28">Normandie</option>
-                  <option value="24">Centre-Val de Loire</option>
-                  <option value="27">Bourgogne-Franche-Comté</option>
-                  <option value="94">Corse</option>
-                </select>
-              </div>
-            </div>
-          </div>
-        )}
-
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-3 py-2.5 dark:border-zinc-800/80">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {/* Nationality / Legal Regime Selector */}
-            <label
-              title={t.nationalityHint}
-              className={`relative inline-flex items-center gap-1.5 rounded-lg border py-1 pr-6 pl-2.5 text-xs transition-colors focus-within:border-blue-500 ${
-                nationality === "algerian"
-                  ? "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/70 dark:bg-emerald-950/60 dark:text-emerald-300"
-                  : "border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-800"
-              }`}
+          <label
+            title={t.modelHint}
+            className="relative mb-0.5 inline-flex shrink-0 items-center rounded-full transition-colors hover:bg-black/[0.04] focus-within:bg-black/[0.04] dark:hover:bg-zinc-800 dark:focus-within:bg-zinc-800"
+          >
+            <select
+              value={model}
+              disabled={isBusy}
+              aria-label={t.modelLabel}
+              onChange={(e) => setModel(e.target.value as ModelId)}
+              className="cursor-pointer appearance-none bg-transparent py-1.5 pr-5 pl-3 text-xs font-medium text-[#5F6368] focus:outline-none disabled:opacity-50 dark:text-zinc-300"
             >
-              <span
-                className={`text-[11px] font-normal select-none ${
-                  nationality === "algerian"
-                    ? "text-emerald-700/80 dark:text-emerald-300/80"
-                    : "text-slate-700 dark:text-zinc-500"
-                }`}
-              >
-                {t.nationalityLabel}
-              </span>
-              <select
-                value={nationality}
-                disabled={isBusy}
-                aria-label={t.nationalityLabel}
-                onChange={(e) => setNationality(e.target.value as Nationality)}
-                className="cursor-pointer appearance-none bg-transparent font-medium focus:outline-none disabled:opacity-50"
-              >
-                {NATIONALITIES.map((nat) => (
-                  <option
-                    key={nat}
-                    value={nat}
-                    className="bg-white text-slate-900 dark:bg-zinc-900 dark:text-zinc-100"
-                  >
-                    {t.nationalityOptions[nat]}
-                  </option>
-                ))}
-              </select>
-              <span
-                className="pointer-events-none absolute right-2 text-[10px] text-slate-700 dark:text-zinc-500"
-                aria-hidden="true"
-              >
-                ▾
-              </span>
-            </label>
-
-            {/* Compact Stage Selector */}
-            <label className="relative inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 py-1 pr-6 pl-2.5 text-xs text-slate-700 transition-colors hover:bg-slate-100 focus-within:border-blue-500 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-800">
-              <span className="text-[11px] font-normal text-slate-700 select-none dark:text-zinc-500">
-                {t.stageLabel}
-              </span>
-              <select
-                value={stage}
-                disabled={isBusy}
-                aria-label={t.stageLabel}
-                onChange={(e) => setStage(e.target.value as JourneyStage | "")}
-                className="cursor-pointer appearance-none bg-transparent font-medium focus:outline-none disabled:opacity-50"
-              >
-                <option value="" className="bg-white text-slate-900 dark:bg-zinc-900 dark:text-zinc-100">
-                  {t.stageAny}
+              {MODELS.map((m) => (
+                <option
+                  key={m}
+                  value={m}
+                  className="bg-white text-slate-900 dark:bg-zinc-900 dark:text-zinc-100"
+                >
+                  {t.modelOptions[m]}
                 </option>
-                {STAGES.map((stg) => (
-                  <option
-                    key={stg}
-                    value={stg}
-                    className="bg-white text-slate-900 dark:bg-zinc-900 dark:text-zinc-100"
-                  >
-                    {t.stages[stg]}
-                  </option>
-                ))}
-              </select>
-              <span
-                className="pointer-events-none absolute right-2 text-[10px] text-slate-700 dark:text-zinc-500"
-                aria-hidden="true"
-              >
-                ▾
-              </span>
-            </label>
+              ))}
+            </select>
+            <span
+              className="pointer-events-none absolute right-1.5 text-[10px] text-slate-500 dark:text-zinc-500"
+              aria-hidden="true"
+            >
+              ▾
+            </span>
+          </label>
 
-            {/* Compact City / Postal Code Picker */}
-            <LocationPicker
-              lang={lang}
-              value={location}
-              disabled={isBusy}
-              onChange={(commune) => void handleLocationChange(commune)}
-              triggerRef={locationTriggerRef}
-            />
-
-            {/* Optional Stage 4A Official Checks Toggle */}
-            <button
-              type="button"
-              disabled={isBusy}
-              onClick={() => setChecksOpen((v) => !v)}
-              aria-expanded={checksOpen}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
-                checksOpen || activeChecksCount > 0
-                  ? "border-indigo-300 bg-indigo-50 text-indigo-800 dark:border-indigo-800/70 dark:bg-indigo-950/60 dark:text-indigo-200"
-                  : "border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-800"
+          {trimmedLength > 800 && (
+            <span
+              className={`mb-1.5 shrink-0 font-mono text-[11px] ${
+                trimmedLength > 1000
+                  ? "text-red-600 dark:text-red-400"
+                  : "text-[#5F6368] dark:text-zinc-500"
               }`}
             >
-              <span>{lang === "fr" ? "Vérificateurs" : "Checks"}</span>
-              {activeChecksCount > 0 && (
-                <span className="rounded-full bg-indigo-600 px-1.5 py-0.2 text-[10px] font-semibold text-white dark:bg-indigo-500">
-                  {activeChecksCount}
-                </span>
-              )}
-            </button>
-
-            {/* Compact Model Selector */}
-            <label
-              title={t.modelHint}
-              className="relative inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 py-1 pr-6 pl-2.5 text-xs text-slate-700 transition-colors hover:bg-slate-100 focus-within:border-blue-500 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-800"
-            >
-              <span className="text-[11px] font-normal text-slate-700 select-none dark:text-zinc-500">
-                {t.modelLabel}
-              </span>
-              <select
-                value={model}
-                disabled={isBusy}
-                aria-label={t.modelLabel}
-                onChange={(e) => setModel(e.target.value as ModelId)}
-                className="cursor-pointer appearance-none bg-transparent font-medium focus:outline-none disabled:opacity-50"
-              >
-                {MODELS.map((m) => (
-                  <option
-                    key={m}
-                    value={m}
-                    className="bg-white text-slate-900 dark:bg-zinc-900 dark:text-zinc-100"
-                  >
-                    {t.modelOptions[m]}
-                  </option>
-                ))}
-              </select>
-              <span
-                className="pointer-events-none absolute right-2 text-[10px] text-slate-700 dark:text-zinc-500"
-                aria-hidden="true"
-              >
-                ▾
-              </span>
-            </label>
-          </div>
-
-          <div className="flex items-center gap-2.5">
-            {trimmedLength > 800 && (
-              <span
-                className={`font-mono text-[11px] ${
-                  trimmedLength > 1000
-                    ? "text-red-600 dark:text-red-400"
-                    : "text-slate-700 dark:text-zinc-500"
-                }`}
-              >
-                {trimmedLength}/1000
-              </span>
-            )}
-            <button
-              type="submit"
-              disabled={isBusy || trimmedLength < 5 || trimmedLength > 1000}
-              aria-label={t.askButton}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-blue-700 text-white shadow-xs transition-all hover:bg-blue-800 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-700 dark:bg-blue-600 dark:hover:bg-blue-500 dark:disabled:bg-zinc-800 dark:disabled:text-zinc-600"
-            >
+              {trimmedLength}/1000
+            </span>
+          )}
+          <button
+            type="submit"
+            disabled={isBusy || trimmedLength < 5 || trimmedLength > 1000}
+            aria-label={t.askButton}
+            className="mb-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#1A56DB] text-white shadow-xs transition-all hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:bg-black/[0.06] disabled:text-[#5F6368] dark:disabled:bg-zinc-800 dark:disabled:text-zinc-600"
+          >
               {isBusy ? (
                 <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/40 border-t-white" />
               ) : (
@@ -742,7 +520,6 @@ export function AskClient({ statusSlot }: AskClientProps) {
                 </svg>
               )}
             </button>
-          </div>
         </div>
       </form>
     );
@@ -762,7 +539,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
 
       {/* Left Sidebar (Perplexity rail) */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-64 shrink-0 flex-col border-r border-slate-300/90 bg-white/95 backdrop-blur-md transition-transform duration-200 md:sticky md:top-0 md:h-screen md:translate-x-0 dark:border-zinc-800/80 dark:bg-zinc-950/95 ${
+        className={`fixed inset-y-0 left-0 z-40 flex w-64 shrink-0 flex-col border-r border-black/[0.06] bg-[#F4F6F9] transition-transform duration-200 md:sticky md:top-0 md:h-screen md:translate-x-0 dark:border-zinc-800/80 dark:bg-zinc-950 ${
           sidebarOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
@@ -773,12 +550,12 @@ export function AskClient({ statusSlot }: AskClientProps) {
             className="flex items-center gap-2.5 text-left"
           >
             <span
-              className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-700 text-xs font-bold text-white shadow-xs dark:bg-blue-600"
+              className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#1A56DB] text-xs font-bold text-white shadow-xs"
               aria-hidden="true"
             >
               P
             </span>
-            <span className="text-[15px] font-semibold tracking-tight text-slate-950 dark:text-zinc-50">
+            <span className="text-[15px] font-semibold tracking-tight text-[#1F1F1F] dark:text-zinc-50">
               PermiPath
             </span>
           </button>
@@ -786,9 +563,9 @@ export function AskClient({ statusSlot }: AskClientProps) {
             type="button"
             onClick={() => setSidebarOpen(false)}
             aria-label="Close menu"
-            className="rounded-lg p-1.5 text-slate-700 hover:bg-slate-100 md:hidden dark:text-zinc-400 dark:hover:bg-zinc-800"
+            className="rounded-lg p-1.5 text-[#5F6368] hover:bg-black/[0.04] md:hidden dark:text-zinc-400 dark:hover:bg-zinc-800"
           >
-            ✕
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>
           </button>
         </div>
 
@@ -796,7 +573,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
           <button
             type="button"
             onClick={startNewThread}
-            className="flex w-full items-center justify-between rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800 transition-colors hover:border-blue-300 hover:bg-blue-50/50 hover:text-blue-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-blue-800 dark:hover:bg-blue-950/40 dark:hover:text-blue-300"
+            className="flex w-full items-center justify-between rounded-xl border border-black/[0.07] bg-white/80 px-3 py-2 text-xs font-medium text-[#1F1F1F] transition-all hover:bg-white hover:shadow-sm dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
           >
             <span className="inline-flex items-center gap-2">
               <span className="text-sm leading-none" aria-hidden="true">
@@ -804,26 +581,134 @@ export function AskClient({ statusSlot }: AskClientProps) {
               </span>
               {t.newThread}
             </span>
-            <kbd className="hidden rounded border border-slate-300 bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-700 sm:inline dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-500">
+            <kbd className="hidden rounded border border-black/[0.07] bg-white px-1.5 py-0.5 font-mono text-[10px] text-[#5F6368] sm:inline dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-500">
               ⌘K
             </kbd>
           </button>
         </div>
 
-        {/* Ephemeral Session Threads */}
+        {/* Collapsible context section */}
+        <div className="px-3 pb-3">
+          <button
+            type="button"
+            onClick={() => setContextOpen((v) => !v)}
+            aria-expanded={contextOpen}
+            className="flex w-full items-center justify-between rounded-lg px-1.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#5F6368] transition-colors hover:bg-black/[0.04] dark:text-zinc-500 dark:hover:bg-zinc-900"
+          >
+            <span>{t.contextHeading}</span>
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className={`h-3.5 w-3.5 transition-transform duration-200 ${contextOpen ? "rotate-180" : ""}`}
+              aria-hidden="true"
+            >
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+          </button>
+          {contextOpen && (
+            <div className="mt-1.5 flex flex-col gap-2.5 rounded-xl border border-black/[0.06] bg-white/60 p-2.5 dark:border-zinc-800/80 dark:bg-zinc-900/40">
+              {/* Nationality */}
+              <div className="flex flex-col gap-1">
+                <span className="text-[10px] font-medium uppercase tracking-wide text-slate-500 dark:text-zinc-500">
+                  {t.nationalityLabel}
+                </span>
+                <div className="flex flex-wrap gap-1">
+                  {NATIONALITY_ORDER.map((nat) => (
+                    <button
+                      key={nat}
+                      type="button"
+                      onClick={() => {
+                        setNationality(nat);
+                        if (activeThread) {
+                          setThreads((prev) =>
+                            prev.map((th) =>
+                              th.id === activeThread.id ? { ...th, nationality: nat } : th,
+                            ),
+                          );
+                        }
+                      }}
+                      className={`rounded-full px-2 py-0.5 text-[11px] transition-colors ${
+                        nationality === nat
+                          ? "bg-[#E8F0FE] font-medium text-[#174EA6] dark:bg-[#1A56DB]/20 dark:text-[#8AB4F8]"
+                          : "bg-white text-[#5F6368] hover:bg-black/[0.04] dark:bg-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                      }`}
+                    >
+                      {t.nationalityOptions[nat]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Journey stage */}
+              <div className="flex flex-col gap-1">
+                <span className="text-[10px] font-medium uppercase tracking-wide text-slate-500 dark:text-zinc-500">
+                  {t.stageLabel}
+                </span>
+                <select
+                  value={stage}
+                  onChange={(e) => {
+                    const next = e.target.value as JourneyStage | "";
+                    setStage(next);
+                    if (activeThread) {
+                      setThreads((prev) =>
+                        prev.map((th) =>
+                          th.id === activeThread.id ? { ...th, stage: next } : th,
+                        ),
+                      );
+                    }
+                  }}
+                  className="w-full cursor-pointer appearance-none rounded-lg border border-black/[0.07] bg-white px-2 py-1 text-[11px] font-medium text-[#1F1F1F] focus:border-[#1A56DB] focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200"
+                >
+                  <option value="">{t.stageAny}</option>
+                  {(Object.keys(t.stages) as JourneyStage[]).map((s) => (
+                    <option key={s} value={s}>
+                      {t.stages[s]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Location */}
+              <div className="flex flex-col gap-1">
+                <span className="text-[10px] font-medium uppercase tracking-wide text-slate-500 dark:text-zinc-500">
+                  {t.cityLabel}
+                </span>
+                <LocationPicker
+                  lang={lang}
+                  value={location}
+                  disabled={isBusy}
+                  onChange={(commune) => {
+                    void handleLocationChange(commune);
+                  }}
+                />
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* History list - always visible in left sidebar */}
         <div className="flex flex-1 flex-col gap-1.5 overflow-y-auto px-3 py-2">
-          <div className="flex items-center justify-between px-1.5">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-700 dark:text-zinc-500">
-              {t.sessionThreads}
+          <div className="flex items-center justify-between px-1.5 pb-1">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-[#5F6368] dark:text-zinc-500">
+              {t.sections.history}
+              {threads.length > 0 && (
+                <span className="ml-1.5 rounded-full bg-[#D3E3FD] px-1.5 py-0.2 text-[10px] font-semibold text-[#1E40AF] dark:bg-[#1A56DB]/20 dark:text-[#8AB4F8]">
+                  {t.sections.historyCount(threads.length)}
+                </span>
+              )}
             </span>
           </div>
-
           {threads.length === 0 ? (
-            <p className="px-1.5 py-2 text-xs leading-relaxed text-slate-700 dark:text-zinc-500">
+            <p className="px-1.5 py-1 text-xs leading-relaxed text-[#5F6368] dark:text-zinc-500">
               {t.emptyThreads}
             </p>
           ) : (
-            <ul className="flex flex-col gap-1">
+            <ul className="flex flex-col gap-0.5">
               {threads.map((th) => {
                 const isActive = th.id === activeThreadId;
                 return (
@@ -833,17 +718,17 @@ export function AskClient({ statusSlot }: AskClientProps) {
                       onClick={() => selectThread(th)}
                       className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 pr-7 text-left text-xs transition-colors ${
                         isActive
-                          ? "bg-blue-50 font-medium text-blue-900 dark:bg-blue-950/60 dark:text-blue-200"
-                          : "text-slate-700 hover:bg-slate-100 hover:text-slate-950 dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
+                          ? "bg-[#E8F0FE] font-medium text-[#174EA6] dark:bg-[#1A56DB]/20 dark:text-[#8AB4F8]"
+                          : "text-[#5F6368] hover:bg-black/[0.04] hover:text-[#1F1F1F] dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
                       }`}
                     >
                       <span
                         className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                          th.nationality === "algerian"
+                          isTreatyNationality(th.nationality)
                             ? "bg-emerald-500"
                             : isActive
-                              ? "bg-blue-500"
-                              : "bg-slate-300 dark:bg-zinc-700"
+                              ? "bg-[#1A56DB]"
+                              : "bg-black/[0.12] dark:bg-zinc-700"
                         }`}
                         aria-hidden="true"
                       />
@@ -854,9 +739,22 @@ export function AskClient({ statusSlot }: AskClientProps) {
                       onClick={() => deleteThread(th.id)}
                       aria-label={t.deleteThread}
                       title={t.deleteThread}
-                      className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-1 text-[11px] text-slate-700 opacity-0 transition-opacity hover:bg-slate-200/70 hover:text-slate-700 group-hover:opacity-100 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                      className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-1 text-[#5F6368] opacity-0 transition-opacity hover:bg-black/[0.06] hover:text-[#1F1F1F] group-hover:opacity-100 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
                     >
-                      ✕
+                      <svg
+                        xmlns="http://www.w3.org/2000/svg"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        className="h-3.5 w-3.5"
+                        aria-hidden="true"
+                      >
+                        <path d="M18 6 6 18" />
+                        <path d="m6 6 12 12" />
+                      </svg>
                     </button>
                   </li>
                 );
@@ -866,8 +764,8 @@ export function AskClient({ statusSlot }: AskClientProps) {
         </div>
 
         {/* Sidebar Footer */}
-        <div className="flex flex-col gap-3 border-t border-slate-300/90 p-3 dark:border-zinc-800/80">
-          <div className="flex items-center gap-1.5 rounded-lg bg-slate-200/70 px-2.5 py-1.5 text-[11px] text-slate-700 dark:bg-zinc-900 dark:text-zinc-400">
+        <div className="flex flex-col gap-3 border-t border-black/[0.06] p-3 dark:border-zinc-800/80">
+          <p className="flex items-start gap-1.5 text-[11px] leading-snug text-[#5F6368] dark:text-zinc-500">
             <svg
               xmlns="http://www.w3.org/2000/svg"
               viewBox="0 0 24 24"
@@ -876,19 +774,19 @@ export function AskClient({ statusSlot }: AskClientProps) {
               strokeWidth="2"
               strokeLinecap="round"
               strokeLinejoin="round"
-              className="h-3.5 w-3.5 shrink-0 text-slate-700"
+              className="mt-0.5 h-3 w-3 shrink-0"
               aria-hidden="true"
             >
               <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
               <path d="M7 11V7a5 5 0 0 1 10 0v4" />
             </svg>
-            <span className="leading-snug">{t.sessionPrivacyHint}</span>
-          </div>
+            <span>{t.sessionPrivacyHint}</span>
+          </p>
 
           <div className="flex items-center justify-between gap-2">
             <Link
               href="/metrics"
-              className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-950 dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
+              className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium text-[#5F6368] transition-colors hover:bg-black/[0.04] hover:text-[#1F1F1F] dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
             >
               <svg
                 xmlns="http://www.w3.org/2000/svg"
@@ -912,15 +810,27 @@ export function AskClient({ statusSlot }: AskClientProps) {
       </aside>
 
       {/* Main Column */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        {/* Minimal Top Utility Bar */}
-        <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-slate-300/85 bg-background/85 px-4 backdrop-blur-md sm:px-6 dark:border-zinc-800/70">
+      <div className="relative flex min-w-0 flex-1 flex-col">
+        {/* French tricolor aurora backdrop — spans the full main column on the
+            home view and stays subtly alive behind active threads */}
+        <div
+          className="flag-backdrop pointer-events-none absolute inset-0 overflow-hidden"
+          data-thinking={isBusy ? "true" : "false"}
+          data-active={activeThread ? "true" : "false"}
+          aria-hidden="true"
+        >
+          <div className="flag-blob flag-blob-a -top-40 -left-40 h-[36rem] w-[36rem]" />
+          <div className="flag-blob flag-blob-b top-[30%] left-[45%] h-[30rem] w-[30rem]" />
+          <div className="flag-blob flag-blob-c -bottom-40 -right-40 h-[36rem] w-[36rem]" />
+        </div>
+        {/* Minimal Top Utility Bar — fully transparent so the aurora has no seam */}
+        <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-3 bg-transparent px-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-2.5">
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}
               aria-label="Open menu"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 md:hidden dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-black/[0.07] bg-white/80 text-[#5F6368] hover:bg-black/[0.04] md:hidden dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
             >
               <svg
                 xmlns="http://www.w3.org/2000/svg"
@@ -939,11 +849,11 @@ export function AskClient({ statusSlot }: AskClientProps) {
               </svg>
             </button>
             {activeThread ? (
-              <span className="truncate text-sm font-medium text-slate-700 dark:text-zinc-300">
+              <span className="truncate text-sm font-medium text-[#1F1F1F] dark:text-zinc-300">
                 {activeThread.title}
               </span>
             ) : (
-              <span className="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-medium text-blue-700 dark:border-blue-900/70 dark:bg-blue-950/60 dark:text-blue-300">
+              <span className="rounded-full bg-[#E8F0FE] px-2.5 py-0.5 text-[11px] font-medium text-[#174EA6] dark:bg-[#1A56DB]/20 dark:text-[#8AB4F8]">
                 Beta · Official RAG
               </span>
             )}
@@ -954,7 +864,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
               <button
                 type="button"
                 onClick={startNewThread}
-                className="hidden rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 sm:inline-flex dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                className="hidden rounded-lg border border-black/[0.07] bg-white/80 px-2.5 py-1.5 text-xs font-medium text-[#1F1F1F] transition-colors hover:bg-black/[0.04] sm:inline-flex dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
               >
                 + {t.newThread}
               </button>
@@ -962,7 +872,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
             <div
               role="group"
               aria-label="Language"
-              className="inline-flex rounded-lg border border-slate-300 bg-slate-200/70 p-0.5 dark:border-zinc-800 dark:bg-zinc-900"
+              className="inline-flex rounded-lg border border-black/[0.07] bg-black/[0.03] p-0.5 dark:border-zinc-800 dark:bg-zinc-900"
             >
               {(["fr", "en"] as const).map((code) => (
                 <button
@@ -972,8 +882,8 @@ export function AskClient({ statusSlot }: AskClientProps) {
                   aria-pressed={lang === code}
                   className={`rounded-md px-2.5 py-1 text-xs font-semibold uppercase transition-colors ${
                     lang === code
-                      ? "bg-white text-slate-950 shadow-xs dark:bg-zinc-800 dark:text-zinc-50"
-                      : "text-slate-700 hover:text-slate-950 dark:text-zinc-400 dark:hover:text-zinc-100"
+                      ? "bg-white text-[#1F1F1F] shadow-xs dark:bg-zinc-800 dark:text-zinc-50"
+                      : "text-[#5F6368] hover:text-[#1F1F1F] dark:text-zinc-400 dark:hover:text-zinc-100"
                   }`}
                 >
                   {code}
@@ -987,24 +897,22 @@ export function AskClient({ statusSlot }: AskClientProps) {
         {/* Home / Empty State (Centered Perplexity Search) */}
         {!activeThread ? (
           <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center gap-8 px-4 py-12 sm:px-6 sm:py-16">
+            <div className="relative flex flex-col gap-8">
             <div className="flex flex-col items-center gap-3 text-center">
-              <h1 className="max-w-2xl text-2xl font-semibold tracking-tight text-slate-950 sm:text-4xl dark:text-zinc-50">
+              <h1 className="max-w-2xl text-[28px] font-medium tracking-[-0.02em] text-[#1F1F1F] sm:text-4xl dark:text-zinc-50">
                 {t.heroTitle}
               </h1>
-              <p className="max-w-xl text-sm leading-relaxed text-slate-700 sm:text-[15px] dark:text-zinc-400">
+              <p className="max-w-xl text-sm leading-relaxed text-[#5F6368] sm:text-[15px] dark:text-zinc-400">
                 {t.tagline}
               </p>
             </div>
 
             <div className="flex flex-col gap-2">
               {renderComposer("hero")}
-              <p className="text-center text-[11px] text-slate-700 dark:text-zinc-500">
-                {t.sendHint}
-              </p>
             </div>
 
             <section className="flex flex-col gap-2.5" aria-label={t.examplesLabel}>
-              <h2 className="text-center text-[11px] font-semibold uppercase tracking-wider text-slate-700 dark:text-zinc-500">
+              <h2 className="text-center text-[11px] font-semibold uppercase tracking-wider text-[#5F6368] dark:text-zinc-500">
                 {t.examplesLabel}
               </h2>
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -1013,26 +921,20 @@ export function AskClient({ statusSlot }: AskClientProps) {
                     key={ex.question}
                     type="button"
                     onClick={() => handlePickExample(ex)}
-                    className="group flex flex-col justify-between gap-2 rounded-xl border border-slate-300 bg-white px-4 py-3 text-left transition-all hover:border-blue-300 hover:bg-blue-50/30 dark:border-zinc-800 dark:bg-zinc-900/60 dark:hover:border-blue-800 dark:hover:bg-blue-950/25"
+                    className="group flex flex-col justify-between gap-2 rounded-2xl border border-black/[0.06] bg-white/65 px-4 py-3 text-left backdrop-blur-md transition-all hover:-translate-y-0.5 hover:bg-white/95 hover:shadow-md dark:border-zinc-800 dark:bg-zinc-900/60 dark:hover:bg-zinc-900"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span
-                        className={`text-[11px] font-semibold ${
-                          ex.nationality === "algerian"
-                            ? "text-emerald-700 dark:text-emerald-400"
-                            : "text-blue-600 dark:text-blue-400"
-                        }`}
-                      >
+                      <span className="text-[11px] font-semibold text-[#1A56DB] dark:text-[#8AB4F8]">
                         {ex.category}
                       </span>
                       <span
-                        className="text-xs text-slate-300 transition-transform group-hover:translate-x-0.5 group-hover:text-blue-500 dark:text-zinc-600 dark:group-hover:text-blue-400"
+                        className="text-xs text-black/[0.2] transition-transform group-hover:translate-x-0.5 group-hover:text-[#1A56DB] dark:text-zinc-600 dark:group-hover:text-[#8AB4F8]"
                         aria-hidden="true"
                       >
                         →
                       </span>
                     </div>
-                    <span className="text-xs leading-relaxed text-slate-700 group-hover:text-slate-950 dark:text-zinc-300 dark:group-hover:text-zinc-50">
+                    <span className="text-xs leading-relaxed text-[#5F6368] group-hover:text-[#1F1F1F] dark:text-zinc-300 dark:group-hover:text-zinc-50">
                       {ex.question}
                     </span>
                   </button>
@@ -1040,13 +942,6 @@ export function AskClient({ statusSlot }: AskClientProps) {
               </div>
             </section>
 
-            <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 pt-2 text-xs text-slate-700 dark:text-zinc-400">
-              {t.trustPoints.map((point) => (
-                <span key={point} className="inline-flex items-center gap-1.5">
-                  <span className="h-1.5 w-1.5 rounded-full bg-blue-500" aria-hidden="true" />
-                  {point}
-                </span>
-              ))}
             </div>
           </main>
         ) : (
@@ -1061,18 +956,21 @@ export function AskClient({ statusSlot }: AskClientProps) {
                   disabled={isBusy}
                   onFollowUp={handleFollowUp}
                   onRetry={handleRetry}
-                  loadingOffice={loadingOfficeTurnId === turn.id}
-                  onSelectLocation={(commune) => void handleLocationChange(commune, turn.id)}
                 />
               ))}
               <div ref={threadEndRef} />
             </main>
 
-            {/* Sticky Bottom Follow-up Composer */}
-            <div className="sticky bottom-0 z-20 border-t border-slate-300/85 bg-background/90 px-4 py-3 backdrop-blur-md sm:px-6 dark:border-zinc-800/70">
-              <div className="mx-auto flex w-full max-w-3xl flex-col gap-1.5">
+            {/* Floating bottom composer (Gemini-style): a compact centered bar,
+                not a full-width strip */}
+            <div className="sticky bottom-0 z-20 px-4 pt-2 pb-3 sm:px-6">
+              <div
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-background via-background/85 to-transparent"
+                aria-hidden="true"
+              />
+              <div className="relative mx-auto flex w-full max-w-3xl flex-col gap-1.5">
                 {renderComposer("docked")}
-                <p className="text-center text-[11px] text-slate-700 dark:text-zinc-500">
+                <p className="text-center text-[11px] text-[#5F6368] dark:text-zinc-500">
                   {t.licenceFooter}
                 </p>
               </div>
@@ -1082,7 +980,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
 
         {/* Footer on Home View */}
         {!activeThread && (
-          <footer className="border-t border-slate-300/85 px-4 py-4 text-center text-xs text-slate-700 dark:border-zinc-800/70 dark:text-zinc-400">
+          <footer className="relative px-4 py-4 text-center text-xs text-[#5F6368] dark:text-zinc-500">
             {t.licenceFooter}
           </footer>
         )}

@@ -8,12 +8,13 @@ import {
   AskResponse,
   CommuneOption,
   COPY,
+  isTreatyNationality,
   JourneyStage,
   Lang,
   Nationality,
   SourceItem,
 } from "./i18n";
-import { LocationPicker } from "./location-picker";
+
 import { ToolCards } from "./tool-cards";
 
 export interface ThreadTurn {
@@ -29,16 +30,16 @@ export interface ThreadTurn {
 }
 
 const SOURCE_TYPE_DOT: Record<string, string> = {
-  law: "bg-blue-500",
+  law: "bg-primary-500",
   treaty: "bg-emerald-500",
   case_law: "bg-teal-500",
   fact_sheet: "bg-sky-500",
   prefecture: "bg-amber-500",
-  tool: "bg-indigo-500",
+  tool: "bg-primary-500",
 };
 
 const SOURCE_BADGE_STYLES: Record<string, string> = {
-  law: "bg-blue-50 text-blue-800 border-blue-200/80 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-900/70",
+  law: "bg-primary-50 text-primary-800 border-primary-200/80 dark:bg-primary-950/60 dark:text-primary-300 dark:border-primary-900/70",
   treaty:
     "bg-emerald-50 text-emerald-800 border-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-900/70",
   case_law:
@@ -47,7 +48,7 @@ const SOURCE_BADGE_STYLES: Record<string, string> = {
     "bg-sky-50 text-sky-800 border-sky-200/80 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-900/70",
   prefecture:
     "bg-amber-50 text-amber-800 border-amber-200/80 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-900/70",
-  tool: "bg-indigo-50 text-indigo-800 border-indigo-200/80 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-900/70",
+  tool: "bg-primary-50 text-primary-800 border-primary-200/80 dark:bg-primary-950/60 dark:text-primary-300 dark:border-primary-900/70",
 };
 
 function shortHost(url: string): string {
@@ -99,20 +100,16 @@ interface TurnCardProps {
   turn: ThreadTurn;
   isLatest: boolean;
   disabled: boolean;
-  loadingOffice?: boolean;
   onFollowUp: (question: string) => void;
   onRetry: (turn: ThreadTurn) => void;
-  onSelectLocation?: (commune: CommuneOption | null) => void;
 }
 
 export function TurnCard({
   turn,
   isLatest,
   disabled,
-  loadingOffice = false,
   onFollowUp,
   onRetry,
-  onSelectLocation,
 }: TurnCardProps) {
   const [activeSource, setActiveSource] = useState<number | null>(null);
   const [showAllSources, setShowAllSources] = useState(false);
@@ -126,9 +123,9 @@ export function TurnCard({
     if (!isLoading) {
       return;
     }
-    const t1 = window.setTimeout(() => setLoadingStep(1), 700);
-    const t2 = window.setTimeout(() => setLoadingStep(2), 1900);
-    const tSlow = window.setTimeout(() => setSlowLoading(true), 4500);
+    const t1 = window.setTimeout(() => setLoadingStep(1), 450);
+    const t2 = window.setTimeout(() => setLoadingStep(2), 1200);
+    const tSlow = window.setTimeout(() => setSlowLoading(true), 3500);
     return () => {
       window.clearTimeout(t1);
       window.clearTimeout(t2);
@@ -191,8 +188,8 @@ export function TurnCard({
               aria-label={`Source ${n}`}
               className={`inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 font-mono text-[10px] font-semibold leading-none transition-colors ${
                 selected
-                  ? "bg-blue-700 text-white dark:bg-blue-400 dark:text-zinc-950"
-                  : "bg-slate-200/80 text-slate-700 hover:bg-blue-100 hover:text-blue-800 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-blue-950 dark:hover:text-blue-300"
+                  ? "bg-primary-700 text-white dark:bg-primary-400 dark:text-zinc-950"
+                  : "bg-slate-200/80 text-slate-700 hover:bg-primary-100 hover:text-primary-800 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-primary-950 dark:hover:text-primary-300"
               }`}
             >
               {n}
@@ -215,7 +212,7 @@ export function TurnCard({
             {turn.nationality !== "unknown" && (
               <span
                 className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
-                  turn.nationality === "algerian"
+                  isTreatyNationality(turn.nationality)
                     ? "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/70 dark:bg-emerald-950/50 dark:text-emerald-300"
                     : "border-slate-300 bg-white text-slate-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
                 }`}
@@ -229,7 +226,7 @@ export function TurnCard({
               </span>
             )}
             {turn.location && (
-              <span className="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-medium text-blue-800 dark:border-blue-900/70 dark:bg-blue-950/50 dark:text-blue-300">
+              <span className="inline-flex items-center rounded-full border border-primary-200 bg-primary-50 px-2.5 py-0.5 text-[11px] font-medium text-primary-800 dark:border-primary-900/70 dark:bg-primary-950/50 dark:text-primary-300">
                 {turn.location.name} ({turn.location.department})
               </span>
             )}
@@ -239,7 +236,11 @@ export function TurnCard({
 
       {/* Loading progress rail */}
       {isLoading && (
-        <div role="status" className="flex flex-col gap-4 rounded-2xl border border-slate-300/90 bg-white p-5 dark:border-zinc-800/80 dark:bg-zinc-900/60">
+        <div
+          role="status"
+          aria-busy="true"
+          className="flex flex-col gap-4 rounded-2xl border border-slate-300/90 bg-white p-5 dark:border-zinc-800/80 dark:bg-zinc-900/60"
+        >
           <ol className="flex flex-col gap-2.5">
             {t.loadingSteps.map((label, idx) => {
               const done = idx < loadingStep;
@@ -260,12 +261,21 @@ export function TurnCard({
                       done
                         ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
                         : current
-                          ? "bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300"
+                          ? "bg-primary-100 text-primary-700 dark:bg-primary-950 dark:text-primary-300"
                           : "bg-slate-100 text-slate-700 dark:bg-zinc-800 dark:text-zinc-600"
                     }`}
                     aria-hidden="true"
                   >
-                    {done ? "✓" : current ? <span className="h-1.5 w-1.5 animate-ping rounded-full bg-blue-500" /> : "•"}
+                    {done ? (
+                      "✓"
+                    ) : current ? (
+                      <span className="relative flex h-2 w-2">
+                        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary-400 opacity-70" />
+                        <span className="relative inline-flex h-2 w-2 rounded-full bg-primary-600 dark:bg-primary-400" />
+                      </span>
+                    ) : (
+                      "•"
+                    )}
                   </span>
                   <span>{label}</span>
                 </li>
@@ -343,7 +353,7 @@ export function TurnCard({
                     strokeWidth="2"
                     strokeLinecap="round"
                     strokeLinejoin="round"
-                    className="h-3.5 w-3.5 text-blue-500"
+                    className="h-3.5 w-3.5 text-primary-500"
                     aria-hidden="true"
                   >
                     <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20" />
@@ -357,7 +367,7 @@ export function TurnCard({
                   <button
                     type="button"
                     onClick={() => setShowAllSources((v) => !v)}
-                    className="text-xs font-medium text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300"
+                    className="text-xs font-medium text-primary-600 hover:text-primary-700 dark:text-primary-400 dark:hover:text-primary-300"
                   >
                     {showAllSources ? t.hideSources : t.showAllSources(res.sources.length)}
                   </button>
@@ -375,7 +385,7 @@ export function TurnCard({
                       onClick={() => handleCitationClick(src.n)}
                       className={`group flex flex-col justify-between gap-2 rounded-xl border p-3 text-left transition-all ${
                         selected
-                          ? "border-blue-500 bg-blue-50/70 ring-2 ring-blue-500/20 dark:border-blue-400 dark:bg-blue-950/40"
+                          ? "border-primary-500 bg-primary-50/70 ring-2 ring-primary-500/20 dark:border-primary-400 dark:bg-primary-950/40"
                           : "border-slate-300 bg-white hover:border-slate-300 hover:bg-white dark:border-zinc-800 dark:bg-zinc-900/70 dark:hover:border-zinc-700 dark:hover:bg-zinc-900"
                       }`}
                     >
@@ -400,17 +410,17 @@ export function TurnCard({
 
               {/* Inline Source Inspector when a citation or card is selected */}
               {inspectedSource && (
-                <div className="flex flex-col gap-2 rounded-xl border border-blue-200 bg-blue-50/50 p-3.5 text-xs dark:border-blue-900/70 dark:bg-blue-950/30">
+                <div className="flex flex-col gap-2 rounded-xl border border-primary-200 bg-primary-50/50 p-3.5 text-xs dark:border-primary-900/70 dark:bg-primary-950/30">
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-start gap-2">
-                      <span className="mt-0.5 shrink-0 rounded-md bg-blue-700 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-white dark:bg-blue-600">
+                      <span className="mt-0.5 shrink-0 rounded-md bg-primary-700 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-white dark:bg-primary-600">
                         {inspectedSource.n}
                       </span>
                       <a
                         href={inspectedSource.url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="font-semibold leading-snug text-blue-800 underline-offset-2 hover:underline dark:text-blue-300"
+                        className="font-semibold leading-snug text-primary-800 underline-offset-2 hover:underline dark:text-primary-300"
                       >
                         {inspectedSource.title}
                         <span className="ml-1 text-[10px] opacity-75" aria-hidden="true">
@@ -422,9 +432,9 @@ export function TurnCard({
                       type="button"
                       onClick={() => setActiveSource(null)}
                       aria-label="Close source details"
-                      className="rounded-md p-1 text-slate-700 hover:bg-blue-100 hover:text-slate-700 dark:hover:bg-blue-900/50 dark:hover:text-zinc-200"
+                      className="rounded-md p-1 text-slate-700 hover:bg-primary-100 hover:text-slate-700 dark:hover:bg-primary-900/50 dark:hover:text-zinc-200"
                     >
-                      ✕
+                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>
                     </button>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-700 dark:text-zinc-400">
@@ -476,7 +486,7 @@ export function TurnCard({
                 <span
                   className={`h-2 w-2 rounded-full ${
                     res.kind === "answer"
-                      ? "bg-blue-500"
+                      ? "bg-primary-500"
                       : res.kind === "handoff"
                         ? "bg-amber-500"
                         : "bg-slate-400"
@@ -510,7 +520,7 @@ export function TurnCard({
                       {block.items.map((sentence, sIdx) => (
                         <li key={sIdx} className="flex items-start gap-2.5">
                           <span
-                            className="mt-2.5 h-1.5 w-1.5 shrink-0 rounded-full bg-blue-500/80 dark:bg-blue-400/80"
+                            className="mt-2.5 h-1.5 w-1.5 shrink-0 rounded-full bg-primary-500/80 dark:bg-primary-400/80"
                             aria-hidden="true"
                           />
                           <span>
@@ -569,7 +579,7 @@ export function TurnCard({
                   </button>
                 )}
               </div>
-              {res.sources[0]?.in_force_on && (
+              {res.kind === "answer" && res.sources[0]?.in_force_on && (
                 <span className="font-mono text-[11px] text-slate-700 dark:text-zinc-500">
                   {t.inForceOn} {res.sources[0].in_force_on}
                 </span>
@@ -592,7 +602,7 @@ export function TurnCard({
                         href={src.url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="font-medium leading-snug text-blue-700 hover:underline dark:text-blue-400"
+                        className="font-medium leading-snug text-primary-700 hover:underline dark:text-primary-400"
                       >
                         {src.title} ↗
                       </a>
@@ -604,9 +614,11 @@ export function TurnCard({
                           {t.secondaryBadge}
                         </span>
                       )}
-                      <span>
-                        · {t.inForceOn} {src.in_force_on}
-                      </span>
+                      {res.kind === "answer" && (
+                        <span>
+                          · {t.inForceOn} {src.in_force_on}
+                        </span>
+                      )}
                       {src.checked_at && (
                         <span>
                           · {t.checkedAt} {src.checked_at}
@@ -628,14 +640,14 @@ export function TurnCard({
           {res.local_office && (
             <section
               aria-label={t.localOfficeHeading}
-              className="flex flex-col gap-3 rounded-2xl border border-blue-200/80 bg-blue-50/40 p-4 dark:border-blue-900/60 dark:bg-blue-950/20"
+              className="flex flex-col gap-3 rounded-2xl border border-primary-200/80 bg-primary-50/40 p-4 dark:border-primary-900/60 dark:bg-primary-950/20"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-xs font-semibold text-blue-900 dark:text-blue-200">
+                  <span className="text-xs font-semibold text-primary-900 dark:text-primary-200">
                     {t.localOfficeHeading}
                   </span>
-                  <span className="rounded-full border border-blue-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-blue-700 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-300">
+                  <span className="rounded-full border border-primary-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-primary-700 dark:border-primary-800 dark:bg-primary-950 dark:text-primary-300">
                     {t.officeTypes[res.local_office.office_type]}
                   </span>
                 </div>
@@ -674,7 +686,7 @@ export function TurnCard({
                     href={res.local_office.appointment_url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
+                    className="inline-flex items-center gap-1 rounded-lg bg-primary-700 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-primary-800 dark:bg-primary-600 dark:hover:bg-primary-500"
                   >
                     {t.officeAppointment} ↗
                   </a>
@@ -693,7 +705,7 @@ export function TurnCard({
                   href={res.local_office.service_public_url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-blue-700 transition-colors hover:bg-slate-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-blue-300 dark:hover:bg-zinc-800"
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-primary-700 transition-colors hover:bg-slate-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-primary-300 dark:hover:bg-zinc-800"
                 >
                   {t.officeServicePublic} ↗
                 </a>
@@ -715,26 +727,12 @@ export function TurnCard({
             </section>
           )}
 
-          {/* Conversational next-step prompt when city/postal code was not provided */}
+          {/* Conversational next-step prompt: a single prose question, no input widgets.
+              Location/nationality/purpose are collected gracefully in the question text itself;
+              the dedicated location picker stays in the sidebar composer. */}
           {isLatest && !res.local_office && res.next_question && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200/70 bg-blue-50/40 px-4 py-3 text-xs text-slate-700 dark:border-blue-900/60 dark:bg-blue-950/20 dark:text-zinc-300">
+            <div className="rounded-xl border border-primary-200/70 bg-primary-50/40 px-4 py-3 text-xs text-slate-700 dark:border-primary-900/60 dark:bg-primary-950/20 dark:text-zinc-300">
               <p className="leading-relaxed">{res.next_question}</p>
-              {onSelectLocation && (
-                <div className="flex shrink-0 items-center gap-2">
-                  {loadingOffice && (
-                    <span
-                      className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-blue-300 border-t-blue-600 dark:border-blue-800 dark:border-t-blue-400"
-                      aria-hidden="true"
-                    />
-                  )}
-                  <LocationPicker
-                    lang={uiLang}
-                    value={null}
-                    disabled={disabled || loadingOffice}
-                    onChange={onSelectLocation}
-                  />
-                </div>
-              )}
             </div>
           )}
 
@@ -776,7 +774,7 @@ export function TurnCard({
                   strokeWidth="2"
                   strokeLinecap="round"
                   strokeLinejoin="round"
-                  className="h-3.5 w-3.5 text-blue-500"
+                  className="h-3.5 w-3.5 text-primary-500"
                   aria-hidden="true"
                 >
                   <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
@@ -790,11 +788,11 @@ export function TurnCard({
                     type="button"
                     disabled={disabled}
                     onClick={() => onFollowUp(q)}
-                    className="group flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-sm text-slate-700 transition-colors first:rounded-t-xl last:rounded-b-xl hover:bg-slate-50 hover:text-blue-700 disabled:opacity-50 dark:text-zinc-300 dark:hover:bg-zinc-800/60 dark:hover:text-blue-300"
+                    className="group flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-sm text-slate-700 transition-colors first:rounded-t-xl last:rounded-b-xl hover:bg-slate-50 hover:text-primary-700 disabled:opacity-50 dark:text-zinc-300 dark:hover:bg-zinc-800/60 dark:hover:text-primary-300"
                   >
                     <span>{q}</span>
                     <span
-                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-slate-700 transition-colors group-hover:bg-blue-50 group-hover:text-blue-600 dark:text-zinc-500 dark:group-hover:bg-blue-950 dark:group-hover:text-blue-400"
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-slate-700 transition-colors group-hover:bg-primary-50 group-hover:text-primary-600 dark:text-zinc-500 dark:group-hover:bg-primary-950 dark:group-hover:text-primary-400"
                       aria-hidden="true"
                     >
                       +

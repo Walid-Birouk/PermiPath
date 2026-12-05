@@ -112,10 +112,10 @@ const COPY = {
   fr: {
     navAsk: "Poser une question",
     navMetrics: "Métriques & Coûts",
-    stackBadge: "Production UE · Zéro requête stockée",
+    stackBadge: "Production UE · answer.v8 · Zéro requête stockée",
     title: "Qualité vérifiée & coûts réels",
     subtitle:
-      "Ce que PermiPath garantit aux étudiants (fidélité aux textes officiels, préséance de l’accord de 1968) et ce que coûte réellement son exécution sur l’API Mistral.",
+      "Ce que PermiPath garantit aux étudiants (fidélité aux textes officiels, préséance de l’accord de 1968, outils connectés) et ce que coûte réellement son exécution sur l’API Mistral (answer.v8).",
     kpiFaithfulness: "Fidélité vérifiée",
     kpiFaithfulnessHint: (sup: number, tot: number, delta: string) =>
       `${sup}/${tot} phrases validées par juge indépendant (${delta})`,
@@ -168,20 +168,20 @@ const COPY = {
     optCachedNote: "Entrée cachée à 0,15 $/M (-90 % sur le prompt fixe)",
     optDeepSeekFlash: "Mistral UE · deepseek-v4-1-flash-1017",
     optDeepSeekFlashNote: (faith: string) => `${faith} de fidélité · 87,5 % comportement · ~5× moins cher`,
-    optSmall: "Option économique · mistral-small-2603",
+    optSmall: "Option économique · mistral-small-latest",
     optSmallNote: (faith: string) => `${faith} de fidélité · ~10× moins cher`,
     exceedsCap: (cap: number) => `Dépasse le plafond actuel de ${cap.toFixed(0)} €/mois`,
     withinCap: (cap: number) => `Sous le plafond de ${cap.toFixed(0)} €/mois`,
 
-    qualitySectionTitle: "2. Progression de la qualité (avant → après)",
+    qualitySectionTitle: "2. Benchmarks de qualité (dernier run jugé vs baseline)",
     qualitySectionSub:
-      "Mesurée sur le jeu de référence v1 (32 questions officielles, dont 7 cas régis par l’accord franco-algérien de 1968).",
-    v7NoteTitle: "Prompt en production : answer.v7",
+      "Mesurés sur le jeu de référence v1 (32 questions officielles, dont 7 cas régis par l’accord franco-algérien de 1968). La production actuelle tourne en answer.v8.",
+    v7NoteTitle: "Prompt en production : answer.v8",
     v7NoteBody:
-      "Les benchmarks jugés ci-dessous correspondent à la dernière campagne complète (answer.v5, 29/11/2026). La production utilise désormais answer.v7 (sections structurées, suivi multi-tours, détection automatique de la langue) avec les mêmes garde-fous mécaniques de citation.",
+      "Les benchmarks jugés ci-dessous correspondent à la dernière campagne complète (answer.v5/v7, 29/11–03/12/2026). La production utilise désormais answer.v8 (sections structurées, suivi multi-tours, extraction d’intentions silencieuse, outils : salaire, employeur, métiers en tension, préfecture) avec les mêmes garde-fous mécaniques de citation.",
     retrievalCardTitle: "Recherche de sources (Retrieval)",
     retrievalBefore: "Baseline Service-Public (bge-m3)",
-    retrievalAfter: "Hybride + préséance + diversité (prod)",
+    retrievalAfter: "Hybride + préséance + diversité + plafond par source (prod)",
     agentCardTitle: "Fidélité des réponses par modèle",
     prodBadge: "Production UE",
     evalOnlyBadge: "Éval uniquement",
@@ -202,18 +202,19 @@ const COPY = {
     methodTitle: "Méthodologie, garde-fous & confidentialité",
     methodItems: [
       "Jeu de référence v1 : 32 questions vérifiées (24 réponses, 3 refus hors périmètre, 3 orientations urgentes, 2 abstentions), dont 7 cas relevant de l’accord franco-algérien de 1968.",
-      "Juge indépendant : chaque phrase est contrôlée par mistral-large-4-0 face aux extraits officiels cités (modèle distinct de mistral-medium-2604).",
-      "Garde-fous de coût : limite de 20 questions/jour par visiteur (hash salé quotidien de l’IP) et coupure automatique au plafond mensuel configuré.",
-      "Confidentialité stricte : aucune question ni réponse n’est enregistrée en base ; deepseek-chat n’apparaît qu’en comparaison hors ligne.",
+      "Juge indépendant : chaque phrase est contrôlée par mistral-large-4-0 face aux extraits officiels cités (modèle distinct du modèle de production).",
+      "Architecture actuelle (answer.v8) : graphe RAG hybride (FTS + vectoriel + préséance 1968) + outils connectés (seuils salariaux, annuaire entreprises DINUM, métiers en tension par région, préfecture compétente) + extraction d’intentions multi-tours.",
+      "Garde-fous de coût : limite quotidienne par visiteur (hash salé de l’IP) et coupure automatique au plafond mensuel configuré.",
+      "Confidentialité stricte : aucune question ni réponse n’est enregistrée en base ; seuls les métadonnées (latence, tokens, drapeaux d’eval) sont journalisées.",
     ],
   },
   en: {
     navAsk: "Ask a question",
     navMetrics: "Metrics & Costs",
-    stackBadge: "EU Production · Zero stored queries",
+    stackBadge: "EU Production · answer.v8 · Zero stored queries",
     title: "Verified quality & real running costs",
     subtitle:
-      "What PermiPath guarantees for students (article-level faithfulness, 1968 Algerian Agreement precedence) and what it actually costs to run on the Mistral API.",
+      "What PermiPath guarantees for students (article-level faithfulness, 1968 Algerian Agreement precedence, connected tools) and what it actually costs to run on the Mistral API (answer.v8).",
     kpiFaithfulness: "Verified faithfulness",
     kpiFaithfulnessHint: (sup: number, tot: number, delta: string) =>
       `${sup}/${tot} sentences verified by independent judge (${delta})`,
@@ -266,20 +267,20 @@ const COPY = {
     optCachedNote: "Cached input at $0.15/M (90% off static instructions)",
     optDeepSeekFlash: "Mistral EU · deepseek-v4-1-flash-1017",
     optDeepSeekFlashNote: (faith: string) => `${faith} faithfulness · 87.5% behaviour · ~5× cheaper`,
-    optSmall: "Economy option · mistral-small-2603",
+    optSmall: "Economy option · mistral-small-latest",
     optSmallNote: (faith: string) => `${faith} faithfulness · ~10× cheaper`,
     exceedsCap: (cap: number) => `Exceeds current €${cap.toFixed(0)}/mo cap`,
     withinCap: (cap: number) => `Within €${cap.toFixed(0)}/mo cap`,
 
-    qualitySectionTitle: "2. How quality improved (before → after)",
+    qualitySectionTitle: "2. Quality benchmarks (latest judged run vs baseline)",
     qualitySectionSub:
-      "Measured on golden set v1 (32 verified official questions, including 7 Algerian 1968 Agreement precedence cases).",
-    v7NoteTitle: "Production prompt: answer.v7",
+      "Measured on golden set v1 (32 verified official questions, including 7 Algerian 1968 Agreement precedence cases). Current production runs answer.v8.",
+    v7NoteTitle: "Production prompt: answer.v8",
     v7NoteBody:
-      "The judged benchmarks below come from the latest full golden-v1 run (answer.v5, 2026-11-29). Production now runs answer.v7 (structured sections, multi-turn history, prompt language auto-detection) with the same mechanical citation checks.",
+      "The judged benchmarks below come from the latest full golden-v1 run (answer.v5/v7, 2026-11-29 to 2026-12-03). Production now runs answer.v8 (structured sections, multi-turn history, silent intent extraction, tools: salary, employer, shortage occupations, prefecture) with the same mechanical citation checks.",
     retrievalCardTitle: "Official source retrieval",
     retrievalBefore: "Pre-vectorised Service-Public baseline (bge-m3)",
-    retrievalAfter: "Hybrid + precedence + per-source cap (prod)",
+    retrievalAfter: "Hybrid + precedence + per-source cap + case law (prod)",
     agentCardTitle: "Answer faithfulness by model",
     prodBadge: "EU Production",
     evalOnlyBadge: "Eval-only",
@@ -300,9 +301,10 @@ const COPY = {
     methodTitle: "Methodology, guardrails & privacy",
     methodItems: [
       "Golden set v1: 32 verified items (24 answers, 3 out-of-scope refusals, 3 urgent referrals, 2 abstentions), including 7 cases governed by the 1968 Franco-Algerian Agreement.",
-      "Independent judge: every answer sentence is checked by mistral-large-4-0 against the exact official excerpts it cites (separate from mistral-medium-2604).",
-      "Cost guardrails: 20 questions/day per visitor (daily salted IP hash) and automatic pause when monthly spend hits the configured cap.",
-      "Strict privacy: no question or answer text is stored in Postgres; deepseek-chat is shown for offline evaluation comparison only.",
+      "Independent judge: every answer sentence is checked by mistral-large-4-0 against the exact official excerpts it cites (separate from the production model).",
+      "Current architecture (answer.v8): hybrid RAG graph (FTS + vector + 1968 precedence) + connected tools (salary thresholds, DINUM company directory, shortage occupations by region, competent prefecture) + multi-turn intent extraction.",
+      "Cost guardrails: daily per-visitor question limit (salted IP hash) and automatic pause when monthly spend hits the configured cap.",
+      "Strict privacy: no question or answer text is stored in Postgres; only metadata (latency, tokens, eval flags) is logged.",
     ],
   },
 } as const;
@@ -388,9 +390,12 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
   const prodRet =
     data.retrieval.find((r) => r.production) ?? data.retrieval[data.retrieval.length - 1];
   const baseAgent = data.agent[0];
-  const prodAgent = data.agent.find((a) => a.production) ?? data.agent[data.agent.length - 1];
+  const prodAgent =
+    data.agent.find((a) => a.production) ??
+    data.agent.find((a) => a.model === "mistral-medium-2604") ??
+    data.agent[data.agent.length - 1];
   const smallAgent =
-    [...data.agent].reverse().find((a) => a.model === "mistral-small-2603") ?? baseAgent;
+    [...data.agent].reverse().find((a) => a.model?.startsWith("mistral-small")) ?? baseAgent;
   const deepSeekFlashAgent = data.agent.find((a) => a.model === "deepseek-v4-1-flash-1017");
 
   // Derive per-question token footprint from live Postgres data when available, else fallback.
@@ -516,7 +521,7 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
         <header className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-medium text-blue-700 dark:border-blue-900/70 dark:bg-blue-950/60 dark:text-blue-300">
-              {usage ? `${usage.model} · ${usage.prompt_version}` : "mistral-medium-2604 · answer.v7"}
+              {usage ? `${usage.model} · ${usage.prompt_version}` : "mistral-medium-2604 · answer.v8"}
             </span>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:border-emerald-900/70 dark:bg-emerald-950/60 dark:text-emerald-300">
               {t.stackBadge}
@@ -805,7 +810,7 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
 
                   <div className="flex items-center justify-between rounded-xl border border-slate-300/90 bg-slate-50/70 px-3 py-2.5 dark:border-zinc-800 dark:bg-zinc-950/60">
                     <span className="font-mono font-medium text-slate-800 dark:text-zinc-200">
-                      mistral-small-2603
+                      mistral-small-latest
                     </span>
                     <span className="font-mono text-slate-700 dark:text-zinc-300">
                       $0.15 / $0.60 {t.perMillion}
