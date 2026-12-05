@@ -1,6 +1,6 @@
 """`GET /usage`: aggregate token usage and estimated Mistral API spend from `query_logs`.
 
-Privacy (CLAUDE.md, rule 5): returns only aggregate counts, token totals, average latency and
+Privacy (AGENTS.md, rule 5): returns only aggregate counts, token totals, average latency and
 cost estimates. Never exposes individual requests, visitor hashes or question text.
 """
 

@@ -1,10 +1,10 @@
-"""Prompt-injection and jailbreak detection (CLAUDE.md, rule 10; build step 7).
+"""Prompt-injection and jailbreak detection (AGENTS.md, rule 10; build step 7).
 
 Checks a user question before retrieval and model invocation for common injection patterns in
 French and English: instruction overrides, system-prompt exfiltration, persona hijacking,
 control-delimiter spoofing, and attempts to suppress disclaimers or citations.
 
-The input text is never stored (CLAUDE.md, rule 5).
+The input text is never stored (AGENTS.md, rule 5).
 """
 
 import re

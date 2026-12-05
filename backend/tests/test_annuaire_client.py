@@ -7,7 +7,12 @@ import httpx2
 import pytest
 
 from ingestion.annuaire.check import EXIT_OK, main
-from ingestion.annuaire.client import AnnuaireApiError, AnnuaireClient
+from ingestion.annuaire.client import (
+    FRENCH_REGIONS,
+    AnnuaireApiError,
+    AnnuaireClient,
+    _normalize_region_key,
+)
 
 _VAUCLUSE_RECORD: dict[str, Any] = {
     "id": "55e56746-59d1-4cb5-8b4a-136171fb5784",
@@ -93,6 +98,7 @@ def test_search_communes_by_postal_and_name() -> None:
                         "nom": "Avignon",
                         "code": "84007",
                         "codeDepartement": "84",
+                        "codeRegion": "93",
                         "codesPostaux": ["84000", "84140"],
                     }
                 ],
@@ -115,9 +121,11 @@ def test_search_communes_by_postal_and_name() -> None:
         assert len(by_postal) == 1
         assert by_postal[0].code == "84007"
         assert by_postal[0].postal_codes == ("84000", "84140")
+        assert by_postal[0].region_code == "93"
 
         by_name = client.search_communes("Lyon")
         assert by_name[0].code == "69123"
+        assert by_name[0].region_code is None
 
 
 def test_resolve_standard_prefecture_parses_real_opendatasoft_shape() -> None:
@@ -400,3 +408,12 @@ def test_check_cli_runs_end_to_end(capsys: pytest.CaptureFixture[str]) -> None:
     out = capsys.readouterr().out
     assert "Préfecture - Vaucluse" in out
     assert "Prendre-un-rendez-vous-en-ligne" in out
+
+
+def test_french_regions_covers_all_18_regions_with_normalized_aliases() -> None:
+    assert len({code for code, _ in FRENCH_REGIONS.values()}) == 18
+    assert FRENCH_REGIONS[_normalize_region_key("Île-de-France")] == ("11", "Île-de-France")
+    assert FRENCH_REGIONS[_normalize_region_key("paca")] == ("93", "Provence-Alpes-Côte d'Azur")
+    auvergne = _normalize_region_key("Auvergne-Rhône-Alpes")
+    assert FRENCH_REGIONS[auvergne] == ("84", "Auvergne-Rhône-Alpes")
+    assert FRENCH_REGIONS[_normalize_region_key("La Réunion")] == ("04", "La Réunion")

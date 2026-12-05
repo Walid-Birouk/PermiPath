@@ -127,7 +127,14 @@ class SalaryThresholdTool:
             if params.period == "monthly"
             else round(params.gross_amount / 12.0, 2)
         )
-        annual_gross = round(monthly_gross * 12.0, 2)
+        # An annual input is compared against annual thresholds as given: the
+        # annual -> monthly -> annual round trip can drift by a few cents and flip
+        # the verdict at a threshold boundary.
+        annual_gross = (
+            round(params.gross_amount, 2)
+            if params.period == "annual"
+            else round(monthly_gross * 12.0, 2)
+        )
         cache_key = f"gross:{monthly_gross:.2f}:cadre:{int(params.cadre)}"
 
         def _fetch(now: datetime) -> dict[str, Any]:

@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+
 import { Lang, ToolCard } from "./i18n";
 
 interface ToolCardsProps {
@@ -24,6 +26,14 @@ function asNumber(v: unknown): number | null {
 
 function asBool(v: unknown): boolean | null {
   return typeof v === "boolean" ? v : null;
+}
+
+function normalizeLabel(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .trim();
 }
 
 function formatEur(n: number | null, lang: Lang): string {
@@ -57,10 +67,10 @@ export function ToolCards({ cards, lang }: ToolCardsProps) {
           return (
             <div
               key={`${tool}-${idx}`}
-              className="rounded-xl border border-indigo-200/90 bg-indigo-50/40 p-3.5 text-xs dark:border-indigo-900/60 dark:bg-indigo-950/20"
+              className="rounded-xl border border-primary-200/90 bg-primary-50/40 p-3.5 text-xs dark:border-primary-900/60 dark:bg-primary-950/20"
             >
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <span className="font-semibold text-indigo-950 dark:text-indigo-200">
+                <span className="font-semibold text-primary-950 dark:text-primary-200">
                   {isFr ? "Simulateur salaire & seuils (URSSAF)" : "Salary & threshold check (URSSAF)"}
                 </span>
                 {sourceUrl && (
@@ -68,7 +78,7 @@ export function ToolCards({ cards, lang }: ToolCardsProps) {
                     href={sourceUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-[11px] font-medium text-indigo-700 hover:underline dark:text-indigo-300"
+                    className="text-[11px] font-medium text-primary-700 hover:underline dark:text-primary-300"
                   >
                     mon-entreprise.urssaf.fr ↗
                   </a>
@@ -146,10 +156,10 @@ export function ToolCards({ cards, lang }: ToolCardsProps) {
           return (
             <div
               key={`${tool}-${idx}`}
-              className="rounded-xl border border-indigo-200/90 bg-indigo-50/40 p-3.5 text-xs dark:border-indigo-900/60 dark:bg-indigo-950/20"
+              className="rounded-xl border border-primary-200/90 bg-primary-50/40 p-3.5 text-xs dark:border-primary-900/60 dark:bg-primary-950/20"
             >
               <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-                <span className="font-semibold text-indigo-950 dark:text-indigo-200">
+                <span className="font-semibold text-primary-950 dark:text-primary-200">
                   {isFr ? "Entreprise vérifiée (DINUM)" : "Verified employer (DINUM)"}
                 </span>
                 {sourceUrl && (
@@ -157,7 +167,7 @@ export function ToolCards({ cards, lang }: ToolCardsProps) {
                     href={sourceUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-[11px] font-medium text-indigo-700 hover:underline dark:text-indigo-300"
+                    className="text-[11px] font-medium text-primary-700 hover:underline dark:text-primary-300"
                   >
                     annuaire-entreprises.data.gouv.fr ↗
                   </a>
@@ -182,7 +192,7 @@ export function ToolCards({ cards, lang }: ToolCardsProps) {
                   </span>
                 )}
                 {isJei && (
-                  <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-medium text-blue-900 dark:bg-blue-950/60 dark:text-blue-200">
+                  <span className="rounded-full bg-primary-100 px-2 py-0.5 text-[10px] font-medium text-primary-900 dark:bg-primary-950/60 dark:text-primary-200">
                     JEI
                   </span>
                 )}
@@ -196,129 +206,180 @@ export function ToolCards({ cards, lang }: ToolCardsProps) {
           );
         }
 
-        if (tool === "lookup_diploma_rncp") {
-          const title = asString(card.diploma_title) ?? asString(card.rncp_code) ?? "—";
-          const institution = asString(card.institution);
-          const level = asString(card.level);
-          const receMatch = asBool(card.rece_d422_13_match);
-
-          return (
-            <div
-              key={`${tool}-${idx}`}
-              className="rounded-xl border border-indigo-200/90 bg-indigo-50/40 p-3.5 text-xs dark:border-indigo-900/60 dark:bg-indigo-950/20"
-            >
-              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-                <span className="font-semibold text-indigo-950 dark:text-indigo-200">
-                  {isFr ? "Diplôme / RNCP (MESR)" : "Diploma / RNCP (MESR)"}
-                </span>
-                {sourceUrl && (
-                  <a
-                    href={sourceUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-[11px] font-medium text-indigo-700 hover:underline dark:text-indigo-300"
-                  >
-                    {isFr ? "Source officielle" : "Official source"} ↗
-                  </a>
-                )}
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-semibold text-slate-900 dark:text-zinc-100">{title}</span>
-                {receMatch !== null && (
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                      receMatch
-                        ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200"
-                        : "bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200"
-                    }`}
-                  >
-                    {receMatch
-                      ? isFr
-                        ? "Compatible RECE (D. 422-13)"
-                        : "RECE eligible (D. 422-13)"
-                      : isFr
-                        ? "À vérifier (D. 422-13)"
-                        : "Verify eligibility (D. 422-13)"}
-                  </span>
-                )}
-              </div>
-              <div className="mt-1 flex flex-wrap gap-3 text-[11px] text-slate-700 dark:text-zinc-400">
-                {institution && <span>{institution}</span>}
-                {level && <span>{level}</span>}
-              </div>
-            </div>
-          );
-        }
 
         if (tool === "lookup_job_tension") {
-          const rome = asString(card.rome_code) ?? "—";
-          const jobLabel = asString(card.job_label);
-          const inTension = asBool(card.in_tension);
-          const regions = Array.isArray(card.matching_regions)
-            ? (card.matching_regions as Array<{ code?: string; name?: string }>)
-            : [];
-
-          return (
-            <div
-              key={`${tool}-${idx}`}
-              className="rounded-xl border border-indigo-200/90 bg-indigo-50/40 p-3.5 text-xs dark:border-indigo-900/60 dark:bg-indigo-950/20"
-            >
-              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-                <span className="font-semibold text-indigo-950 dark:text-indigo-200">
-                  {isFr ? "Métiers en tension (Arrêté 21 mai 2025)" : "Shortage occupation check"}
-                </span>
-                {sourceUrl && (
-                  <a
-                    href={sourceUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-[11px] font-medium text-indigo-700 hover:underline dark:text-indigo-300"
-                  >
-                    legifrance.gouv.fr ↗
-                  </a>
-                )}
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded bg-slate-200/80 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-800 dark:bg-zinc-800 dark:text-zinc-200">
-                  ROME {rome}
-                </span>
-                {jobLabel && (
-                  <span className="font-semibold text-slate-900 dark:text-zinc-100">
-                    {jobLabel}
-                  </span>
-                )}
-                {inTension !== null && (
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                      inTension
-                        ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200"
-                        : "bg-slate-200 text-slate-800 dark:bg-zinc-800 dark:text-zinc-300"
-                    }`}
-                  >
-                    {inTension
-                      ? isFr
-                        ? "En tension"
-                        : "In shortage"
-                      : isFr
-                        ? "Non listé en tension"
-                        : "Not listed in shortage"}
-                  </span>
-                )}
-              </div>
-              {regions.length > 0 && (
-                <div className="mt-1.5 text-[11px] text-slate-700 dark:text-zinc-400">
-                  {regions
-                    .map((r) => r.name || r.code)
-                    .filter(Boolean)
-                    .join(", ")}
-                </div>
-              )}
-            </div>
-          );
+          return <JobTensionCard key={`${tool}-${idx}`} card={card} isFr={isFr} sourceUrl={sourceUrl} />;
         }
 
         return null;
       })}
     </section>
+  );
+}
+
+interface TensionJobRow {
+  rome_code?: string;
+  fap_code?: string;
+  job_label?: string;
+  region_code?: string;
+  region_name?: string;
+}
+
+function JobTensionCard({
+  card,
+  isFr,
+  sourceUrl,
+}: {
+  card: ToolCard;
+  isFr: boolean;
+  sourceUrl: string | null;
+}) {
+  const [filter, setFilter] = useState("");
+  const mode = asString(card.mode) ?? "exact_rome";
+
+  const shell =
+    "rounded-xl border border-primary-200/90 bg-primary-50/40 p-3.5 text-xs dark:border-primary-900/60 dark:bg-primary-950/20";
+  const title = isFr ? "Métiers en tension (Arrêté 21 mai 2025)" : "Shortage occupations (Order of 21 May 2025)";
+
+  const header = (
+    <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+      <span className="font-semibold text-primary-950 dark:text-primary-200">{title}</span>
+      {sourceUrl && (
+        <a
+          href={sourceUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-[11px] font-medium text-primary-700 hover:underline dark:text-primary-300"
+        >
+          legifrance.gouv.fr ↗
+        </a>
+      )}
+    </div>
+  );
+
+  if (mode === "exact_rome") {
+    const rome = asString(card.rome_code) ?? "—";
+    const jobLabel = asString(card.job_label);
+    const inTension = asBool(card.in_tension);
+    const regions = Array.isArray(card.matching_regions)
+      ? (card.matching_regions as Array<{ code?: string; name?: string }>)
+      : [];
+    return (
+      <div className={shell}>
+        {header}
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded bg-slate-200/80 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-800 dark:bg-zinc-800 dark:text-zinc-200">
+            ROME {rome}
+          </span>
+          {jobLabel && (
+            <span className="font-semibold text-slate-900 dark:text-zinc-100">{jobLabel}</span>
+          )}
+          {inTension !== null && (
+            <span
+              className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                inTension
+                  ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200"
+                  : "bg-slate-200 text-slate-800 dark:bg-zinc-800 dark:text-zinc-300"
+              }`}
+            >
+              {inTension
+                ? isFr
+                  ? "En tension"
+                  : "In shortage"
+                : isFr
+                  ? "Non listé en tension"
+                  : "Not listed in shortage"}
+            </span>
+          )}
+        </div>
+        {regions.length > 0 && (
+          <div className="mt-1.5 text-[11px] text-slate-700 dark:text-zinc-400">
+            {regions
+              .map((r) => r.name || r.code)
+              .filter(Boolean)
+              .join(", ")}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const jobs = Array.isArray(card.jobs) ? (card.jobs as TensionJobRow[]) : [];
+  const closest = Array.isArray(card.closest_matches)
+    ? (card.closest_matches as TensionJobRow[])
+    : [];
+  const query = asString(card.job_query);
+  const regionName = asString(card.region_name);
+  const totalCount = asNumber(card.total_count) ?? asNumber(card.match_count) ?? jobs.length;
+  const normalizedFilter = normalizeLabel(filter);
+  const visible = normalizedFilter
+    ? jobs.filter((j) => normalizeLabel(j.job_label ?? "").includes(normalizedFilter))
+    : jobs;
+
+  return (
+    <div className={shell}>
+      {header}
+      <div className="flex flex-wrap items-center gap-2">
+        {mode === "search_job" && query && (
+          <span className="rounded bg-slate-200/80 px-1.5 py-0.5 text-[10px] font-semibold text-slate-800 dark:bg-zinc-800 dark:text-zinc-200">
+            « {query} »
+          </span>
+        )}
+        {mode === "list_region" && regionName && (
+          <span className="rounded bg-slate-200/80 px-1.5 py-0.5 text-[10px] font-semibold text-slate-800 dark:bg-zinc-800 dark:text-zinc-200">
+            {regionName}
+          </span>
+        )}
+        <span className="rounded-full bg-primary-100 px-2 py-0.5 text-[10px] font-medium text-primary-900 dark:bg-primary-950/60 dark:text-primary-200">
+          {isFr
+            ? `${totalCount} métier${totalCount > 1 ? "s" : ""} en tension`
+            : `${totalCount} shortage occupation${totalCount > 1 ? "s" : ""}`}
+        </span>
+      </div>
+      {jobs.length > 0 && (
+        <>
+          <input
+            type="text"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            placeholder={isFr ? "Filtrer les métiers…" : "Filter jobs…"}
+            aria-label={isFr ? "Filtrer les métiers" : "Filter jobs"}
+            className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-500 focus:border-primary-500 focus:outline-none dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
+          />
+          <ul className="mt-1.5 flex max-h-56 flex-col gap-1 overflow-y-auto">
+            {visible.slice(0, 50).map((j, i) => (
+              <li key={`${j.rome_code ?? "r"}-${i}`} className="flex items-baseline gap-2">
+                <span className="shrink-0 font-mono text-[10px] text-slate-600 dark:text-zinc-400">
+                  {j.rome_code ?? ""}
+                </span>
+                <span className="text-slate-800 dark:text-zinc-200">{j.job_label ?? ""}</span>
+              </li>
+            ))}
+            {visible.length === 0 && (
+              <li className="text-slate-600 dark:text-zinc-400">
+                {isFr ? "Aucun métier ne correspond au filtre." : "No job matches the filter."}
+              </li>
+            )}
+          </ul>
+        </>
+      )}
+      {jobs.length === 0 && closest.length > 0 && (
+        <div className="mt-2">
+          <div className="text-[11px] font-medium text-slate-700 dark:text-zinc-400">
+            {isFr ? "Métiers les plus proches listés :" : "Closest listed occupations:"}
+          </div>
+          <ul className="mt-1 flex flex-col gap-1">
+            {closest.map((j, i) => (
+              <li key={`c-${j.rome_code ?? "r"}-${i}`} className="flex items-baseline gap-2">
+                <span className="shrink-0 font-mono text-[10px] text-slate-600 dark:text-zinc-400">
+                  {j.rome_code ?? ""}
+                </span>
+                <span className="text-slate-800 dark:text-zinc-200">{j.job_label ?? ""}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
   );
 }

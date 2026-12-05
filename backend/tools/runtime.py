@@ -93,7 +93,12 @@ def safe_url(
     raw: Any,
     allowed_suffixes: tuple[str, ...] = ALLOWED_OFFICIAL_SUFFIXES,
 ) -> str | None:
-    """Allow only `https://` URLs whose host matches the official domain allowlist."""
+    """Allow only `https://` URLs whose host matches the official domain allowlist.
+
+    A suffix matches only at a label boundary: the host equals the suffix or ends with
+    `"." + suffix`. A plain `endswith` would accept lookalike hosts such as
+    `evil-service-public.fr` or `xlegifrance.gouv.fr`.
+    """
     if not raw or not isinstance(raw, str):
         return None
     candidate = clean_text(raw, max_len=500)
@@ -101,7 +106,7 @@ def safe_url(
     if parsed.scheme != "https" or not parsed.hostname:
         return None
     host = parsed.hostname.lower()
-    if any(host == s.lstrip(".") or host.endswith(s) for s in allowed_suffixes):
+    if any(host == s.lstrip(".") or host.endswith(f".{s.lstrip('.')}") for s in allowed_suffixes):
         return candidate
     return None
 

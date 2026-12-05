@@ -4,7 +4,7 @@
 - `full` (local development, evaluation runs): structure, timings, model, tokens, and inputs and
   outputs (question, prompt, answer, chunk texts).
 - `metadata` (production traffic): structure, timings, model, tokens and allowlisted metadata;
-  no text (CLAUDE.md, rule 5).
+  no text (AGENTS.md, rule 5).
 
 In `metadata` mode text is not passed to the SDK (`rag.tracing.text`), and `metadata_only_mask`
 deletes, at export, every OpenTelemetry attribute that is not on an allowlist: an attribute added

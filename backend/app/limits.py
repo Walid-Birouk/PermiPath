@@ -2,7 +2,7 @@
 
 Visitor: `HMAC(daily_key, client IP)` with `daily_key = HMAC(secret, day)`. The raw IP is never
 stored; a hash cannot be linked to the same visitor on another day; counters of past days are
-deleted on every write (CLAUDE.md, rule 5).
+deleted on every write (AGENTS.md, rule 5).
 
 Spend: tokens of the current month in `query_logs` (prompt, completion and query-embedding
 tokens) times the configured list prices. Prices are in USD and counted 1:1 as EUR, which

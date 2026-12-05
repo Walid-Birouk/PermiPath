@@ -1,6 +1,6 @@
 # User-facing fixed texts: notices and the refuse / handoff / abstain responses (FR, EN).
 #
-# Wording approved by the maintainer (CLAUDE.md, "Things only Walid does"); changes need his
+# Wording approved by the maintainer (AGENTS.md, "Things only Walid does"); changes need his
 # approval again.
 # No legal figures (rule 6) and no links other than official ones already in the index.
 
@@ -61,11 +61,12 @@ responses:
       school's international office without delay.
   abstain:
     fr: >-
-      Je n'ai pas de source officielle pour répondre à cette question. Consultez la page
-      officielle indiquée ci-dessous ou le site de votre préfecture.
+      Je n'ai pas trouvé de source officielle qui réponde directement à cette question. La page
+      la plus proche est indiquée ci-dessous à titre indicatif — précisez votre demande et je
+      vous orienterai vers la bonne source.
     en: >-
-      I don't have an official source for this. See the official page below or your
-      prefecture's website.
+      I couldn't find an official source that directly answers this. The closest page is shown
+      below for reference — please clarify your request and I'll point you to the right source.
 
 topics:
   asylum: {fr: "asile", en: "asylum"}

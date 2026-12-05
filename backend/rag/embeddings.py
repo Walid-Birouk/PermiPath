@@ -1,4 +1,4 @@
-"""Text embeddings behind a provider interface (CLAUDE.md, Stack: Mistral behind a thin
+"""Text embeddings behind a provider interface (AGENTS.md, Stack: Mistral behind a thin
 provider interface). Used by ingestion to fill `chunks.embedding` and, later, by retrieval to
 embed queries with the same model.
 
