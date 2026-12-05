@@ -323,10 +323,21 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         help="path for the cross-judge disagreement markdown sheet",
     )
+    parser.add_argument(
+        "--ids",
+        help="comma-separated golden ids; run only this subset (quick slice between full runs)",
+    )
     args = parser.parse_args(argv)
 
     golden = load_golden_set(set_path(args.set))
     selected = [i for i in golden.items if args.include_drafts or i.verified]
+    if args.ids:
+        wanted = [token.strip() for token in args.ids.split(",") if token.strip()]
+        known = {i.id for i in selected}
+        unknown = [i for i in wanted if i not in known]
+        if unknown:
+            raise SystemExit(f"unknown or unselected ids: {', '.join(unknown)}")
+        selected = [i for i in selected if i.id in set(wanted)]
     tracing = build_tracing("full") if args.trace else OFF
     settings = get_settings()
     if args.provider == "deepseek":
@@ -437,7 +448,12 @@ def main(argv: list[str] | None = None) -> int:
     report = {
         "schema": REPORT_SCHEMA,
         "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
-        "set": {"name": args.set, "version": golden.version, "items": len(selected)},
+        "set": {
+            "name": args.set,
+            "version": golden.version,
+            "items": len(selected),
+            "slice": [i.id for i in selected] if args.ids else None,
+        },
         "agent": {
             "answer_provider": args.provider,
             "answer_model": answer_model,

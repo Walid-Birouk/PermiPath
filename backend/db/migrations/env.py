@@ -10,7 +10,10 @@ from db.models import Base
 
 config = context.config
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    # Keep already-created loggers (rag.*, tools.*) enabled: the default
+    # `disable_existing_loggers=True` permanently silences them, which leaks into
+    # pytest's caplog assertions in later tests (seen only in CI where migrations run).
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 config.set_main_option("sqlalchemy.url", get_settings().database_url)
 target_metadata = Base.metadata

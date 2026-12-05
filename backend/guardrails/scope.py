@@ -1,6 +1,6 @@
 """Routes a question before retrieval: in scope, out of scope (refuse) or handoff.
 
-Categories follow CLAUDE.md, Scope.
+Categories follow AGENTS.md, Scope.
 
 Rules are explicit keyword patterns (French and English), checked in this order:
 

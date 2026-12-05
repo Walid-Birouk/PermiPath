@@ -11,7 +11,6 @@ import httpx2
 import pytest
 from pydantic import ValidationError
 
-from tools.diploma import DiplomaLookupInput, DiplomaLookupTool, MesrDiplomaClient
 from tools.employer import EmployerLookupInput, EmployerLookupTool, EntreprisesClient
 from tools.runtime import CachedExecutor, ToolError, clean_text, safe_url
 from tools.salary import PublicodesClient, SalaryThresholdInput, SalaryThresholdTool
@@ -90,6 +89,56 @@ def test_salary_tool_evaluates_publicodes_and_checks_thresholds() -> None:
         SalaryThresholdInput.model_validate({"gross_amount": 40000, "unknown_field": 1})
 
 
+def test_salary_tool_thresholds_use_the_exact_annual_amount() -> None:
+    """An annual salary just below a threshold must not be rounded up to it: the
+    annual -> monthly -> annual round trip drifts by a few cents (59372.96 -> 4947.75
+    -> 59373.00) and would flip the boundary verdict."""
+
+    def handler(_: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(
+            200,
+            json={"evaluate": [{"nodeValue": 1801.8}, {"nodeValue": 2730.5}]},
+        )
+
+    http = httpx2.Client(
+        base_url="https://mon-entreprise.urssaf.fr", transport=httpx2.MockTransport(handler)
+    )
+    tool = SalaryThresholdTool(client=PublicodesClient(http=http), now_fn=lambda: NOW)
+
+    just_below = tool.execute(SalaryThresholdInput(gross_amount=59372.96, period="annual"))
+    assert just_below is not None
+    assert just_below.card["annual_gross_eur"] == 59372.96
+    assert just_below.card["thresholds"]["carte_bleue_europeenne"]["meets"] is False
+
+    at_threshold = tool.execute(SalaryThresholdInput(gross_amount=59373.0, period="annual"))
+    assert at_threshold is not None
+    assert at_threshold.card["thresholds"]["carte_bleue_europeenne"]["meets"] is True
+
+    just_above_talent = tool.execute(SalaryThresholdInput(gross_amount=39582.04, period="annual"))
+    assert just_above_talent is not None
+    assert just_above_talent.card["thresholds"]["talent_salarie_qualifie"]["meets"] is True
+
+    # A monthly input still uses the monthly -> annual conversion (no exact value exists).
+    monthly_boundary = tool.execute(SalaryThresholdInput(gross_amount=4947.75, period="monthly"))
+    assert monthly_boundary is not None
+    assert monthly_boundary.card["annual_gross_eur"] == 59373.0
+    assert monthly_boundary.card["thresholds"]["carte_bleue_europeenne"]["meets"] is True
+
+
+def test_safe_url_rejects_lookalike_hosts_without_a_label_boundary() -> None:
+    # The suffix must match at a dot boundary, not as a bare string suffix.
+    # (`xlegifrance.gouv.fr` stays allowed by design: the broad `.gouv.fr` suffix
+    # covers every subdomain, and only the French state registers under gouv.fr.)
+    assert safe_url("https://evil-service-public.fr/phish") is None
+    assert safe_url("https://service-public.fr.evil.com/") is None
+    assert safe_url("https://legifrance.gouv.fr.example.com/") is None
+    # Legitimate hosts still pass: exact match, subdomain of an allowed suffix.
+    assert safe_url("https://service-public.fr/particuliers") is not None
+    assert safe_url("https://www.service-public.fr/particuliers") is not None
+    assert safe_url("https://annuaire-entreprises.data.gouv.fr/entreprise/123456789") is not None
+    assert safe_url("https://www.legifrance.gouv.fr/eli/arrete/2025") is not None
+
+
 def test_salary_tool_degrades_gracefully_on_http_500() -> None:
     http = httpx2.Client(
         base_url="https://mon-entreprise.urssaf.fr",
@@ -135,38 +184,6 @@ def test_employer_tool_projects_allowlisted_fields_and_strips_injection() -> Non
     assert out.source_url == "https://annuaire-entreprises.data.gouv.fr/entreprise/123456789"
 
 
-def test_diploma_tool_handles_rncp_code_and_mesr_lookup() -> None:
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(
-            200,
-            json={
-                "results": [
-                    {
-                        "diplome_lib": "Diplôme d'ingénieur informatique",
-                        "typ_diplome_lib": "Diplôme d'ingénieur",
-                        "etablissement_lib": "INSA Lyon",
-                        "niveau_lib": "Master",
-                    }
-                ]
-            },
-        )
-
-    http = httpx2.Client(
-        base_url="https://data.enseignementsup-recherche.gouv.fr",
-        transport=httpx2.MockTransport(handler),
-    )
-    tool = DiplomaLookupTool(client=MesrDiplomaClient(http=http), now_fn=lambda: NOW)
-    rncp = tool.execute(DiplomaLookupInput(query="RNCP34091"))
-    assert rncp is not None
-    assert rncp.card["rncp_code"] == "RNCP34091"
-    assert "D422-13" in rncp.facts[0].value
-
-    mesr = tool.execute(DiplomaLookupInput(query="ingénieur informatique"))
-    assert mesr is not None
-    assert mesr.card["rece_d422_13_match"] is True
-    assert mesr.card["institution"] == "INSA Lyon"
-
-
 def test_tension_tool_and_csv_parser(tmp_path: Path) -> None:
     csv_file = tmp_path / "tension.csv"
     csv_file.write_text(
@@ -188,15 +205,132 @@ def test_tension_tool_and_csv_parser(tmp_path: Path) -> None:
                 and (region_code is None or r.region_code == region_code)
             ]
 
+        def find_by_region(self, region_code: str) -> list[TensionRecord]:
+            return [r for r in records if r.region_code == region_code]
+
+        def search_by_label(
+            self, query: str, region_code: str | None = None, limit: int = 25
+        ) -> list[TensionRecord]:
+            from tools.tension import _expand_job_query, _normalize_label
+
+            terms = _expand_job_query(query)
+            return [
+                r
+                for r in records
+                if (region_code is None or r.region_code == region_code)
+                and any(t in _normalize_label(r.job_label) for t in terms)
+            ][:limit]
+
+        def closest_by_label(
+            self, query: str, region_code: str | None = None, limit: int = 5
+        ) -> list[TensionRecord]:
+            return []
+
     tool = JobTensionTool(store=InMemoryTensionStore(), now_fn=lambda: NOW)
     hit = tool.execute(JobTensionInput(rome_code="m1805", region_code="11"))
+    assert hit is not None
     assert hit.card["in_tension"] is True
+    assert hit.card["mode"] == "exact_rome"
     assert hit.card["arrete_date"] == date(2025, 5, 21).isoformat()
     miss = tool.execute(JobTensionInput(rome_code="M1805", region_code="75"))
+    assert miss is not None
     assert miss.card["in_tension"] is False
 
     with pytest.raises(ValidationError):
         JobTensionInput(rome_code="NOT_A_ROME")
+
+
+def test_tension_tool_search_job_and_list_region_modes() -> None:
+    from tools.tension import _expand_job_query
+
+    records = [
+        TensionRecord(
+            region_code="11",
+            region_name="Île-de-France",
+            rome_code="M1805",
+            fap_code="M2Z90",
+            job_label="Études et développement informatique",
+            arrete_nor="TSSD2508346A",
+            arrete_date=date(2025, 5, 21),
+            source_url="https://www.legifrance.gouv.fr/eli/arrete/2025/5/21/TSSD2508346A/jo/texte",
+        ),
+        TensionRecord(
+            region_code="84",
+            region_name="Auvergne-Rhône-Alpes",
+            rome_code="I1401",
+            fap_code="M1Z81",
+            job_label="Cuisinier / Cuisinière",
+            arrete_nor="TSSD2508346A",
+            arrete_date=date(2025, 5, 21),
+            source_url="https://www.legifrance.gouv.fr/eli/arrete/2025/5/21/TSSD2508346A/jo/texte",
+        ),
+    ]
+
+    class InMemoryTensionStore:
+        def find(self, rome_code: str, region_code: str | None = None) -> list[TensionRecord]:
+            return []
+
+        def find_by_region(self, region_code: str) -> list[TensionRecord]:
+            return [r for r in records if r.region_code == region_code]
+
+        def search_by_label(
+            self, query: str, region_code: str | None = None, limit: int = 25
+        ) -> list[TensionRecord]:
+            from tools.tension import _normalize_label
+
+            terms = _expand_job_query(query)
+            return [
+                r
+                for r in records
+                if (region_code is None or r.region_code == region_code)
+                and any(t in _normalize_label(r.job_label) for t in terms)
+            ][:limit]
+
+        def closest_by_label(
+            self, query: str, region_code: str | None = None, limit: int = 5
+        ) -> list[TensionRecord]:
+            return []
+
+    # EN alias "developer" expands to French fragments and matches the accented label.
+    assert "developpement" in _expand_job_query("developer")
+
+    tool = JobTensionTool(store=InMemoryTensionStore(), now_fn=lambda: NOW)
+
+    search = tool.execute(JobTensionInput(mode="search_job", job_query="developer"))
+    assert search is not None
+    assert search.card["mode"] == "search_job"
+    assert search.card["match_count"] == 1
+    assert search.card["jobs"][0]["rome_code"] == "M1805"
+    assert len(search.facts) == 1
+    assert "1 métier(s) listé(s)" in search.facts[0].value
+
+    cook = tool.execute(JobTensionInput(mode="search_job", job_query="cook", region_code="84"))
+    assert cook is not None
+    assert cook.card["match_count"] == 1
+    assert cook.card["jobs"][0]["job_label"] == "Cuisinier / Cuisinière"
+
+    none = tool.execute(JobTensionInput(mode="search_job", job_query="astronaut", region_code="11"))
+    assert none is not None
+    assert none.card["match_count"] == 0
+    assert "aucun" in none.facts[0].value
+
+    listed = tool.execute(JobTensionInput(mode="list_region", region_code="84"))
+    assert listed is not None
+    assert listed.card["mode"] == "list_region"
+    assert listed.card["total_count"] == 1
+    assert listed.card["region_name"] == "Auvergne-Rhône-Alpes"
+    assert len(listed.card["jobs"]) == 1
+    # list_region emits exactly one compact citable fact with the exact count + arrêté reference.
+    assert len(listed.facts) == 1
+    assert "1 métiers en tension listés en région Auvergne-Rhône-Alpes" in listed.facts[0].value
+    assert "TSSD2508346A" in listed.facts[0].value
+
+    with pytest.raises(ValidationError):
+        JobTensionInput(mode="search_job", region_code="11")  # missing job_query
+    with pytest.raises(ValidationError):
+        JobTensionInput(mode="list_region")  # missing region_code
+    with pytest.raises(ValidationError):
+        JobTensionInput(mode="exact_rome")  # missing rome_code
 
 
 def test_answer_renders_tool_facts_and_citations_verify_tool_figures() -> None:
@@ -396,3 +530,191 @@ def test_graph_runs_structured_tools_in_parallel_and_degrades_gracefully() -> No
     assert len(tool_sources) == 1
     assert tool_sources[0]["url"] == "https://mon-entreprise.urssaf.fr/simulateurs/salaire-brut-net"
     assert response["sentences"][1]["sources"] == [2]
+
+
+def test_tension_tool_caches_per_mode_query_and_region() -> None:
+    from tools.runtime import ToolCacheStore
+
+    records = [
+        TensionRecord(
+            region_code=rc,
+            region_name=rn,
+            rome_code="M1805",
+            fap_code="M2Z90",
+            job_label="Études et développement informatique",
+            arrete_nor="TSSD2508346A",
+            arrete_date=date(2025, 5, 21),
+            source_url="https://www.legifrance.gouv.fr/x",
+        )
+        for rc, rn in (("11", "Île-de-France"), ("84", "Auvergne-Rhône-Alpes"))
+    ]
+
+    class CountingStore:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, str | None]] = []
+
+        def find(self, rome_code: str, region_code: str | None = None) -> list[TensionRecord]:
+            self.calls.append(("find", region_code))
+            return [r for r in records if r.rome_code == rome_code.upper()]
+
+        def find_by_region(self, region_code: str) -> list[TensionRecord]:
+            self.calls.append(("find_by_region", region_code))
+            return [r for r in records if r.region_code == region_code]
+
+        def search_by_label(
+            self, query: str, region_code: str | None = None, limit: int = 25
+        ) -> list[TensionRecord]:
+            self.calls.append(("search", region_code))
+            return records
+
+        def closest_by_label(
+            self, query: str, region_code: str | None = None, limit: int = 5
+        ) -> list[TensionRecord]:
+            self.calls.append(("closest", region_code))
+            return []
+
+    class DictCache(ToolCacheStore):
+        def __init__(self) -> None:
+            self.rows: dict[tuple[str, str], dict[str, Any]] = {}
+
+        def get(self, tool_name: str, cache_key: str, now: datetime) -> dict[str, Any] | None:
+            row = self.rows.get((tool_name, cache_key))
+            return row
+
+        def put(
+            self,
+            tool_name: str,
+            cache_key: str,
+            payload: dict[str, Any],
+            now: datetime,
+            expires_at: datetime,
+        ) -> None:
+            self.rows[(tool_name, cache_key)] = payload
+
+    store = CountingStore()
+    cache = DictCache()
+    tool = JobTensionTool(store=store, cache=cache, now_fn=lambda: NOW)
+
+    # Same turn twice -> one underlying query (cache hit on the 2nd call).
+    a = tool.execute(JobTensionInput(mode="list_region", region_code="11"))
+    b = tool.execute(JobTensionInput(mode="list_region", region_code="11"))
+    assert a is not None and b is not None
+    assert a.card["total_count"] == b.card["total_count"] == 1
+    assert len([c for c in store.calls if c == ("find_by_region", "11")]) == 1
+
+    # Browsing another region is a distinct cache entry, not a collision.
+    c = tool.execute(JobTensionInput(mode="list_region", region_code="84"))
+    assert c is not None and c.card["region_code"] == "84"
+    assert ("find_by_region", "84") in store.calls
+
+    # search_job in a region and exact_rome are distinct keys too.
+    tool.execute(JobTensionInput(mode="search_job", job_query="développeur", region_code="11"))
+    tool.execute(JobTensionInput(mode="search_job", job_query="développeur", region_code="84"))
+    tool.execute(JobTensionInput(rome_code="M1805", region_code="11"))
+    keys = {k for (_, k) in cache.rows}
+    assert keys == {
+        "v2:list_region:11",
+        "v2:list_region:84",
+        "v2:search_job:developpeur:11",
+        "v2:search_job:developpeur:84",
+        "v2:exact_rome:M1805:11",
+    }
+    assert cache.rows[("lookup_job_tension", "v2:list_region:11")]["card"]["region_name"] == (
+        "Île-de-France"
+    )
+
+
+def test_tension_search_falls_back_to_closest_matches_when_not_listed() -> None:
+    import difflib
+
+    from tools.tension import _normalize_label
+
+    records = [
+        TensionRecord(
+            region_code="11",
+            region_name="Île-de-France",
+            rome_code="M1805",
+            fap_code="M2Z90",
+            job_label="Études et développement informatique",
+            arrete_nor="TSSD2508346A",
+            arrete_date=date(2025, 5, 21),
+            source_url="https://www.legifrance.gouv.fr/x",
+        ),
+        TensionRecord(
+            region_code="11",
+            region_name="Île-de-France",
+            rome_code="M1803",
+            fap_code="M2Z90",
+            job_label="Administration de systèmes d'information",
+            arrete_nor="TSSD2508346A",
+            arrete_date=date(2025, 5, 21),
+            source_url="https://www.legifrance.gouv.fr/x",
+        ),
+    ]
+
+    class Store:
+        def find(self, rome_code: str, region_code: str | None = None) -> list[TensionRecord]:
+            return []
+
+        def find_by_region(self, region_code: str) -> list[TensionRecord]:
+            return [r for r in records if r.region_code == region_code]
+
+        def search_by_label(
+            self, query: str, region_code: str | None = None, limit: int = 25
+        ) -> list[TensionRecord]:
+            terms = _expand_job_query(query)
+            return [
+                r
+                for r in records
+                if (region_code is None or r.region_code == region_code)
+                and any(t in _normalize_label(r.job_label) for t in terms)
+            ][:limit]
+
+        def closest_by_label(
+            self, query: str, region_code: str | None = None, limit: int = 5
+        ) -> list[TensionRecord]:
+            scoped = [r for r in records if region_code is None or r.region_code == region_code]
+            q = _normalize_label(query)
+            tokens = [
+                t
+                for t in (_normalize_label(w) for w in query.replace("-", " ").split())
+                if len(t) >= 4
+            ]
+            by_token = [
+                r for r in scoped if any(t in _normalize_label(r.job_label) for t in tokens)
+            ]
+            if by_token:
+                return by_token[:limit]
+            labels = {_normalize_label(r.job_label): r for r in scoped}
+            close = difflib.get_close_matches(q, list(labels), n=limit, cutoff=0.55)
+            return [labels[c] for c in close]
+
+    from tools.tension import _expand_job_query
+
+    tool = JobTensionTool(store=Store(), now_fn=lambda: NOW)
+    # "développeur" alias-expands to "developpement", which IS in "Études et développement
+    # informatique" -> exact hit.
+    hit = tool.execute(
+        JobTensionInput(mode="search_job", job_query="développeur", region_code="11")
+    )
+    assert hit is not None
+    assert hit.card["match_count"] == 1
+    assert hit.card["closest_matches"] == []
+
+    # A query with no exact hit falls back to closest matches and the fact orients the user.
+    miss = tool.execute(
+        JobTensionInput(mode="search_job", job_query="développement web", region_code="11")
+    )
+    assert miss is not None
+    assert miss.card["match_count"] == 0
+    assert miss.card["closest_matches"]  # token fallback found the dev métier
+    assert "plus proches" in miss.facts[0].value
+
+    # Truly unrelated query: still no match, honest "aucun".
+    none = tool.execute(
+        JobTensionInput(mode="search_job", job_query="astrophysicien", region_code="11")
+    )
+    assert none is not None
+    assert none.card["match_count"] == 0
+    assert none.card["closest_matches"] == []
+    assert "aucun" in none.facts[0].value

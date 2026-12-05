@@ -7,10 +7,12 @@ from ingestion.chunker import MAX_CHUNK_CHARS
 from rag.answer import (
     DEEPSEEK_MODEL,
     EXCERPT_CHARS,
+    PRECEDENCE_INSTRUCTIONS,
     PROMPT_PATH,
     PROMPT_VERSION,
     DeepSeekAnswerer,
     StructuredAnswer,
+    _precedence_instruction,
     prompt_sha256,
     render_messages,
     render_prompt,
@@ -59,6 +61,16 @@ def test_prompt_lists_sources_and_precedence_instruction() -> None:
     general = render_prompt("Q ?", "fr", [CHUNK], PrecedenceDecision("general", None))
     assert "Franco-Algerian agreement" not in general and "about procedure" not in general
     assert "keep every condition, scope limit and prerequisite" in general
+
+
+def test_procedure_question_without_regime_gets_the_general_instruction() -> None:
+    # A procedure question outside any bilateral regime must not get the treaty instruction.
+    no_regime = PrecedenceDecision("general", "procedure", regime_id="")
+    assert _precedence_instruction(no_regime) == PRECEDENCE_INSTRUCTIONS["general"]
+    treaty = PrecedenceDecision("agreement", "procedure", regime_id="tunisian_1988")
+    assert _precedence_instruction(treaty) == PRECEDENCE_INSTRUCTIONS["treaty_procedure"]
+    algerian = PrecedenceDecision("agreement", "procedure", regime_id="algerian_1968")
+    assert _precedence_instruction(algerian) == PRECEDENCE_INSTRUCTIONS["algerian_procedure"]
 
 
 def test_source_labels_map_back_to_chunk_ids_and_unknown_labels_stay() -> None:

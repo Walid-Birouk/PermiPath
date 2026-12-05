@@ -4,7 +4,7 @@
 # `reviewed_at` are set.
 #
 # Journey stages: arriving | renewing | working | finishing | job_offer | settling
-# (CLAUDE.md, Scope).
+# (AGENTS.md, Scope).
 # Legal articles are not listed here: they are the CESEDA articles cited by the sheets below,
 # and each inherits the journey stages of the sheets that cite it.
 
