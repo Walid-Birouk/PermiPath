@@ -127,21 +127,22 @@ export function AskClient({ statusSlot }: AskClientProps) {
   }, [activeTurnCount]);
 
   // Restore the persisted session after mount (client-only), then keep saving on change.
-  // `hydrated` is state, not a ref: on the mount pass the save effect below sees
-  // `false` and is skipped, so the initial empty SSR-matching state can never
-  // overwrite the stored session (a ref set synchronously in this effect would
-  // run before the save effect in the same commit and leak the empty state).
+  // The restore runs in a microtask, not in the effect body: the initial render stays the
+  // empty SSR-matching state, and the whole restored session commits together with
+  // `hydrated` — so the save effect below first runs after hydration, with the restored
+  // state, and a reload can never wipe saved history with an empty session.
   const [hydrated, setHydrated] = useState(false);
   useEffect(() => {
-    const session = loadSession();
-    if (session) {
-      setLang(session.lang);
-      setThreads(session.threads);
-      setActiveThreadId(session.activeThreadId);
-      setModel(session.model);
-    }
-    setHydrated(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    queueMicrotask(() => {
+      const session = loadSession();
+      if (session) {
+        setLang(session.lang);
+        setThreads(session.threads);
+        setActiveThreadId(session.activeThreadId);
+        setModel(session.model);
+      }
+      setHydrated(true);
+    });
   }, []);
 
   // Persist the session locally so a reload keeps threads and the active conversation.

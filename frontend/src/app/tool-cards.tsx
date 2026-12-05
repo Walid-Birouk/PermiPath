@@ -208,7 +208,7 @@ export function ToolCards({ cards, lang }: ToolCardsProps) {
 
 
         if (tool === "lookup_job_tension") {
-          return <JobTensionCard key={`${tool}-${idx}`} card={card} lang={lang} isFr={isFr} sourceUrl={sourceUrl} />;
+          return <JobTensionCard key={`${tool}-${idx}`} card={card} isFr={isFr} sourceUrl={sourceUrl} />;
         }
 
         return null;
@@ -227,12 +227,10 @@ interface TensionJobRow {
 
 function JobTensionCard({
   card,
-  lang,
   isFr,
   sourceUrl,
 }: {
   card: ToolCard;
-  lang: Lang;
   isFr: boolean;
   sourceUrl: string | null;
 }) {
