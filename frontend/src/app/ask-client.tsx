@@ -823,6 +823,27 @@ export function AskClient({ statusSlot }: AskClientProps) {
               </svg>
               {lang === "fr" ? "Métriques" : "Metrics"}
             </Link>
+            <Link
+              href="/check"
+              className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium text-[#5F6368] transition-colors hover:bg-black/[0.04] hover:text-[#1F1F1F] dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
+              title={lang === "fr" ? "Pré-vérification d'embauche (B2B)" : "Hiring Pre-Check (B2B)"}
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="h-3.5 w-3.5"
+                aria-hidden="true"
+              >
+                <path d="M9 12l2 2 4-4" />
+                <rect width="18" height="18" x="3" y="3" rx="2" />
+              </svg>
+              {lang === "fr" ? "Pré-vérif. d'embauche" : "Hiring Pre-Check"}
+            </Link>
             <div>{statusSlot}</div>
           </div>
         </div>
