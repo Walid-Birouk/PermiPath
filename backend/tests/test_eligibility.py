@@ -399,9 +399,7 @@ def test_rece_master_exemption_is_eligible_without_tension_job(client: TestClien
             tension=FakeTensionTool(in_tension=False),
         ),
     )
-    body = client.post(
-        "/eligibility/check", json=payload(current_status="rece")
-    ).json()
+    body = client.post("/eligibility/check", json=payload(current_status="rece")).json()
     assert body["verdict"] == "eligible"
     tension = next(c for c in body["checks"] if c["name"] == "tension")
     assert tension["status"] == "not_listed"
