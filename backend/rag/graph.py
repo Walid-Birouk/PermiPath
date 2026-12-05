@@ -320,10 +320,19 @@ def _collect_tool_facts(outputs: Sequence[ToolOutput]) -> list[ToolFact]:
     return [fact for out in outputs for fact in out.facts]
 
 
+def _non_office_facts(outputs: Sequence[ToolOutput]) -> list[ToolFact]:
+    """Tool facts that answer a lookup question (salary, employer, job tension), unlike
+    `lookup_local_office` facts, which only name the competent prefecture."""
+    return [
+        fact for out in outputs if out.tool_name != "lookup_local_office" for fact in out.facts
+    ]
+
+
 def _tool_fact_fallback(draft: DraftAnswer, tool_facts: Sequence[ToolFact]) -> DraftAnswer:
-    """Minimal grounded answer built from deterministic tool facts (cited as T*), used when
-    the model declines or its sentences are all dropped — so tool data always reaches the
-    user. The result still goes through `check_citations`."""
+    """Minimal grounded answer built from deterministic tool facts (cited as T*), used when the
+    model returns no sentence, or when its sentences are all dropped — so tool data still
+    reaches the user. A model decline is only rescued by facts that answer a lookup question.
+    The result still goes through `check_citations`."""
     return DraftAnswer(
         declined=False,
         sentences=[
@@ -764,11 +773,19 @@ def build_graph(deps: Deps) -> Any:
                 },
                 metadata={"prompt_version": draft.prompt_version},
             )
-        # Always try to answer with the data we have: when the model declines (or returns no
-        # sentence) but deterministic tool facts exist, fall back to a minimal grounded answer
-        # built from those facts (still validated by check_citations before the user sees it).
-        if tool_facts and (draft.declined or not draft.sentences):
-            draft = _tool_fact_fallback(draft, tool_facts)
+        # Tool data should still reach the user: when the model returns no sentence, fall back
+        # to a minimal grounded answer built from the deterministic tool facts (still validated
+        # by check_citations before the user sees it). When the model declined, only facts that
+        # answer a lookup question (salary, employer, job tension) may rescue the answer:
+        # local-office facts (a prefecture's address or contact details) are tangential to the
+        # question asked and must never turn a considered decline into an answer — g031, a
+        # question about processing delays no official source states.
+        if tool_facts and not draft.sentences:
+            rescuable = tool_facts if not draft.declined else _non_office_facts(
+                state.get("tool_outputs", [])
+            )
+            if rescuable:
+                draft = _tool_fact_fallback(draft, rescuable)
         return {"draft": draft}
 
     def check_citations(state: AskState) -> AskState:

@@ -700,6 +700,64 @@ def test_dropped_sentences_with_tool_facts_still_answer_from_tool_data() -> None
     assert any("3 métier(s) listé(s)" in s["text"] for s in response["sentences"])
 
 
+def test_model_decline_with_office_tool_fact_still_abstains() -> None:
+    from ingestion.annuaire.client import LocalOffice
+
+    # g031 regression: the question asks for an unstated fact (processing delays), the Lyon
+    # commune lookup produces a tangential tool fact (the competent prefecture) and the model
+    # correctly declines. The decline must win: the local-office fact must not be turned into
+    # an answer by the tool-fact fallback.
+
+    class DecliningAnswerer(FakeAnswerer):
+        def answer(self, *args: Any, **kwargs: Any) -> DraftAnswer:
+            return DraftAnswer(True, [])
+
+    class FakeOfficeLookup:
+        def lookup(self, commune_code: str) -> LocalOffice:
+            return LocalOffice(
+                commune_code="69123",
+                commune_name="Lyon",
+                department="69",
+                office_id="69- prefecture- rhone",
+                office_name="Préfecture - Rhône",
+                office_type="prefecture",
+                address=None,
+                opening_hours=(),
+                opening_hours_note=None,
+                phone=None,
+                website_url=None,
+                appointment_url=None,
+                contact_form_url=None,
+                service_public_url="https://lannuaire.service-public.fr/x",
+                source_updated_at=None,
+                fetched_at="2026-12-04T00:00:00",
+            )
+
+    graph = build_graph(
+        Deps(
+            FakeRetriever([SHEET]),
+            DecliningAnswerer(DraftAnswer(True, [])),
+            local_office=FakeOfficeLookup(),  # type: ignore[arg-type]
+            extractor=FakeExtractor(
+                __import__("rag.extract", fromlist=["ExtractedIntent"]).ExtractedIntent(
+                    location_query="lyon"
+                )
+            ),
+            location_searcher=FakeSearcher(),  # type: ignore[arg-type]
+        )
+    )
+    state = graph.invoke(
+        {
+            "question": "Quel est le délai moyen de traitement à la préfecture de Lyon ?",
+            "on": ON,
+        }
+    )
+    response = state["response"]
+    assert response["kind"] == "abstain"
+    assert response["abstain_reason"] == "model_declined"
+    assert not any("Préfecture - Rhône" in s["text"] for s in response["sentences"])
+
+
 def test_follow_ups_are_filtered_to_in_scope_questions() -> None:
     draft = DraftAnswer(
         False,
