@@ -86,7 +86,7 @@ and `french` otherwise. It is indexed with GIN.
 
 ## D-005 — Query log contents
 
-**Context.** CLAUDE.md rule 5 limits logs to timestamp, journey stage, retrieved chunk IDs,
+**Context.** AGENTS.md rule 5 limits logs to timestamp, journey stage, retrieved chunk IDs,
 latency, token counts and eval flags.
 
 **Decision.** `query_logs` has exactly those columns, plus a surrogate `id`. Any further
@@ -139,7 +139,7 @@ the public article URL pattern remain unverified.
 
 ## D-009 — Algerian nationals in scope with source precedence
 
-**Context.** CLAUDE.md first listed Algerian nationals as out of scope. The project handoff makes
+**Context.** AGENTS.md first listed Algerian nationals as out of scope. The project handoff makes
 them a deliberate feature.
 
 **Decision.** Algerian cases are in scope. For residence rights, the Franco-Algerian agreement of
@@ -147,7 +147,7 @@ them a deliberate feature.
 service-public apply. Chunks carry `nationality_scope` and `authority`; the agent has a
 `precedence` node; the golden set has a "right source wins" metric.
 
-**Consequences.** The chunk schema changes in build step 2 (see CLAUDE.md data model).
+**Consequences.** The chunk schema changes in build step 2 (see the chunk schema in docs/architecture.md).
 
 ## D-010 — httpx2 as HTTP client; warnings fail the test suite
 
@@ -231,7 +231,7 @@ Code du travail and Code pénal articles cited by the sheets are not ingested ye
 
 ## D-013 — Passage embeddings: mistral-embed through an own client
 
-**Context.** Build step 2 ends with embedding the stored chunks (PLAN.md). CLAUDE.md fixes the
+**Context.** Build step 2 ends with embedding the stored chunks (PLAN.md). AGENTS.md fixes the
 model (`mistral-embed`, 1024 dimensions, the `chunks.embedding` column) and requires a thin
 provider interface. The project already calls Légifrance through its own `httpx2` client (D-008,
 D-010); LangChain and the Mistral SDK are not installed (D-007).
@@ -256,7 +256,7 @@ retrieval quality figure exists until the golden set (build step 3).
 
 **Context.** Build step 3 requires a golden set, an evaluation CLI and a comparison between a
 baseline and the pipeline (PLAN.md). Expected answers are written and verified by the
-maintainer only (CLAUDE.md). No answer generation exists before build step 4.
+maintainer only (AGENTS.md). No answer generation exists before build step 4.
 
 **Decision.**
 
@@ -295,7 +295,7 @@ drops to 0.44 to 0.58: a raw similarity threshold is a weak abstain signal on th
 ## D-015 — Sources added for golden-set coverage: included articles and case law
 
 **Context.** Four golden items (g003, g008, g020, g022) had no supporting chunk in the index.
-The answer contract (CLAUDE.md, rule 2) allows `abstain` only when no official source exists;
+The answer contract (AGENTS.md, rule 2) allows `abstain` only when no official source exists;
 for these questions official sources exist but were not ingested:
 
 | Item | Question | Missing source |
@@ -367,7 +367,7 @@ few hundredths between runs are noise at this set size.
 ## D-017 — Decision logic outside the graph: scope, precedence, citations, abstain
 
 **Context.** Build step 4 requires the guardrails, precedence, citation checking and abstain
-gate to be project modules unit-tested without LangChain (CLAUDE.md, Stack). Retrieval scores do
+gate to be project modules unit-tested without LangChain (AGENTS.md, Stack). Retrieval scores do
 not separate answerable from unanswerable questions on golden v1: the two abstain items have a
 top cosine of 0.738 and 0.833, answer items 0.765 to 0.923, and every question has lexical
 matches.
@@ -428,7 +428,7 @@ cap (`DAILY_QUESTION_LIMIT`, `MONTHLY_SPEND_CAP_EUR`) are not enforced by `/ask`
 
 **Context.** Build step 5 adds a `rules` table of permit facts (thresholds, deadlines, fees,
 durations, documents), each row sourced and dated, and a read-only tool the agent can use
-alongside document search (PLAN.md; CLAUDE.md, rule 6: figures come from retrieved sources or a
+alongside document search (PLAN.md; AGENTS.md, rule 6: figures come from retrieved sources or a
 sourced rules-table row).
 
 **Decision.**
@@ -454,7 +454,7 @@ that change by decree (salary thresholds, fees) now have one row each to update.
 
 ## D-020 — Rate limit and spend cap
 
-**Context.** The public `/ask` endpoint has no accounts and calls billed APIs. CLAUDE.md requires
+**Context.** The public `/ask` endpoint has no accounts and calls billed APIs. AGENTS.md requires
 rate limiting and spend tracking in Postgres (no Redis) and no stored personal details.
 
 **Decision.**
@@ -475,7 +475,7 @@ changes them. The user-facing wording for 429 and 503 belongs to the frontend (b
 ## D-021 — Tracing with Langfuse, without user text in production
 
 **Context.** Build step 6 adds tracing for development, evaluation runs and production
-(PLAN.md). CLAUDE.md, rule 5: production traces carry no user text. Langfuse was chosen by the
+(PLAN.md). AGENTS.md, rule 5: production traces carry no user text. Langfuse was chosen by the
 maintainer (EU cloud region); the Langfuse agent skill (github.com/langfuse/skills, commit
 `d3b7123`) and the Langfuse docs read on 2026-11-27 (best practices, Python SDK v5,
 observation types, masking) were followed.
@@ -531,7 +531,7 @@ which can reorder exact ties only.
 
 **Context.** The backend is a Docker image of about 500 MB using about 110 MB of RAM (measured
 2026-11-27: 64 MB idle, 112 MB after two questions), with outbound connections to the Supabase
-pooler and HTTPS APIs. CLAUDE.md: free tier with an EU region. Free tiers compared on 2026-11-27
+pooler and HTTPS APIs. AGENTS.md: free tier with an EU region. Free tiers compared on 2026-11-27
 from the providers' pages: Render, Koyeb, Fly.io, Northflank, Vercel (Python runtime), Google
 Cloud Run; Scaleway's pages refused automated reads.
 
@@ -589,7 +589,7 @@ retrieved sources and every figure it states appears in them. It does not check 
 refers to, nor claims without figures. On F16734 (internship stipend), the figure 4,50 € is both
 the hourly minimum and the hourly amount below which the stipend is exempt from social
 contributions: "the exemption applies to internships longer than 2 months" passes the checker,
-since both figures are in the source. Faithfulness is one of the metrics CLAUDE.md requires and
+since both figures are in the source. Faithfulness is one of the metrics AGENTS.md requires and
 was not measured (docs/eval-results.md).
 
 **Decision.**
@@ -642,7 +642,7 @@ because Mistral Large 4 defaults to `reasoning_effort="high"` when the parameter
 4. **Evaluation-only DeepSeek comparison** (`rag.answer.DeepSeekAnswerer`, `evals.agent --provider
    deepseek`): implemented over `httpx2` with `response_format={"type": "json_object"}` (no new
    dependency). Used exclusively for offline evaluation comparisons; production `/ask` remains
-   EU-hosted (GDPR, CLAUDE.md rule 5).
+   EU-hosted (GDPR, AGENTS.md rule 5).
 5. **Retrieval diversity cap and separate `case_law` fetch** (`rag.search.diversify`,
    `MAX_PER_SOURCE = 4`, `rag.precedence.CASE_LAW_CANDIDATES = 1`): caps chunks per `source_ref`
    when other sources are available (preventing large sheets such as `F2728` from crowding out

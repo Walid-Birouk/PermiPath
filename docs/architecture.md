@@ -80,6 +80,6 @@ in the source). Removed sentences are counted in the log, never shown.
 |---|---|
 | `chunks` | Official sources: text, metadata, `tsv`, `embedding` (Postgres + pgvector). |
 | `rules` | Sourced facts (`sources/rules.yaml`): value, verbatim quote, source, verification. |
-| `query_logs` | Per request: journey stage, retrieved chunk ids, latency, token counts, eval flags. No question text (CLAUDE.md, rule 5). |
+| `query_logs` | Per request: journey stage, retrieved chunk ids, latency, token counts, eval flags. No question text (AGENTS.md, rule 5). |
 
 The agent has no write action outside `query_logs`; the rules tool runs one SELECT.

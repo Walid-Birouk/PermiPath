@@ -1,4 +1,4 @@
-"""Citation checker for structured answers (CLAUDE.md, rules 2 and 6).
+"""Citation checker for structured answers (AGENTS.md, rules 2 and 6).
 
 The `answer` node returns sentences, each with the ids of the retrieved chunks that support it.
 A sentence is kept only if:

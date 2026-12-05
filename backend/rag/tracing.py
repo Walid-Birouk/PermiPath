@@ -2,7 +2,7 @@
 
 Nodes open one typed observation each (`retriever`, `generation`, `guardrail`, ...). `capture`
 says whether text (question, prompts, answers, chunk texts) may be recorded: true in development
-and evaluation runs, false on production traffic (CLAUDE.md, rule 5). Callers pass text through
+and evaluation runs, false on production traffic (AGENTS.md, rule 5). Callers pass text through
 `text()`, which drops it when capture is off. Without a tracer, `NOOP` does nothing.
 """
 

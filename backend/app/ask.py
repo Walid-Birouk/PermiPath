@@ -1,6 +1,6 @@
 """`POST /ask`: runs the agent graph (`rag.graph`) on one question.
 
-Privacy (CLAUDE.md, rule 5): the question is never stored or logged. One `query_logs` row per
+Privacy (AGENTS.md, rule 5): the question is never stored or logged. One `query_logs` row per
 request keeps the journey stage, the retrieved chunk ids, latency, token counts and eval flags
 (response kind, abstain reason, number of removed sentences, governing source).
 """
@@ -45,7 +45,8 @@ class AskRequest(BaseModel):
     fallback_lang: Literal["fr", "en"] = "fr"
     """Default language used when `lang` is absent and the prompt language is undetected."""
     stage: JourneyStage | None = None
-    nationality: Literal["algerian", "other", "unknown"] = "unknown"
+    nationality: Literal["algerian", "tunisian", "moroccan", "other", "unknown"] = "unknown"
+    """Bilateral-agreement nationalities map to their regime in `rag.graph.clarify`."""
     nationality_code: Annotated[
         str | None,
         Field(
@@ -75,15 +76,6 @@ class AskRequest(BaseModel):
             min_length=2,
             max_length=120,
             description="Optional employer SIREN, SIRET or name for DINUM lookup.",
-        ),
-    ] = None
-    diploma_query: Annotated[
-        str | None,
-        Field(
-            default=None,
-            min_length=2,
-            max_length=140,
-            description="Optional RNCP code or French diploma name for MESR/RNCP lookup.",
         ),
     ] = None
     rome_code: Annotated[
@@ -218,17 +210,18 @@ def make_agent(
     default `MistralAnswerer` (for evaluation comparisons). The returned state carries `trace_id`
     when the question was traced."""
     from app.config import get_settings
+    from app.locations import get_location_searcher
     from app.tracing import OFF
     from db.session import make_engine
     from ingestion.annuaire.client import AnnuaireClient
     from rag.answer import MistralAnswerer
     from rag.embeddings import MistralEmbedder
+    from rag.extract import MistralIntentExtractor
     from rag.graph import Deps, build_graph
     from rag.local_office import LocalOfficeTool, PostgresOfficeCache
     from rag.retrieval import HybridRetriever
     from rag.rules import RulesTool
     from rag.tracing import TracedEmbedder, text
-    from tools.diploma import DiplomaLookupTool
     from tools.employer import EmployerLookupTool
     from tools.runtime import PostgresToolCache
     from tools.salary import SalaryThresholdTool
@@ -255,8 +248,9 @@ def make_agent(
             enabled_topics=frozenset(settings.enabled_topics),
             salary_tool=SalaryThresholdTool(cache=tool_cache),
             employer_tool=EmployerLookupTool(cache=tool_cache),
-            diploma_tool=DiplomaLookupTool(cache=tool_cache),
-            tension_tool=JobTensionTool(store=PostgresTensionStore(engine)),
+            tension_tool=JobTensionTool(store=PostgresTensionStore(engine), cache=tool_cache),
+            extractor=MistralIntentExtractor(key, model=settings.extractor_model),
+            location_searcher=get_location_searcher(),
         )
     )
 
@@ -498,7 +492,6 @@ def ask(
                     else {}
                 ),
                 **({"employer_query": request.employer_query} if request.employer_query else {}),
-                **({"diploma_query": request.diploma_query} if request.diploma_query else {}),
                 **(
                     {"rome_code": request.rome_code.upper(), "region_code": request.region_code}
                     if request.rome_code
@@ -513,7 +506,7 @@ def ask(
         )
     except Exception as exc:
         breaker.record_failure()
-        # Log only the error class, never the question text (CLAUDE.md, rule 5).
+        # Log only the error class, never the question text (AGENTS.md, rule 5).
         log.error("agent execution failed: %s", type(exc).__name__)
         raise HTTPException(503, "upstream_unavailable", headers={"Retry-After": "30"}) from None
     breaker.record_success()
