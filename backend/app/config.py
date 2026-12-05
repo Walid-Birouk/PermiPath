@@ -1,6 +1,7 @@
 """Application settings, loaded from environment variables (see `.env.example`)."""
 
 import json
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal
@@ -61,6 +62,35 @@ class Settings(BaseSettings):
     enabled_topics: Annotated[list[str], NoDecode] = Field(default_factory=list)
     """Optional `OUT_OF_SCOPE` guardrail topics unlocked once their official sources are indexed
     (e.g. `["naturalisation", "family_reunification", "other_permit"]`; D-029). Empty by default."""
+    brand_api_keys: Annotated[dict[str, SecretStr], NoDecode] = Field(default_factory=dict)
+    """Per-brand API keys for B2B access to brand-scoped routes (Phase 3, D-030), parsed from
+    `BRAND_API_KEYS=brand1:key1,brand2:key2`. Empty (local dev): brand-scoped routes run with
+    `brand_id="dev"`. Brand ids are slugs; keys are secrets compared in constant time."""
+
+    @field_validator("brand_api_keys", mode="before")
+    @classmethod
+    def _parse_brand_api_keys(cls, value: object) -> object:
+        if isinstance(value, str):
+            items: list[str] = []
+            for pair in value.split(","):
+                cleaned = pair.strip()
+                if not cleaned:
+                    continue
+                brand, separator, key = cleaned.partition(":")
+                if not separator or not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", brand) or not key:
+                    raise ValueError(
+                        f"invalid BRAND_API_KEYS entry {cleaned!r}; expected 'brand:key'"
+                    )
+                items.append(f"{brand}:{key.strip()}")
+            value = items
+        if isinstance(value, list):
+            keys: dict[str, str] = {}
+            for pair in value:
+                brand, _, key = str(pair).partition(":")
+                if key:
+                    keys[brand] = key
+            return keys
+        return value
 
     @field_validator("enabled_topics", mode="before")
     @classmethod

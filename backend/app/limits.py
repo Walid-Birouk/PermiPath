@@ -59,12 +59,14 @@ class Admission:
 
 
 class Guard(Protocol):
-    def admit(self, client_ip: str) -> Admission: ...
+    def admit(self, client_ip: str, *, brand: str = "b2c") -> Admission: ...
 
 
-def visitor_hash(client_ip: str, day: date, secret: bytes) -> str:
+def visitor_hash(client_ip: str, day: date, secret: bytes, brand: str = "b2c") -> str:
+    """`brand` scopes the counter so B2B and B2C traffic never collide (D-030); only the
+    HMAC is stored, never the brand id, the IP or the pair."""
     daily_key = hmac.new(secret, day.isoformat().encode(), hashlib.sha256).digest()
-    return hmac.new(daily_key, client_ip.encode(), hashlib.sha256).hexdigest()
+    return hmac.new(daily_key, f"{brand}:{client_ip}".encode(), hashlib.sha256).hexdigest()
 
 
 def month_start(now: datetime) -> datetime:
@@ -114,7 +116,9 @@ class DatabaseGuard:
     prices: Prices
     secret: bytes
 
-    def admit(self, client_ip: str, now: datetime | None = None) -> Admission:
+    def admit(
+        self, client_ip: str, now: datetime | None = None, *, brand: str = "b2c"
+    ) -> Admission:
         now = now or datetime.now(UTC)
         today = now.date()
         with Session(self.engine) as session, session.begin():
@@ -123,7 +127,11 @@ class DatabaseGuard:
             session.execute(delete(UsageCounter).where(UsageCounter.day < today))
             count = session.execute(
                 insert(UsageCounter)
-                .values(day=today, visitor=visitor_hash(client_ip, today, self.secret), questions=1)
+                .values(
+                    day=today,
+                    visitor=visitor_hash(client_ip, today, self.secret, brand),
+                    questions=1,
+                )
                 .on_conflict_do_update(
                     index_elements=[UsageCounter.day, UsageCounter.visitor],
                     set_={"questions": UsageCounter.questions + 1},

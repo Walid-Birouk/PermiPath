@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from app.ask import get_agent, get_guard
 from app.ask import router as ask_router
 from app.config import get_settings
+from app.eligibility import router as eligibility_router
 from app.locations import router as locations_router
 from app.tracing import shutdown_default_tracing
 from app.usage import router as usage_router
@@ -50,7 +51,7 @@ def create_app() -> FastAPI:
         CORSMiddleware,
         allow_origins=settings.cors_origins,
         allow_methods=["GET", "POST"],
-        allow_headers=["Content-Type"],
+        allow_headers=["Content-Type", "X-API-Key"],
     )
 
     @application.get("/health", response_model=HealthResponse)
@@ -62,6 +63,7 @@ def create_app() -> FastAPI:
     application.include_router(ask_router)
     application.include_router(locations_router)
     application.include_router(usage_router)
+    application.include_router(eligibility_router)
     return application
 
 
