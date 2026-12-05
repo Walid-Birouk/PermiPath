@@ -105,9 +105,7 @@ def test_salary_tool_thresholds_use_the_exact_annual_amount() -> None:
     )
     tool = SalaryThresholdTool(client=PublicodesClient(http=http), now_fn=lambda: NOW)
 
-    just_below = tool.execute(
-        SalaryThresholdInput(gross_amount=59372.96, period="annual")
-    )
+    just_below = tool.execute(SalaryThresholdInput(gross_amount=59372.96, period="annual"))
     assert just_below is not None
     assert just_below.card["annual_gross_eur"] == 59372.96
     assert just_below.card["thresholds"]["carte_bleue_europeenne"]["meets"] is False
@@ -116,16 +114,12 @@ def test_salary_tool_thresholds_use_the_exact_annual_amount() -> None:
     assert at_threshold is not None
     assert at_threshold.card["thresholds"]["carte_bleue_europeenne"]["meets"] is True
 
-    just_above_talent = tool.execute(
-        SalaryThresholdInput(gross_amount=39582.04, period="annual")
-    )
+    just_above_talent = tool.execute(SalaryThresholdInput(gross_amount=39582.04, period="annual"))
     assert just_above_talent is not None
     assert just_above_talent.card["thresholds"]["talent_salarie_qualifie"]["meets"] is True
 
     # A monthly input still uses the monthly -> annual conversion (no exact value exists).
-    monthly_boundary = tool.execute(
-        SalaryThresholdInput(gross_amount=4947.75, period="monthly")
-    )
+    monthly_boundary = tool.execute(SalaryThresholdInput(gross_amount=4947.75, period="monthly"))
     assert monthly_boundary is not None
     assert monthly_boundary.card["annual_gross_eur"] == 59373.0
     assert monthly_boundary.card["thresholds"]["carte_bleue_europeenne"]["meets"] is True

@@ -51,9 +51,12 @@ class ExtractedIntent(BaseModel):
     employer_query: str | None = Field(
         default=None, max_length=120, description="Employer name, SIREN or SIRET as stated."
     )
-    permit_type: Literal[
-        "student", "employee", "pluriannual", "visitor", "private_family", "receipt", "other"
-    ] | None = Field(
+    permit_type: (
+        Literal[
+            "student", "employee", "pluriannual", "visitor", "private_family", "receipt", "other"
+        ]
+        | None
+    ) = Field(
         default=None,
         description="Residence permit type explicitly stated by the user, possibly in an "
         "earlier turn (unlike job_query, it persists across the conversation).",

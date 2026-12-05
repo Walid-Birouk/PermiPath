@@ -204,7 +204,7 @@ def test_department_to_region_covers_every_department() -> None:
     }.items():
         expected.update(dict.fromkeys(departments, region))
 
-    assert DEPARTMENT_TO_REGION == expected
+    assert expected == DEPARTMENT_TO_REGION
     # Previously wrong or missing entries.
     assert DEPARTMENT_TO_REGION["90"] == "27"  # Territoire de Belfort is BFC, not Grand Est.
     assert DEPARTMENT_TO_REGION["15"] == "84"  # Cantal

@@ -131,6 +131,7 @@ def _detect_permit_type(*texts: str) -> str | None:
             return value
     return None
 
+
 _NEXT_QUESTION_CLARIFY: dict[Literal["fr", "en"], str] = {
     "fr": (
         "Pouvez-vous préciser ce que vous cherchez exactement (type de poste, salaire, "
@@ -323,9 +324,7 @@ def _collect_tool_facts(outputs: Sequence[ToolOutput]) -> list[ToolFact]:
 def _non_office_facts(outputs: Sequence[ToolOutput]) -> list[ToolFact]:
     """Tool facts that answer a lookup question (salary, employer, job tension), unlike
     `lookup_local_office` facts, which only name the competent prefecture."""
-    return [
-        fact for out in outputs if out.tool_name != "lookup_local_office" for fact in out.facts
-    ]
+    return [fact for out in outputs if out.tool_name != "lookup_local_office" for fact in out.facts]
 
 
 def _tool_fact_fallback(draft: DraftAnswer, tool_facts: Sequence[ToolFact]) -> DraftAnswer:
@@ -788,8 +787,10 @@ def build_graph(deps: Deps) -> Any:
         # question asked and must never turn a considered decline into an answer — g031, a
         # question about processing delays no official source states.
         if tool_facts and not draft.sentences:
-            rescuable = tool_facts if not draft.declined else _non_office_facts(
-                state.get("tool_outputs", [])
+            rescuable = (
+                tool_facts
+                if not draft.declined
+                else _non_office_facts(state.get("tool_outputs", []))
             )
             if rescuable:
                 draft = _tool_fact_fallback(draft, rescuable)
