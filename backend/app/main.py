@@ -21,6 +21,23 @@ from app.usage import router as usage_router
 log = logging.getLogger("uvicorn.error")
 
 
+def _configure_app_logging() -> None:
+    """Route the "app" logger hierarchy to the terminal at INFO level.
+
+    Uvicorn's logging config attaches handlers only to its own loggers, so without
+    this, INFO records from app modules (e.g. the metadata-only eligibility log
+    line) are dropped: the root logger's last-resort handler emits WARNING+ only.
+    A handler on the "app" logger keeps logger names intact (tests assert on them)
+    and uvicorn output unduplicated.
+    """
+    app_log = logging.getLogger("app")
+    app_log.setLevel(logging.INFO)
+    if not app_log.handlers:
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter("%(levelname)s:     %(name)s %(message)s"))
+        app_log.addHandler(handler)
+
+
 class HealthResponse(BaseModel):
     status: str
 
@@ -45,6 +62,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 
 def create_app() -> FastAPI:
+    _configure_app_logging()
     settings = get_settings()
     application = FastAPI(title="PermiPath API", version="0.1.0", lifespan=lifespan)
     application.add_middleware(
