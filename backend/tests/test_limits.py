@@ -80,3 +80,18 @@ def test_spend_cap_uses_this_months_tokens_only(migrated_engine: Engine) -> None
     assert _guard(migrated_engine, cap=1.0).admit("192.0.2.1", NOW).outcome == "ok"
     refused = _guard(migrated_engine, cap=0.5).admit("192.0.2.1", NOW)
     assert refused.outcome == "spend_cap" and refused.retry_after_s > 0
+
+
+@pytestmark_db
+def test_daily_limit_is_scoped_per_brand(migrated_engine: Engine) -> None:
+    """B2B and B2C traffic never collide (D-030): the same IP exhausts its B2C counter while
+    the B2B brand's counter starts at zero, and no brand id or IP is stored raw."""
+    guard = _guard(migrated_engine)
+    b2c = [guard.admit("198.51.100.9", NOW).outcome for _ in range(3)]
+    assert b2c == ["ok", "ok", "rate_limited"]
+    assert guard.admit("198.51.100.9", NOW, brand="acme").outcome == "ok"
+    # The brand key only exists as an HMAC input: counters hold no "acme" or IP string.
+    with Session(migrated_engine) as session:
+        visitors = {r.visitor for r in session.execute(select(UsageCounter)).scalars()}
+        assert len(visitors) == 2
+        assert all("acme" not in v and "198.51.100" not in v for v in visitors)

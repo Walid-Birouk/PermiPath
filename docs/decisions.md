@@ -776,3 +776,41 @@ same-family scoring bias.
 **Consequences.** Every Phase 1–4 change (schema decoupling, multi-regime precedence, corpus
 expansion, deterministic API tools) is now measurable against both the frozen v1 regression set
 and per-slice held-out v2 metrics without silently masking regressions behind blended averages.
+
+## D-030 — Multi-brand engine readiness: `POST /eligibility/check`, brand API keys, brand-scoped rate limits
+
+**Context.** Phase 3 (PLAN.md) makes the backend reusable under another brand/domain without
+forking it: a second frontend (B2B) needs machine-readable eligibility verdicts from the same
+engine as `/ask`, under its own API key and rate limits, while the public B2C surface stays
+anonymous. All AGENTS.md rules must hold on the new surface: regime precedence (DZ 1968 complete
+exclusivity, TN 1988 / MA 1987 partial, EU free movement) is data-driven from
+`sources/regimes.yaml`, no figure is ever invented, and no request content (SIREN, salary,
+location, job title) may be logged (rule 5).
+
+**Decision.**
+
+1. **Structured endpoint, one engine:** `POST /eligibility/check` (`app.eligibility`,
+   `app.schemas.eligibility`) reuses `rag.search.search` (hybrid retrieval + precedence),
+   the four deterministic tools (URSSAF Publicodes salary, tension, DINUM employer, API
+   Géo + Annuaire local office), the rules table and `rag.citations.check` for the summary.
+   The verdict (`eligible | conditional | ineligible | needs_review`) is a deterministic
+   mapping over the check outcomes; a CESEDA permit with no Franco-Algerian agreement
+   equivalent is named as such and routed to `needs_review`, never transposed.
+2. **Brand auth (`app.brands`):** `BRAND_API_KEYS=brand1:key1,brand2:key2` (env, parsed in
+   `app.config`). When set, brand-scoped routes require a valid `X-API-Key` (constant-time
+   compare) and run as the matching brand; when unset (local dev) they run as `brand_id="dev"`.
+   The B2C endpoints stay anonymous (`brand_id="b2c"`), and `X-API-Key` is added to the CORS
+   allowed headers so a second frontend can call the API from the browser.
+3. **Brand-scoped rate limits:** `DatabaseGuard.admit(ip, brand=...)` scopes the daily
+   counter to `HMAC(day_key, "{brand}:{ip}")`, so B2B and B2C traffic never collide and no
+   brand id or IP is stored raw. The spend cap (`app.limits`) counts the eligibility tokens
+   through the same `query_logs` row as `/ask`.
+4. **Privacy:** one metadata-only log row per check (brand, regime, verdict, latency,
+   tokens, retrieved chunk ids) and a `log.info` line with the same fields — never salary,
+   SIREN, location, job title or the raw payload.
+
+**Consequences.** A second origin can call the engine under its own brand and key with a
+schema-stable verdict built on the same retrieval, tools and citation gate as `/ask`; a
+follow-up can add per-brand spend caps and the Phase 4 standalone B2B page on the same
+endpoint. Golden-set evals for `/ask` remain valid because no `/ask` behaviour changed beyond
+the visitor-hash prefix (counters reset once at deploy).

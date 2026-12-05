@@ -61,7 +61,7 @@ def test_ask_returns_503_on_upstream_error_without_leaking_question(
     from app.limits import Admission
 
     class Allow:
-        def admit(self, client_ip: str) -> Admission:
+        def admit(self, client_ip: str, *, brand: str = "b2c") -> Admission:
             return Admission("ok")
 
     def boom(_: dict[str, Any]) -> dict[str, Any]:
