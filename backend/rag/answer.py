@@ -249,7 +249,7 @@ def _clean_section(section: str | None) -> str | None:
 
 
 def sanitise_follow_ups(items: Sequence[str]) -> tuple[str, ...]:
-    """Keep up to 3 concise, figure-free follow-up questions (CLAUDE.md, rule 6)."""
+    """Keep up to 3 concise, figure-free follow-up questions (AGENTS.md, rule 6)."""
     kept: list[str] = []
     seen: set[str] = set()
     for raw in items:

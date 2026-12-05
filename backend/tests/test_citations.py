@@ -1,4 +1,4 @@
-"""Chunk texts and figures are made up for the test (CLAUDE.md, rule 6)."""
+"""Chunk texts and figures are made up for the test (AGENTS.md, rule 6)."""
 
 import pytest
 

@@ -1,4 +1,4 @@
-"""Deterministic PII redaction before user text crosses external API boundaries (CLAUDE.md, rule 5).
+"""Deterministic PII redaction before user text crosses external API boundaries (AGENTS.md, rule 5).
 
 Masks structured personal identifiers (email addresses, IBANs, French NIR social-security numbers,
 AGDREF foreign-national numbers, and French phone numbers) with typed placeholders before

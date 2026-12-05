@@ -1,6 +1,6 @@
 """`POST /ask`: runs the agent graph (`rag.graph`) on one question.
 
-Privacy (CLAUDE.md, rule 5): the question is never stored or logged. One `query_logs` row per
+Privacy (AGENTS.md, rule 5): the question is never stored or logged. One `query_logs` row per
 request keeps the journey stage, the retrieved chunk ids, latency, token counts and eval flags
 (response kind, abstain reason, number of removed sentences, governing source).
 """
@@ -506,7 +506,7 @@ def ask(
         )
     except Exception as exc:
         breaker.record_failure()
-        # Log only the error class, never the question text (CLAUDE.md, rule 5).
+        # Log only the error class, never the question text (AGENTS.md, rule 5).
         log.error("agent execution failed: %s", type(exc).__name__)
         raise HTTPException(503, "upstream_unavailable", headers={"Retry-After": "30"}) from None
     breaker.record_success()

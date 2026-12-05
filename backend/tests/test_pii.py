@@ -1,4 +1,4 @@
-"""Tests for pre-API PII redaction (`guardrails.pii`, CLAUDE.md rule 5)."""
+"""Tests for pre-API PII redaction (`guardrails.pii`, AGENTS.md rule 5)."""
 
 from datetime import date
 

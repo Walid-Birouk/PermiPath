@@ -1,6 +1,6 @@
 """One test per path of the agent graph, with a fake retriever and a fake model.
 
-Chunk texts and figures are made up (CLAUDE.md, rule 6)."""
+Chunk texts and figures are made up (AGENTS.md, rule 6)."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field

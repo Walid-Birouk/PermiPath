@@ -3,7 +3,7 @@
 A fast, fail-open LLM call reads `<conversation_history>` + `<user_question>` and returns only
 facts the user explicitly stated (nationality, location, salary, employer, job). It
 never infers unstated facts. On any failure it returns an empty `ExtractedIntent` and logs only
-`extractor_fallback=True` — never raw text (CLAUDE.md, rule 5). The graph merges the result
+`extractor_fallback=True` — never raw text (AGENTS.md, rule 5). The graph merges the result
 only where the explicit `AskRequest` fields are unset, so API clients keep full control.
 """
 
@@ -31,7 +31,7 @@ EXTRACTOR_MODEL = "mistral-small-2506"
 EXTRACTOR_TIMEOUT_S = 2
 EXTRACTOR_CACHE_TTL = timedelta(hours=1)
 """Per-turn memoization TTL. In-memory only: extracted facts are user data and must never be
-persisted to Postgres (CLAUDE.md, rule 5), so the cache key is a SHA-256 of the turn text."""
+persisted to Postgres (AGENTS.md, rule 5), so the cache key is a SHA-256 of the turn text."""
 
 
 class ExtractedIntent(BaseModel):

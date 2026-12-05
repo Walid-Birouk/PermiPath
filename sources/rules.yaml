@@ -2,7 +2,7 @@
 # fact, each quoted verbatim from an indexed official source. Loaded by
 # `python -m ingestion run --source rules` into the `rules` table; the loader rejects a row whose
 # source is not indexed, whose quote is not in the source text, or whose value states a figure
-# absent from the quote (CLAUDE.md, rule 6).
+# absent from the quote (AGENTS.md, rule 6).
 #
 # Fields
 #   id                 kebab-case, stable

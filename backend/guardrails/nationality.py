@@ -2,7 +2,7 @@
 
 Only an explicit mention or structured country code counts; otherwise the regime stays `general`
 (and `detect_nationality` returns `unknown`) so the agent never guesses nationality. The text is
-not stored (CLAUDE.md, rule 5).
+not stored (AGENTS.md, rule 5).
 """
 
 import re
