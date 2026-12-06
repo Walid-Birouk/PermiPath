@@ -137,12 +137,44 @@ class EmployerLookupTool:
         def _fetch(now: datetime) -> dict[str, Any] | None:
             record = self.client.search_one(normalised)
             if record is None:
-                return None
-            return {**record, "fetched_at": now.date().isoformat()}
+                # HTTP 200 with no matching record: a valid negative lookup, cached like
+                # any other result. A transport/HTTP/JSON error raises `ToolError`
+                # instead, so an outage never masquerades as "not in Sirene".
+                return {
+                    "found": False,
+                    "query": normalised,
+                    "siren": normalised if len(normalised) == 9 and normalised.isdigit() else None,
+                    "fetched_at": now.date().isoformat(),
+                }
+            return {**record, "found": True, "fetched_at": now.date().isoformat()}
 
         data = self._executor.run(cache_key, _fetch)
         if data is None:
+            # `None` only on a too-short query, a `ToolError` (HTTP/transport/JSON) or an
+            # open breaker: a genuine outage, surfaced as `unavailable` downstream.
             return None
+
+        if data.get("found") is False:
+            # Valid HTTP 200, no SIRENE match: no facts to cite, and the registry search
+            # URL (not a company fiche) is the only linkable source.
+            card = {
+                "tool": "lookup_employer",
+                "found": False,
+                "query": data["query"],
+                "source_url": ENTREPRISES_BASE_URL,
+                "source_name": ENTREPRISES_SOURCE_NAME,
+                "fetched_at": data["fetched_at"],
+            }
+            if data.get("siren") is not None:
+                card["siren"] = data["siren"]
+            return ToolOutput(
+                tool_name="lookup_employer",
+                card=card,
+                facts=(),
+                source_name=ENTREPRISES_SOURCE_NAME,
+                source_url=ENTREPRISES_BASE_URL,
+                fetched_at=str(data["fetched_at"]),
+            )
 
         siren = str(data["siren"])
         source_url = str(data["source_url"])
@@ -150,6 +182,7 @@ class EmployerLookupTool:
         idcc_str = ", ".join(data["idcc_list"]) if data["idcc_list"] else "non renseigné"
         card = {
             "tool": "lookup_employer",
+            "found": True,
             **data,
             "source_name": ENTREPRISES_SOURCE_NAME,
         }

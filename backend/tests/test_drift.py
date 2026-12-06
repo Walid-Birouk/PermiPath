@@ -9,6 +9,8 @@ import httpx2
 
 from ingestion.__main__ import main as ingestion_main
 from ingestion.drift import (
+    DEFAULT_SMIC_BASELINE_EUR,
+    SMIC_TOLERANCE_EUR,
     DriftReport,
     RuleDriftAlert,
     SmicDriftAlert,
@@ -107,6 +109,57 @@ def test_detect_rule_drift_catches_quote_invalidation_and_changelog_mutations(
     reasons = {(a.rule_id, a.reason) for a in alerts}
     assert (first_rule.id, "quote_invalidated") in reasons
     assert (first_rule.id, "source_modified") in reasons
+
+
+def test_default_smic_baseline_matches_live_publicodes_without_alert() -> None:
+    """The shipped baseline is the live URSSAF Publicodes SMIC: no alert at equality,
+    an alert as soon as the drift exceeds `SMIC_TOLERANCE_EUR`."""
+    assert DEFAULT_SMIC_BASELINE_EUR == 1897.35
+    rules = load_rules_file()
+
+    live, alert, err = detect_smic_drift(_mock_publicodes(1897.35), rules, now=NOW)
+    assert err is None
+    assert live == 1897.35
+    assert alert is None
+
+    drifted = round(1897.35 + SMIC_TOLERANCE_EUR + 0.01, 2)
+    live2, alert2, err2 = detect_smic_drift(_mock_publicodes(drifted), rules, now=NOW)
+    assert err2 is None
+    assert live2 == drifted
+    assert alert2 is not None
+    assert alert2.delta_eur > SMIC_TOLERANCE_EUR
+    assert len(alert2.affected_rule_ids) > 0
+
+
+def test_detect_rule_drift_filters_changelog_mutations_on_pending_status(
+    monkeypatch: Any,
+) -> None:
+    """Only `pending` changelog entries alert: reviewed/dismissed changes are triaged."""
+    rules = load_rules_file()
+    monkeypatch.setattr("ingestion.drift.indexed_sources", lambda _s, _refs: {})
+
+    captured: dict[str, Any] = {}
+
+    class FakeScalarResult:
+        def all(self) -> list[Any]:
+            return []
+
+    class FakeSession:
+        def scalars(self, stmt: Any) -> FakeScalarResult:
+            captured["stmt"] = stmt
+            return FakeScalarResult()
+
+    alerts = detect_rule_drift(
+        FakeSession(),  # type: ignore[arg-type]
+        rules,
+        since=NOW - timedelta(hours=24),
+        now=NOW,
+    )
+    assert all(a.reason == "quote_invalidated" for a in alerts)
+    sql = str(captured["stmt"].compile(compile_kwargs={"literal_binds": True}))
+    assert "status" in sql
+    assert "'pending'" in sql
+    assert "'modified'" in sql and "'removed'" in sql
 
 
 def test_render_drift_markdown_formats_ok_and_needs_review() -> None:

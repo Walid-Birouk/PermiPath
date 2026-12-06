@@ -297,7 +297,17 @@ function PdfDocument({ response, lang }: { response: EligibilityResponse; lang: 
         <View style={styles.checksGrid}>
           {response.checks.map((check) => {
             const status = STATUS_PDF[check.status];
-            const note = check.status === "skipped" ? skippedNote(check.name, lang) : null;
+            // Empty-state notes mirror the web cards: skipped, outage (employer and
+            // local office) and SIRENE miss (employer) render one neutral note line.
+            const note =
+              check.status === "skipped"
+                ? skippedNote(check.name, lang)
+                : check.status === "unavailable" &&
+                    (check.name === "employer" || check.name === "local_office")
+                  ? copy.unavailableNote
+                  : check.status === "not_listed" && check.name === "employer"
+                    ? copy.employerNotListedNote
+                    : null;
             return (
               <View key={check.name} style={styles.checkCard} wrap={false}>
                 <View style={styles.checkHeader}>
@@ -310,8 +320,6 @@ function PdfDocument({ response, lang }: { response: EligibilityResponse; lang: 
                 </View>
                 {note !== null ? (
                   <Text style={styles.checkNote}>{note}</Text>
-                ) : check.status === "unavailable" && check.name === "local_office" ? (
-                  <Text style={styles.checkNote}>{copy.unavailableNote}</Text>
                 ) : (
                   checkLines(check, lang).map((line) => (
                     <Text key={line} style={styles.checkLine}>
