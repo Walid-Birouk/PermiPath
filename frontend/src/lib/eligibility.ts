@@ -53,6 +53,12 @@ export interface CitationOut {
   rule: string | null;
 }
 
+/** One grounded summary sentence with the 1-based numbers of its sources in `citations`. */
+export interface SummarySentence {
+  text: string;
+  citations: number[];
+}
+
 export interface EligibilityResponse {
   regime: RegimeOut;
   verdict: Verdict;
@@ -60,6 +66,9 @@ export interface EligibilityResponse {
   non_applicable_permits: string[];
   checks: CheckOut[]; // exactly 4, in salary/tension/employer/local_office order
   summary: string;
+  // Optional because an older backend may not send it yet; the UI then falls back to
+  // parsing the `[n]` markers embedded in `summary`.
+  summary_sentences?: SummarySentence[];
   citations: CitationOut[];
   in_force_as_of: string;
   disclaimer: string;
@@ -292,4 +301,42 @@ export function tensionJobs(check: CheckOut, key: "jobs" | "closest_matches"): s
     }
   }
   return labels;
+}
+
+// ---------------------------------------------------------------------------
+// Summary citation markers & source-ref display (backend `_cited_summary`)
+// ---------------------------------------------------------------------------
+
+/**
+ * True for internal citation refs (`treaty:…`, `fact_sheet:…`, `tool:…`, `rule:…`) —
+ * raw storage ids that must never be shown to users, only the clean title is.
+ */
+export function isInternalCitationRef(ref: string): boolean {
+  return /^[a-z][a-z_]*:/.test(ref);
+}
+
+export interface SummarySegment {
+  /** Citation number when this segment is a `[n]` marker, else `null`. */
+  n: number | null;
+  text: string;
+}
+
+const CITATION_MARKER_RE = /\[(\d+)\]/g;
+
+/**
+ * Split a grounded summary into text segments and `[n]` citation markers; the numbers
+ * map 1:1 onto `citations[].n`, so each marker can be rendered as an inline badge
+ * linking to its source in the list below.
+ */
+export function summarySegments(summary: string): SummarySegment[] {
+  const segments: SummarySegment[] = [];
+  let last = 0;
+  for (const match of summary.matchAll(CITATION_MARKER_RE)) {
+    const idx = match.index ?? 0;
+    if (idx > last) segments.push({ n: null, text: summary.slice(last, idx) });
+    segments.push({ n: Number(match[1]), text: match[0] });
+    last = idx + match[0].length;
+  }
+  if (last < summary.length) segments.push({ n: null, text: summary.slice(last) });
+  return segments;
 }

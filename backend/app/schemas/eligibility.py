@@ -99,6 +99,17 @@ class CitationOut(BaseModel):
     rule: str | None = Field(default=None, description="Rules-table row behind this source.")
 
 
+class SummarySentenceOut(BaseModel):
+    text: str = Field(
+        description="One citation-gated summary sentence, verbatim (no citation markers)."
+    )
+    citations: list[int] = Field(
+        default_factory=list,
+        description="1-based numbers of the entries in `citations` supporting this"
+        " sentence, in citation order; the UI renders them as inline badges.",
+    )
+
+
 class EligibilityResponse(BaseModel):
     regime: RegimeOut
     verdict: Verdict
@@ -115,8 +126,14 @@ class EligibilityResponse(BaseModel):
     )
     checks: list[CheckOut] = Field(min_length=4, max_length=4)
     summary: str = Field(
-        description="Citation-gated grounded summary; empty when no supported"
-        " sentence could be produced."
+        description="Citation-gated grounded summary with inline `[n]` citation markers"
+        " (numbers matching `citations`); empty when no supported sentence could be"
+        " produced. Kept for backwards compatibility — prefer `summary_sentences`."
+    )
+    summary_sentences: list[SummarySentenceOut] = Field(
+        default_factory=list,
+        description="The same grounded summary, sentence by sentence, each with the"
+        " 1-based numbers of its sources in `citations`.",
     )
     citations: list[CitationOut] = Field(description="Sources of `summary`, article level.")
     in_force_as_of: str

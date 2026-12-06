@@ -13,7 +13,10 @@ export type { Lang };
 
 export interface CheckCopy {
   headerTitle: string;
+  heroTitle: string;
   tagline: string;
+  presetsLabel: string;
+  advancedToggle: string;
   backToPermiPath: string;
   langLabel: string;
   formHeading: string;
@@ -66,6 +69,8 @@ export interface CheckCopy {
   notListedNote: string;
   skippedNote: string;
   unavailableNote: string;
+  employerSkippedNote: string;
+  officeSkippedNote: string;
   salaryCard: {
     annualGross: string;
     monthlyGross: string;
@@ -74,6 +79,7 @@ export interface CheckCopy {
     required: string;
     meets: string;
     notMeets: string;
+    notApplicable: string;
     source: string;
   };
   tensionCard: {
@@ -167,8 +173,11 @@ const THRESHOLD_LABELS_EN: Record<string, string> = {
 export const CHECK_COPY: Record<Lang, CheckCopy> = {
   fr: {
     headerTitle: "Pré-vérification d'embauche",
+    heroTitle: "Vérifier une embauche hors UE",
     tagline:
-      "Une offre, une requête : le moteur PermiPath vérifie le régime applicable, les seuils, le métier, l'employeur et la préfecture — sources officielles citées à l'article.",
+      "Titre requis, seuil salarial, métier en tension et préfecture compétente.",
+    presetsLabel: "Exemples en un clic",
+    advancedToggle: "Code ROME ou SIREN (optionnel)",
     backToPermiPath: "PermiPath",
     langLabel: "Langue",
     formHeading: "L'offre à vérifier",
@@ -236,7 +245,7 @@ export const CHECK_COPY: Record<Lang, CheckCopy> = {
       ineligible:
         "Au moins une condition officielle n'est pas remplie — voir les vérifications ci-dessous.",
       needs_review:
-        "Les vérifications déterministes ne permettent pas de conclure seules ; le dossier doit être examiné au cas par cas.",
+        "Les critères de base ont été vérifiés, mais ce dossier nécessite un examen au cas par cas.",
     },
     regimeLabel: "Régime applicable",
     overrideNotes: {
@@ -269,6 +278,8 @@ export const CHECK_COPY: Record<Lang, CheckCopy> = {
       "Le métier ne figure pas sur la liste officielle des métiers en tension — information neutre, pas une disqualification.",
     skippedNote: "Non applicable : information non fournie dans la requête.",
     unavailableNote: "Service officiel momentanément indisponible — vérifiez la source citée.",
+    employerSkippedNote: "SIREN non renseigné — vérification employeur ignorée.",
+    officeSkippedNote: "Ville non renseignée — préfecture non identifiée.",
     salaryCard: {
       annualGross: "Salaire annuel brut",
       monthlyGross: "Salaire mensuel brut",
@@ -277,6 +288,7 @@ export const CHECK_COPY: Record<Lang, CheckCopy> = {
       required: "Requis",
       meets: "Atteint",
       notMeets: "Non atteint",
+      notApplicable: "Non applicable (Accord 1968)",
       source: "Source",
     },
     tensionCard: {
@@ -341,8 +353,11 @@ export const CHECK_COPY: Record<Lang, CheckCopy> = {
   },
   en: {
     headerTitle: "Hiring Pre-Check",
+    heroTitle: "Check a non-EU hire",
     tagline:
-      "One offer, one request: the PermiPath engine checks the governing regime, salary thresholds, occupation, employer and prefecture — official sources cited at article level.",
+      "Required permit, salary threshold, shortage-occupation status, and competent prefecture.",
+    presetsLabel: "One-click examples",
+    advancedToggle: "ROME code or SIREN (optional)",
     backToPermiPath: "PermiPath",
     langLabel: "Language",
     formHeading: "The offer to check",
@@ -409,7 +424,7 @@ export const CHECK_COPY: Record<Lang, CheckCopy> = {
       ineligible:
         "At least one official condition is not met — see the checks below.",
       needs_review:
-        "The deterministic checks cannot conclude on their own; the case needs an individual review.",
+        "The basic criteria have been checked, but this case needs an individual review.",
     },
     regimeLabel: "Governing regime",
     overrideNotes: {
@@ -442,6 +457,8 @@ export const CHECK_COPY: Record<Lang, CheckCopy> = {
       "The occupation is not on the official shortage list — neutral information, not a disqualification.",
     skippedNote: "Not applicable: the field was not provided in the request.",
     unavailableNote: "Official service temporarily unavailable — check the cited source.",
+    employerSkippedNote: "No SIREN provided — employer check skipped.",
+    officeSkippedNote: "No location provided — competent prefecture not identified.",
     salaryCard: {
       annualGross: "Gross annual salary",
       monthlyGross: "Gross monthly salary",
@@ -450,6 +467,7 @@ export const CHECK_COPY: Record<Lang, CheckCopy> = {
       required: "Required",
       meets: "Met",
       notMeets: "Not met",
+      notApplicable: "Not applicable (1968 Agreement)",
       source: "Source",
     },
     tensionCard: {

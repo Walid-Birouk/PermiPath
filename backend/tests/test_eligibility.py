@@ -8,7 +8,7 @@ with in-memory stubs, the location search with a stubbed API Géo client.
 
 import json
 from dataclasses import dataclass, field, replace
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Any
 
 import pytest
@@ -34,7 +34,7 @@ from tools.runtime import ToolFact, ToolOutput
 from tools.salary import SalaryThresholdInput
 from tools.tension import TENSION_SOURCE_NAME, TENSION_SOURCE_URL
 
-TODAY_ISO = date.today().isoformat()
+TODAY_ISO = datetime.now(UTC).date().isoformat()
 ON = date(2026, 11, 27)
 SALARY_SOURCE_NAME = "URSSAF Mon-Entreprise (Publicodes)"
 SALARY_SOURCE_URL = "https://example.test/urssaf"
@@ -602,9 +602,32 @@ def test_run_check_cites_a_rules_table_row() -> None:
     )
     deps = replace(make_deps(draft=draft), rules=FakeRules([RULE]))
     result = run_check(deps, EligibilityRequest.model_validate(payload()), ON)
-    assert result.response.summary == "Le plafond fictif est de 321 heures."
+    assert result.response.summary == "Le plafond fictif est de 321 heures. [1]"
     assert result.response.citations[0].rule == "fictive-hours"
     assert result.response.citations[0].ref == "fact_sheet:F1"
+
+
+def test_summary_inline_markers_match_citation_numbers() -> None:
+    """The summary carries `[n]` markers and `summary_sentences` the per-sentence numbers;
+    both map 1:1 onto the numbered `citations` (the UI renders them as inline badges
+    pointing at SOURCES OFFICIELLES)."""
+    draft = DraftAnswer(
+        declined=False,
+        sentences=[
+            AnswerSentence("La carte est valable 7 lunes.", ("fact_sheet:F1:0",)),
+            AnswerSentence("La demande se fait en ligne.", ("fact_sheet:F2:0", "fact_sheet:F1:0")),
+        ],
+    )
+    deps = make_deps(draft=draft)
+    result = run_check(deps, EligibilityRequest.model_validate(payload()), ON)
+    assert result.response.summary == (
+        "La carte est valable 7 lunes. [1] La demande se fait en ligne. [1][2]"
+    )
+    assert [(s.text, s.citations) for s in result.response.summary_sentences] == [
+        ("La carte est valable 7 lunes.", [1]),
+        ("La demande se fait en ligne.", [1, 2]),
+    ]
+    assert [c.ref for c in result.response.citations] == ["fact_sheet:F1", "fact_sheet:F2"]
 
 
 # -------------------------------------------------------------------------------------------

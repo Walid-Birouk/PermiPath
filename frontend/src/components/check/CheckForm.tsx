@@ -13,6 +13,7 @@ import {
 } from "../../lib/eligibility";
 import type { CheckCopy } from "./check-i18n";
 import { NationalitySelect } from "./NationalitySelect";
+import { Select } from "../ui/select";
 
 export const EMPTY_FORM: CheckFormValues = {
   nationality: "",
@@ -25,6 +26,55 @@ export const EMPTY_FORM: CheckFormValues = {
   location: "",
   employer_siren: "",
 };
+
+/**
+ * One-click example offers so a recruiter can see the full engine output in a
+ * single click. These are obviously fake demo inputs (AGENTS.md, rule 6): the
+ * salaries are round made-up figures, never a legal threshold from a text.
+ */
+interface Preset {
+  id: string;
+  label: Record<Lang, string>;
+  nationality: string;
+  current_status: CurrentStatus;
+  diploma_level: DiplomaLevel;
+  salary_amount: string;
+  job_title: Record<Lang, string>;
+  location: string;
+}
+
+const PRESETS: Preset[] = [
+  {
+    id: "dz-paris",
+    label: { fr: "Étudiant algérien · 42 k€ · Paris", en: "Algerian student · €42k · Paris" },
+    nationality: "DZ",
+    current_status: "student",
+    diploma_level: "master",
+    salary_amount: "42000",
+    job_title: { fr: "Développeur web", en: "Web developer" },
+    location: "Paris",
+  },
+  {
+    id: "ma-lyon",
+    label: { fr: "Master marocain · 38 k€ · Lyon", en: "Moroccan Master · €38k · Lyon" },
+    nationality: "MA",
+    current_status: "student",
+    diploma_level: "master",
+    salary_amount: "38000",
+    job_title: { fr: "Data analyst", en: "Data analyst" },
+    location: "Lyon",
+  },
+  {
+    id: "br-bordeaux",
+    label: { fr: "CDI brésilien · 55 k€ · Bordeaux", en: "Brazilian CDI · €55k · Bordeaux" },
+    nationality: "BR",
+    current_status: "other",
+    diploma_level: "master",
+    salary_amount: "55000",
+    job_title: { fr: "Ingénieur logiciel", en: "Software engineer" },
+    location: "Bordeaux",
+  },
+];
 
 interface CheckFormProps {
   lang: Lang;
@@ -48,9 +98,10 @@ function FieldError({ copy, error }: { copy: CheckCopy; error: CheckFormErrorVal
   );
 }
 
+/** One shared shape for every control: same height, same `rounded-xl` radius. */
 function fieldClasses(invalid: boolean): string {
-  return `pp-field w-full rounded-xl border bg-white px-3 py-2 text-sm text-[#1F1F1F] placeholder:text-[#5F6368] focus:ring-[3px] focus:ring-[#1A56DB]/25 focus:outline-none dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500 ${
-    invalid ? "border-red-500/70" : "border-black/[0.07] dark:border-zinc-700"
+  return `pp-field h-11 w-full rounded-xl border bg-white px-3 text-sm text-[#1F1F1F] placeholder:text-[#5F6368] focus:border-[#1A56DB] focus:ring-[3px] focus:ring-[#1A56DB]/25 focus:outline-none dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500 ${
+    invalid ? "border-red-500/70" : "border-black/10 dark:border-white/10"
   }`;
 }
 
@@ -65,15 +116,32 @@ function Label({ text }: { text: string }) {
 /**
  * Structured offer form. Client-side validation mirrors the backend field rules
  * (salary > 0, `^\d{9}$` SIREN, `^[A-Na-n]\d{4}$` ROME) so a 422 never surprises the user.
+ * The technical optional fields (ROME, SIREN) live behind a disclosure so the
+ * default view shows only what a recruiter actually knows off-hand.
  * Nothing typed here is persisted anywhere (AGENTS.md, rule 5).
  */
 export function CheckForm({ lang, copy, disabled, onSubmit }: CheckFormProps) {
   const [values, setValues] = useState<CheckFormValues>(EMPTY_FORM);
   const [errors, setErrors] = useState<CheckFormErrors>({});
+  const [advancedOpen, setAdvancedOpen] = useState(false);
 
   function set<K extends keyof CheckFormValues>(key: K, value: CheckFormValues[K]) {
     setValues((prev) => ({ ...prev, [key]: value }));
     setErrors((prev) => ({ ...prev, [key]: undefined }));
+  }
+
+  function applyPreset(preset: Preset) {
+    setValues({
+      ...EMPTY_FORM,
+      nationality: preset.nationality,
+      current_status: preset.current_status,
+      diploma_level: preset.diploma_level,
+      salary_mode: "annual",
+      salary_amount: preset.salary_amount,
+      job_title: preset.job_title[lang],
+      location: preset.location,
+    });
+    setErrors({});
   }
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -81,6 +149,9 @@ export function CheckForm({ lang, copy, disabled, onSubmit }: CheckFormProps) {
     if (disabled) return;
     const found = validateCheckForm(values);
     setErrors(found);
+    // Never hide a field the user must fix: surface the technical section if
+    // one of its values is rejected.
+    if (found.rome_code || found.employer_siren) setAdvancedOpen(true);
     if (Object.keys(found).length === 0) {
       onSubmit(values);
     }
@@ -90,11 +161,29 @@ export function CheckForm({ lang, copy, disabled, onSubmit }: CheckFormProps) {
     <form
       onSubmit={handleSubmit}
       noValidate
-      className="flex flex-col gap-5 rounded-2xl border border-black/[0.07] bg-white/80 p-5 shadow-sm backdrop-blur-md sm:p-6 dark:border-zinc-800 dark:bg-zinc-900/70"
+      className="flex flex-col gap-5 rounded-2xl border border-black/[0.08] bg-white p-5 shadow-sm sm:p-6 dark:border-zinc-800 dark:bg-zinc-900"
     >
       <h2 className="text-sm font-semibold tracking-tight text-[#1F1F1F] dark:text-zinc-100">
         {copy.formHeading}
       </h2>
+
+      {/* One-click demo offers */}
+      <div className="flex flex-col gap-1.5">
+        <Label text={copy.presetsLabel} />
+        <div className="flex flex-wrap gap-2">
+          {PRESETS.map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              disabled={disabled}
+              onClick={() => applyPreset(preset)}
+              className="rounded-full border border-black/[0.08] bg-black/[0.02] px-3 py-1.5 text-xs font-medium whitespace-nowrap text-[#5F6368] transition-colors hover:border-black/15 hover:bg-white hover:text-[#1F1F1F] disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:border-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+            >
+              {preset.label[lang]}
+            </button>
+          ))}
+        </div>
+      </div>
 
       {/* Nationality + current status */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -112,18 +201,16 @@ export function CheckForm({ lang, copy, disabled, onSubmit }: CheckFormProps) {
 
         <label className="flex flex-col gap-1.5">
           <Label text={copy.fields.currentStatus} />
-          <select
+          <Select
             value={values.current_status}
+            options={(Object.keys(copy.fields.currentStatusOptions) as CurrentStatus[]).map((s) => ({
+              value: s,
+              label: copy.fields.currentStatusOptions[s],
+            }))}
+            ariaLabel={copy.fields.currentStatus}
             disabled={disabled}
-            onChange={(e) => set("current_status", e.target.value as CurrentStatus)}
-            className={fieldClasses(false)}
-          >
-            {(Object.keys(copy.fields.currentStatusOptions) as CurrentStatus[]).map((s) => (
-              <option key={s} value={s}>
-                {copy.fields.currentStatusOptions[s]}
-              </option>
-            ))}
-          </select>
+            onChange={(v) => set("current_status", v as CurrentStatus)}
+          />
         </label>
       </div>
 
@@ -131,25 +218,25 @@ export function CheckForm({ lang, copy, disabled, onSubmit }: CheckFormProps) {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <label className="flex flex-col gap-1.5">
           <Label text={copy.fields.diplomaLevel} />
-          <select
+          <Select
             value={values.diploma_level ?? "none"}
+            options={(["none", "licence", "master", "doctorate", "other"] as const).map((d) => ({
+              value: d,
+              label: copy.fields.diplomaOptions[d],
+            }))}
+            ariaLabel={copy.fields.diplomaLevel}
             disabled={disabled}
-            onChange={(e) =>
-              set("diploma_level", e.target.value === "none" ? null : (e.target.value as DiplomaLevel))
-            }
-            className={fieldClasses(false)}
-          >
-            {(["none", "licence", "master", "doctorate", "other"] as const).map((d) => (
-              <option key={d} value={d}>
-                {copy.fields.diplomaOptions[d]}
-              </option>
-            ))}
-          </select>
+            onChange={(v) => set("diploma_level", v === "none" ? null : (v as DiplomaLevel))}
+          />
         </label>
 
         <div className="flex flex-col gap-1.5">
           <Label text={copy.fields.salary} />
-          <div className="flex items-stretch gap-0">
+          <div
+            className={`pp-field flex h-11 items-center rounded-xl border bg-white pl-3 pr-1 focus-within:border-[#1A56DB] focus-within:ring-[3px] focus-within:ring-[#1A56DB]/25 focus-within:outline-none dark:bg-zinc-950 ${
+              errors.salary ? "border-red-500/70" : "border-black/10 dark:border-white/10"
+            }`}
+          >
             <input
               type="text"
               inputMode="decimal"
@@ -158,12 +245,12 @@ export function CheckForm({ lang, copy, disabled, onSubmit }: CheckFormProps) {
               onChange={(e) => set("salary_amount", e.target.value)}
               placeholder={copy.fields.salaryPlaceholder}
               aria-label={copy.fields.salary}
-              className={`${fieldClasses(Boolean(errors.salary))} rounded-r-none`}
+              className="h-full min-w-0 flex-1 bg-transparent text-sm text-[#1F1F1F] placeholder:text-[#5F6368] focus:outline-none dark:text-zinc-100 dark:placeholder:text-zinc-500"
             />
             <div
               role="group"
               aria-label={copy.fields.salary}
-              className="inline-flex shrink-0 items-center rounded-r-xl border border-l-0 border-black/[0.07] bg-black/[0.03] p-0.5 dark:border-zinc-700 dark:bg-zinc-900"
+              className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-black/[0.04] p-0.5 dark:bg-zinc-800"
             >
               {(["annual", "monthly"] as const).map((mode) => (
                 <button
@@ -172,9 +259,9 @@ export function CheckForm({ lang, copy, disabled, onSubmit }: CheckFormProps) {
                   disabled={disabled}
                   aria-pressed={values.salary_mode === mode}
                   onClick={() => set("salary_mode", mode)}
-                  className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                  className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
                     values.salary_mode === mode
-                      ? "bg-white text-[#1F1F1F] shadow-xs dark:bg-zinc-800 dark:text-zinc-50"
+                      ? "bg-white text-[#1F1F1F] shadow-xs dark:bg-zinc-700 dark:text-zinc-50"
                       : "text-[#5F6368] hover:text-[#1F1F1F] dark:text-zinc-400 dark:hover:text-zinc-100"
                   }`}
                 >
@@ -187,7 +274,7 @@ export function CheckForm({ lang, copy, disabled, onSubmit }: CheckFormProps) {
         </div>
       </div>
 
-      {/* Job title + ROME */}
+      {/* Job title + location */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <label className="flex flex-col gap-1.5">
           <Label text={copy.fields.jobTitle} />
@@ -203,28 +290,6 @@ export function CheckForm({ lang, copy, disabled, onSubmit }: CheckFormProps) {
         </label>
 
         <label className="flex flex-col gap-1.5">
-          <Label text={copy.fields.romeCode} />
-          <input
-            type="text"
-            value={values.rome_code}
-            disabled={disabled}
-            onChange={(e) => set("rome_code", e.target.value.toUpperCase())}
-            placeholder="M1805"
-            className={fieldClasses(Boolean(errors.rome_code))}
-          />
-          {errors.rome_code ? (
-            <FieldError copy={copy} error={errors.rome_code} />
-          ) : (
-            <span className="text-[11px] text-[#5F6368] dark:text-zinc-500">
-              {copy.fields.romeHint}
-            </span>
-          )}
-        </label>
-      </div>
-
-      {/* Location + SIREN */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <label className="flex flex-col gap-1.5">
           <Label text={copy.fields.location} />
           <input
             type="text"
@@ -236,20 +301,69 @@ export function CheckForm({ lang, copy, disabled, onSubmit }: CheckFormProps) {
           />
           <FieldError copy={copy} error={errors.location} />
         </label>
+      </div>
 
-        <label className="flex flex-col gap-1.5">
-          <Label text={copy.fields.employerSiren} />
-          <input
-            type="text"
-            inputMode="numeric"
-            value={values.employer_siren}
-            disabled={disabled}
-            onChange={(e) => set("employer_siren", e.target.value.replace(/[^\d]/g, "").slice(0, 9))}
-            placeholder="123456789"
-            className={fieldClasses(Boolean(errors.employer_siren))}
-          />
-          <FieldError copy={copy} error={errors.employer_siren} />
-        </label>
+      {/* Collapsed technical optionals: ROME + SIREN */}
+      <div className="flex flex-col gap-3">
+        <button
+          type="button"
+          onClick={() => setAdvancedOpen((v) => !v)}
+          aria-expanded={advancedOpen}
+          className="inline-flex w-fit items-center gap-1.5 rounded-lg px-1 py-1 text-xs font-medium text-[#1A56DB] transition-colors hover:bg-[#E8F0FE]/60 dark:text-[#8AB4F8] dark:hover:bg-[#1A56DB]/10"
+        >
+          <span
+            className={`inline-flex h-4 w-4 items-center justify-center rounded-full border border-current text-[10px] leading-none transition-transform duration-200 ${
+              advancedOpen ? "rotate-45" : ""
+            }`}
+            aria-hidden="true"
+          >
+            +
+          </span>
+          {copy.advancedToggle}
+        </button>
+
+        {advancedOpen && (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <label className="flex flex-col gap-1.5">
+              <Label text={copy.fields.romeCode} />
+              <input
+                type="text"
+                value={values.rome_code}
+                disabled={disabled}
+                onChange={(e) => set("rome_code", e.target.value.toUpperCase())}
+                placeholder="M1805"
+                className={fieldClasses(Boolean(errors.rome_code))}
+              />
+              {errors.rome_code ? (
+                <FieldError copy={copy} error={errors.rome_code} />
+              ) : (
+                <span className="text-[11px] text-[#5F6368] dark:text-zinc-500">
+                  {copy.fields.romeHint}
+                </span>
+              )}
+            </label>
+
+            <label className="flex flex-col gap-1.5">
+              <Label text={copy.fields.employerSiren} />
+              <input
+                type="text"
+                inputMode="numeric"
+                value={values.employer_siren}
+                disabled={disabled}
+                onChange={(e) => set("employer_siren", e.target.value.replace(/[^\d]/g, "").slice(0, 9))}
+                placeholder="123456789"
+                className={fieldClasses(Boolean(errors.employer_siren))}
+              />
+              {errors.employer_siren ? (
+                <FieldError copy={copy} error={errors.employer_siren} />
+              ) : (
+                <span className="text-[11px] text-[#5F6368] dark:text-zinc-500">
+                  {copy.fields.sirenHint}
+                </span>
+              )}
+            </label>
+          </div>
+        )}
       </div>
 
       <button
