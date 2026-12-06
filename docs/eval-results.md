@@ -358,3 +358,50 @@ MESR diploma dataset ID (`tools/diploma.py`), and prompt-injection patterns (`gu
 Cross-family judge calibration on `golden_v2` (`mistral:mistral-large-4-0` vs `deepseek:deepseek-chat`,
 199 sentences): agreement rate **0.864**, Cohen's kappa **0.527**, 27 disagreements exported to
 `internal coms/v2-prod-judge-disagreements.md` (up from 0.848 agreement / 0.491 kappa on the prior run).
+
+### Current 1,315-chunk corpus, consolidated answer.md & D-031 intake (2026-12-06)
+
+Golden set v1 (32 verified items, 24 scored, 7 precedence items), 1,315-chunk production
+corpus (845 fact sheets, 416 law articles, 49 treaty chunks, 5 case-law chunks), 27 verified
+rules. Reports: `evals/results/current/2026-12-06-vector.json`,
+`2026-12-06-hybrid-precedence.json`, `2026-12-06-agent-deepseek-flash-judge.json` (exported to
+`frontend/src/app/metrics/data.json` for `/metrics`).
+
+#### Retrieval (`mistral-embed`; external DINUM `bge-m3` baseline kept for reference)
+
+| Metric | DINUM baseline (`bge-m3`, 322 chunks) | `vector` (1,315 chunks) | `hybrid-precedence` (1,315 chunks) | Hybrid vs DINUM |
+|---|---|---|---|---|
+| Source recall@5 | 0.562 | 0.708 | **0.799** | +0.237 |
+| Source recall@10 | 0.562 | 0.722 | **0.875** | +0.313 |
+| nDCG@10 | — | 0.696 | **0.768** | — |
+| MRR | 0.767 | 0.833 | **0.844** | +0.077 |
+| Right source wins | 0.143 | 0.143 | **1.000** | +0.857 |
+| Latency p50 / p95 (ms) | 170.0 / 210.6 | 263.9 / 1,029.0 | **326.2 / 921.4** | — |
+| Query embedding tokens | 0 | 748 | 748 | — |
+
+Hybrid configuration: RRF k = 60, lexical weight 0.5, vector weight 1.0, 50 candidates per
+ranking, filters `nationality` (detected) and `in_force_on` 2026-12-06, per-source diversity
+cap and precedence enabled.
+
+#### End-to-end agent (`deepseek-v4-1-flash-1017` via the Mistral EU API, `answer.md`, judge `mistral-large-4-0` low)
+
+| Metric | Value |
+|---|---|
+| Behaviour accuracy | **0.969** (31 / 32; refuse 3/3, handoff 3/3, abstain 2/2, answer 23/24) |
+| Faithfulness (supported / judged sentences) | **1.000** (180 / 180, 23 items judged, 0 items with unsupported sentences) |
+| Expected source cited | **1.000** (23 / 23) |
+| User-voice `follow_ups` (D-031) | **1.000** (0 violations) |
+| Key-fact figure recall | 0.667 (10 / 23 items citing verified rules) |
+| Governing source cited first | 0.714 |
+| Citation precision (strict) | 0.67 |
+| Sentences removed by the checker | 10.4 % |
+| False refusal rate (24 benign answer items) | 0.000 |
+| Latency p50 / p95 / p99 (ms) | 3,686 / 5,952 / 6,448 |
+| Tokens (embedding / prompt / completion) | 631 / 152,109 / 21,492 |
+
+Context: after tightening `answer.md` (75 lines) and adding `_strip_inline_labels`
+(`rag/answer.py`, D-031), faithfulness recovered from 0.844 (pre-trim v10,
+`reports/2026-12-05-agent-v10-grounding2.json`, `mistral-medium-2604`) to 1.000 and latency
+p50 dropped from 5,369 ms to 3,686 ms. `POST /ask` defaults to `mistral-medium-2604`;
+`deepseek-v4-1-flash-1017` is an EU-hosted `AllowedModel` at $0.30 / $1.20 per M tokens
+(`backend/app/limits.py`).

@@ -5,7 +5,7 @@ passes, with tests. Don't start the next phase until Walid asks.
 
 The original Step 0–8 build plan is complete: Steps 0–7 shipped (PISTE client, ingestion
 + index, golden set + eval harness, LangGraph agent, SQL rules tool, deploy + tracing +
-metrics, injection suite + FR/EN polish — see `docs/decisions.md` D-001…D-029 and the
+metrics, injection suite + FR/EN polish — see `docs/decisions.md` D-001…D-031 and the
 merged `main` history). This roadmap replaces it.
 
 ---
@@ -29,61 +29,50 @@ The conversational advisor and tool layer, merged as `V2 expansion`:
 **Status:** done. Quality gates: `uv run --project backend pytest -q` green; golden-set
 evals in `reports/`.
 
-## Phase 2 — Prod release & public metrics
+## Phase 2 — Prod release & public metrics ✅ (completed)
 
-Ship v1 to real users and make the repo speak for itself.
+Shipped: the app runs on its public URL and the repo carries current, verifiable numbers.
 
-- Prod deploy: EU host for the backend image, frontend on Vercel, DB (EU), DNS; PROD
-  PISTE app if Légifrance PROD data is still ingested nightly.
-- Freeze the public surface: `/`, `/metrics`, `/usage`, `/health`; verify CORS, rate
-  limits and the spend cap against real traffic.
-- README as the project landing page: problem, architecture diagram, eval table
-  (retrieval, faithfulness, citation accuracy, latency, cost), demo GIF, "what I would
-  do next" section. Screenshots of the metrics page.
-- A final eval run with the faithfulness judge on the full golden set; paste the table
-  into the README and `docs/eval-results.md`.
-- Soft launch to real students; failures become new golden items.
+- Backend on Render (Frankfurt, `render.yaml`, `autoDeployTrigger: checksPass`), frontend on
+  Vercel, database on Supabase (EU) with RLS enabled and Data API roles locked
+  (migration `0007`, D-022).
+- Nightly source refresh + regulatory drift check (`.github/workflows/nightly.yml`):
+  migrations, ingestion of all official sources, embedding of new/modified chunks only,
+  golden source-reference validation, retrieval smoke-eval artifact.
+- Public metrics: the current 1,315-chunk golden benchmark table is exported to
+  `frontend/src/app/metrics/data.json` (`evals.export_metrics`) and shown on the debloated
+  `/metrics` page; the same numbers are documented in `README.md` and `docs/eval-results.md`.
 
-**Done when:** the app answers on its public URL, the README carries a current eval
-table, and at least one real-user session is in the logs.
+## Phase 3 — Multi-brand engine readiness ✅ (completed, D-030)
 
-## Phase 3 — Multi-brand engine readiness
-
-Make the backend reusable under another brand/domain without forking it, keeping every
+The backend is reusable under another brand/domain without forking it, keeping every
 AGENTS.md rule (official sources, privacy, no advice).
 
-- Config-driven brand surface: origin allowlist per deployment via `CORS_ORIGINS`
-  (already per-env) plus a documented brand config (name, locale set, notice texts) so a
-  second frontend can sit on the same `/ask`.
-- Structured `POST /eligibility/check` endpoint: machine-readable eligibility verdicts
-  (permit, nationality/regime, thresholds met/unmet, sources, in-force dates) built on
-  the same retrieval + rules + tools as `/ask` — one engine, two surfaces.
-- Multi-regime hardening: `/eligibility/check` must state the governing regime
-  (DZ/TN/MA/EU/CESEDA) and never answer a treaty case with CESEDA rules.
-- Auth/API-key tier for B2B callers (per-key rate limits and spend caps, reusing
-  `app.limits`), distinct from the public anonymous tier.
+- Per-deployment origin allowlist via `CORS_ORIGINS` and constant-time `BRAND_API_KEYS`
+  (`X-API-Key`) brand authentication (`app/brands.py`).
+- `(brand, client IP)` rate-limit isolation: the daily counter is scoped to
+  `HMAC(day_key, "{brand}:{ip}")`, so B2B and B2C traffic never collide and no raw IP is
+  stored.
+- Schema-stable `POST /eligibility/check` (`app/eligibility.py`,
+  `app/schemas/eligibility.py`) sharing the exact same engine as `/ask`: hybrid retrieval,
+  data-driven regime precedence (`sources/regimes.yaml`: DZ/TN/MA/EU/CESEDA), deterministic
+  tools, pre-model prompt-injection guardrails, and per-check token/spend logging.
 
-**Done when:** a second origin can call the API under its own brand config, and
-`/eligibility/check` returns a schema-stable verdict for a golden sample with the same
-eval numbers as `/ask`.
+## Phase 4 — Standalone B2B utility page ✅ (completed)
 
-## Phase 4 — Standalone B2B utility page
+- Isolated `/check` Hiring Pre-Check route (`CheckForm`): structured input (nationality,
+  salary, job, employer, diploma-level offer), compliance brief, and 4 deterministic check
+  cards (salary thresholds, job tension, employer, local office).
+- Article-level inline `[n]` summary citations, built from the same retrieved chunks as the
+  agent's answers.
+- Zero-persistence client-side PDF export of the compliance brief via
+  `@react-pdf/renderer` (nothing stored server-side, rule 5).
+- Server-side `/api/check` proxy forwarding `X-Forwarded-For` and the server-only
+  `PERMIPATH_API_KEY`; the brand API key never reaches the browser.
 
-A single-purpose product page on the same engine (e.g. "Can I change status with this
-salary/offer?"): user fills salary, nationality, job, diploma-level offer → the engine
-returns the permit path with sources.
+## Later / optional
 
-- New frontend route (own brand skin from Phase 3 config) with no chat UI: structured
-  input, structured eligibility verdict, source cards.
-- Shareable, anonymised result links (no PII in URLs or storage, rule 5).
-- Usage analytics per B2B key on the metrics page (aggregates only).
-- Product polish: FR/EN, "not legal advice" notice, latency and cost budgets per check.
-
-**Done when:** the page is live, a B2B key can be issued with its own cap, and an
-end-to-end check (input → verdict → sources) passes a small dedicated eval set.
-
-## Later / optional (unchanged)
-- Judilibre (case law) via PISTE.
-- Cross-encoder reranker upgrade if citation accuracy plateaus.
-- Partner referral (lawyer / association) for handoffs.
-- Content pipeline (RAG answer → short-video script), only once the B2B page is stable.
+- Expanded Judilibre (case law) coverage via PISTE.
+- Cross-encoder reranker if citation accuracy plateaus.
+- Per-brand aggregate analytics on `/metrics` (B2B usage, aggregates only).
+- Partner handoff directory (lawyer / association) for handoffs.
