@@ -163,6 +163,45 @@ def test_answer_path_numbers_sources_and_keeps_notices() -> None:
     assert texts.notice("algerian_rules_differ", "fr") in response["notices"]
 
 
+def test_ask_drops_not_found_employer_lookup_from_cards_and_facts() -> None:
+    """A valid SIRENE miss (`found=False`) is not evidence: /ask emits no empty employer
+    card, no tool citation and lists no invocation — same behaviour as a tool outage."""
+    from tools.runtime import ToolOutput
+
+    class NotFoundEmployerTool:
+        def __init__(self) -> None:
+            self.params: list[Any] = []
+
+        def execute(self, params: Any) -> ToolOutput:
+            self.params.append(params)
+            return ToolOutput(
+                tool_name="lookup_employer",
+                card={"tool": "lookup_employer", "found": False, "query": params.query},
+                facts=(),
+                source_name="DINUM API Recherche d'Entreprises (INSEE Sirene)",
+                source_url="https://recherche-entreprises.api.gouv.fr",
+                fetched_at="2026-11-27",
+            )
+
+    employer = NotFoundEmployerTool()
+    graph = build_graph(
+        Deps(FakeRetriever([SHEET, SHEET_2]), FakeAnswerer(SUPPORTED), employer_tool=employer)
+    )
+    state = graph.invoke(
+        {
+            "question": "Quelle est la durée de la carte étudiant ?",
+            "on": ON,
+            "employer_query": "123456789",
+        }
+    )
+    response = state["response"]
+    assert len(employer.params) == 1
+    assert response["kind"] == "answer"
+    assert response["tool_cards"] == []
+    assert all(s["ref"] != "tool:lookup_employer" for s in response["sources"])
+    assert state["tools_invoked"] == []
+
+
 def test_unsupported_sentences_are_removed_and_the_rest_is_answered() -> None:
     draft = DraftAnswer(
         False,

@@ -797,7 +797,15 @@ def build_graph(deps: Deps) -> Any:
                 tool_futs = [(name, pool.submit(_run_tool, name, fn)) for name, fn in tool_tasks]
                 found = search_fut.result()
                 office = office_fut.result() if office_fut is not None else None
-                tool_outputs = [out for _, fut in tool_futs if (out := fut.result()) is not None]
+                tool_outputs = [
+                    out
+                    for _, fut in tool_futs
+                    if (out := fut.result()) is not None
+                    # A valid "not in Sirene" employer lookup carries no citable fact or
+                    # useful card: drop it, so /ask behaves exactly as before the
+                    # negative-lookup distinction (no empty tool card or fake citation).
+                    and not (out.tool_name == "lookup_employer" and out.card.get("found") is False)
+                ]
         else:
             found = _do_search()
             office = None

@@ -26,7 +26,9 @@ from db.models import ToolCache
 
 log = logging.getLogger(__name__)
 
-DEFAULT_TIMEOUT_S = 2.5
+# 5s keeps DINUM Recherche d'Entreprises lookups reliable under peak latency
+# without tripping the per-tool circuit breaker on slow-but-successful calls.
+DEFAULT_TIMEOUT_S = 5.0
 DEFAULT_MEM_CACHE_MAX = 512
 ALLOWED_OFFICIAL_SUFFIXES: tuple[str, ...] = (
     ".gouv.fr",

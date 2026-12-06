@@ -72,6 +72,7 @@ export interface CheckCopy {
   skippedNote: string;
   unavailableNote: string;
   employerSkippedNote: string;
+  employerNotListedNote: string;
   officeSkippedNote: string;
   salaryCard: {
     annualGross: string;
@@ -290,6 +291,8 @@ export const CHECK_COPY: Record<Lang, CheckCopy> = {
     skippedNote: "Non applicable : information non fournie dans la requête.",
     unavailableNote: "Service officiel momentanément indisponible — vérifiez la source citée.",
     employerSkippedNote: "SIREN non renseigné — vérification employeur ignorée.",
+    employerNotListedNote:
+      "Aucun établissement trouvé pour ce SIREN dans l'Annuaire des Entreprises.",
     officeSkippedNote: "Ville non renseignée — préfecture non identifiée.",
     salaryCard: {
       annualGross: "Salaire annuel brut",
@@ -476,6 +479,8 @@ export const CHECK_COPY: Record<Lang, CheckCopy> = {
     skippedNote: "Not applicable: the field was not provided in the request.",
     unavailableNote: "Official service temporarily unavailable — check the cited source.",
     employerSkippedNote: "No SIREN provided — employer check skipped.",
+    employerNotListedNote:
+      "No company found for this SIREN in the official French business registry.",
     officeSkippedNote: "No location provided — competent prefecture not identified.",
     salaryCard: {
       annualGross: "Gross annual salary",
