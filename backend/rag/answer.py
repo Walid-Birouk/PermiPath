@@ -9,6 +9,7 @@ model `mistral-medium-2604` (EU-hosted, D-026).
 
 import hashlib
 import random
+import re
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
@@ -289,6 +290,18 @@ def sanitise_follow_ups(items: Sequence[str]) -> tuple[str, ...]:
     return tuple(kept)
 
 
+_INLINE_LABELS_RE = re.compile(r"\s*[\(\[]\s*[SRT]\d+(?:\s*[,;/]\s*[SRT]\d+)*\s*[\)\]]")
+
+
+def _strip_inline_labels(text: str) -> str:
+    """Remove parenthetical/bracketed prompt labels (`(S1)`, `[S1, R2]`) models occasionally
+    echo inside `sentence.text` alongside `source_ids`, so raw labels never appear in UI text
+    and label digits (`S4`) never trip the figure check in `rag.citations`."""
+    cleaned = _INLINE_LABELS_RE.sub("", text)
+    cleaned = re.sub(r"\s+([.,])", r"\1", cleaned)
+    return re.sub(r" {2,}", " ", cleaned).strip()
+
+
 def to_draft(
     structured: StructuredAnswer,
     usage: dict[str, Any] | None = None,
@@ -306,7 +319,7 @@ def to_draft(
         declined=structured.declined,
         sentences=[
             AnswerSentence(
-                s.text,
+                _strip_inline_labels(s.text),
                 tuple(ids.get(_clean_id(i), _clean_id(i)) for i in s.source_ids),
                 section=_clean_section(s.section),
                 style=s.style,

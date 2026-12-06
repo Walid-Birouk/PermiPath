@@ -34,79 +34,36 @@ class Milestone:
 RETRIEVAL_MILESTONES: tuple[Milestone, ...] = (
     Milestone(
         id="baseline-sp",
-        step="Step 3",
-        label_fr="Baseline Service-Public pré-vectorisé (bge-m3)",
-        label_en="Pre-vectorised Service-Public baseline (bge-m3)",
+        step="Baseline",
+        label_fr="Baseline externe Service-Public pré-vectorisé (bge-m3)",
+        label_en="External pre-vectorised Service-Public baseline (bge-m3)",
         report="step-3/2026-11-27-baseline-sp.json",
     ),
     Milestone(
-        id="vector",
-        step="Step 3",
-        label_fr="Index PermiPath vectoriel (mistral-embed)",
-        label_en="PermiPath vector index (mistral-embed)",
-        report="step-3/2026-11-27-vector.json",
+        id="vector-current",
+        step="Current",
+        label_fr="Recherche vectorielle seule (mistral-embed · 1 315 extraits)",
+        label_en="Vector-only search (mistral-embed · 1,315 chunks)",
+        report="current/2026-12-06-vector.json",
     ),
     Milestone(
-        id="hybrid-precedence",
-        step="Step 4",
-        label_fr="Hybride FTS + vecteur + préséance algérienne",
-        label_en="Hybrid FTS + vector + Algerian precedence",
-        report="step-4/2026-11-27-hybrid-precedence.json",
-    ),
-    Milestone(
-        id="hybrid-precedence-div",
-        step="Step 6",
-        label_fr="Hybride + préséance + plafond par source + jurisprudence",
-        label_en="Hybrid + precedence + per-source cap + case law",
-        report="step-6/2026-11-29-hybrid-precedence-div.json",
+        id="hybrid-precedence-current",
+        step="Production",
+        label_fr="Hybride FTS + vecteur + préséance 1968 + diversité (1 315 extraits)",
+        label_en="Hybrid FTS + vector + 1968 precedence + diversity (1,315 chunks)",
+        report="current/2026-12-06-hybrid-precedence.json",
         production=True,
     ),
 )
 
 AGENT_MILESTONES: tuple[Milestone, ...] = (
     Milestone(
-        id="small-v4-high",
-        step="Step 6",
-        label_fr="mistral-small-2603 (prompt v4, baseline jugée)",
-        label_en="mistral-small-2603 (prompt v4, judged baseline)",
-        report="step-6/2026-11-28-agent-judge.json",
-    ),
-    Milestone(
-        id="small-v5-low",
-        step="Step 6",
-        label_fr="mistral-small-2603 (prompt v5, juge low)",
-        label_en="mistral-small-2603 (prompt v5, judge low)",
-        report="step-6/2026-11-29-agent-v5-judge.json",
-    ),
-    Milestone(
-        id="deepseek-v5-low",
-        step="Step 6",
-        label_fr="deepseek-chat (prompt v5, comparaison hors prod)",
-        label_en="deepseek-chat (prompt v5, eval-only comparison)",
-        report="step-6/2026-11-29-agent-v5-deepseek-judge.json",
-        eval_only=True,
-    ),
-    Milestone(
-        id="medium-v5-div",
-        step="Step 6",
-        label_fr="mistral-medium-2604 (prompt v5 + diversité + jurisprudence)",
-        label_en="mistral-medium-2604 (prompt v5 + diversity + case law)",
-        report="step-6/2026-11-29-agent-v5-medium-div-judge.json",
-    ),
-    Milestone(
-        id="medium-v5-rules",
-        step="Step 6",
-        label_fr="mistral-medium-2604 (prompt v5 + diversité + matching règles)",
-        label_en="mistral-medium-2604 (prompt v5 + diversity + rules matching)",
-        report="step-6/2026-11-29-agent-v5-rules-judge.json",
+        id="deepseek-flash-current",
+        step="Current",
+        label_fr="deepseek-v4-1-flash-1017 (API Mistral UE · answer.md · 1 315 extraits)",
+        label_en="deepseek-v4-1-flash-1017 (Mistral EU API · answer.md · 1,315 chunks)",
+        report="current/2026-12-06-agent-deepseek-flash-judge.json",
         production=True,
-    ),
-    Milestone(
-        id="deepseek-flash-v7",
-        step="Step 6",
-        label_fr="deepseek-v4-1-flash-1017 (API Mistral UE, prompt v7)",
-        label_en="deepseek-v4-1-flash-1017 (Mistral EU API, prompt v7)",
-        report="step-6/2026-12-03-agent-v7-deepseek-flash-judge.json",
     ),
 )
 
@@ -132,6 +89,7 @@ def load_retrieval(milestone: Milestone, results_dir: Path) -> dict[str, Any]:
         "production": milestone.production,
         "items": int(summary["items"]),
         "items_scored": int(summary["items_scored"]),
+        "chunks": data.get("pipeline", {}).get("chunks"),
         "recall_at_5": _round3(summary["recall@5"]),
         "recall_at_10": _round3(summary["recall@10"]),
         "mrr": _round3(summary["mrr"]),
@@ -149,6 +107,7 @@ def load_agent(milestone: Milestone, results_dir: Path) -> dict[str, Any]:
     supported = sum(int(i.get("sentences_supported", 0)) for i in items)
     unsupported = sum(int(i.get("sentences_unsupported", 0)) for i in items)
     judge_tokens = summary.get("judge_tokens") or {}
+    tokens = summary.get("tokens") or {}
     return {
         "id": milestone.id,
         "step": milestone.step,
@@ -162,6 +121,9 @@ def load_agent(milestone: Milestone, results_dir: Path) -> dict[str, Any]:
         "prompt": agent.get("prompt"),
         "judge_model": agent.get("judge_model"),
         "items": int(summary["items"]),
+        "prompt_tokens": int(tokens.get("prompt_tokens", 0)),
+        "completion_tokens": int(tokens.get("completion_tokens", 0)),
+        "embedding_tokens": int(tokens.get("embedding_tokens", 0)),
         "behaviour_accuracy": _round3(summary["behaviour_accuracy"]),
         "expected_source_cited": _round3(summary["expected_source_cited"]),
         "citation_precision": _round3(summary["citation_precision"]),

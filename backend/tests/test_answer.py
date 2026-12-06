@@ -19,6 +19,7 @@ from rag.answer import (
     sanitise_follow_ups,
     to_draft,
 )
+from rag.citations import check
 from rag.faithfulness import citable_texts
 from rag.precedence import PrecedenceDecision
 from rag.retrieval import RetrievedChunk
@@ -104,6 +105,54 @@ def test_source_labels_map_back_to_chunk_ids_and_unknown_labels_stay() -> None:
         "fact_sheet:F1:0",
         "S7",
     )
+
+
+def test_to_draft_strips_inline_source_labels() -> None:
+    def fake_chunk(ref: str, text: str) -> RetrievedChunk:
+        return RetrievedChunk(
+            f"fact_sheet:{ref}:0",
+            "fact_sheet",
+            ref,
+            "Titre",
+            f"https://example.test/{ref}",
+            text,
+            "all",
+            "official",
+            0.5,
+            1,
+            1,
+            fetched_at=datetime(2026, 1, 1, tzinfo=UTC),
+        )
+
+    # S4 carries the figure "3" (as a number word) but never "4".
+    chunks = [
+        fake_chunk("F1", "Texte fictif."),
+        fake_chunk("F2", "Texte fictif."),
+        fake_chunk("F3", "Texte fictif."),
+        fake_chunk("F4", "Durée de trois saisons, texte fictif."),
+    ]
+    structured = StructuredAnswer.model_validate(
+        {
+            "declined": False,
+            "sentences": [
+                {"text": "Le certificat dure 3 saisons (S4).", "source_ids": ["S4"]},
+                {"text": "Les titres prévus [S1, R2, T1] ; suite.", "source_ids": ["S1"]},
+            ],
+        }
+    )
+    draft = to_draft(structured, None, chunks)
+    assert [s.text for s in draft.sentences] == [
+        "Le certificat dure 3 saisons.",
+        "Les titres prévus ; suite.",
+    ]
+    # The echoed "(S4)" would otherwise count "4" as an unsupported figure and drop the
+    # sentence; the cleaned sentence must survive the citation gate.
+    checked = check(draft.sentences, {c.id: c.text for c in chunks})
+    assert [s.text for s in checked.kept] == [
+        "Le certificat dure 3 saisons.",
+        "Les titres prévus ; suite.",
+    ]
+    assert checked.dropped == []
 
 
 def test_deepseek_answerer_parses_json_response_and_usage() -> None:
