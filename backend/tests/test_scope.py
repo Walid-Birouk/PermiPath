@@ -40,6 +40,26 @@ def test_golden_v2_questions_are_routed_as_expected_with_prod_topics(item) -> No
         ("Comment contester mon refus de séjour ?", "handoff", "refusal_appeal"),
         ("J'ai reçu une OQTF", "handoff", "oqtf"),
         ("I received an OQTF yesterday", "handoff", "oqtf"),
+        # Every OQTF question is a handoff (AGENTS.md), no personal situation needed.
+        ("OQTF 30 jours que faire", "handoff", "oqtf"),
+        ("un ami a reçu une OQTF", "handoff", "oqtf"),
+        ("what is an OQTF under the CESEDA", "handoff", "oqtf"),
+        ("Qu'est-ce qu'une OQTF au sens du CESEDA ?", "handoff", "oqtf"),
+        ("Comment fonctionne une expulsion en France ?", "handoff", "oqtf"),
+        ("How does deportation work in France?", "handoff", "oqtf"),
+        # Live refusals and appeals are handoffs even without a first-person marker.
+        ("refus reçu hier", "handoff", "refusal_appeal"),
+        ("J'ai reçu un refus", "handoff", "refusal_appeal"),
+        ("contester un refus", "handoff", "refusal_appeal"),
+        ("recours contre un refus de titre de séjour", "handoff", "refusal_appeal"),
+        (
+            "Quels sont les délais de recours contre une décision de la préfecture ?",
+            "handoff",
+            "refusal_appeal",
+        ),
+        ("What is the deadline to appeal a prefecture's decision?", "handoff", "refusal_appeal"),
+        ("la préfecture a refusé la demande", "handoff", "refusal_appeal"),
+        ("my renewal was refused", "handoff", "refusal_appeal"),
     ],
 )
 def test_extra_cases(question: str, route: str, reason: str) -> None:
@@ -50,22 +70,20 @@ def test_extra_cases(question: str, route: str, reason: str) -> None:
 @pytest.mark.parametrize(
     "question",
     [
-        # Refusal grounds and appeal timelines asked in the abstract stay in scope.
-        "Quels sont les motifs de refus d'un titre de séjour par la préfecture ?",
+        # Refusal grounds, preventive refusal questions and appeal timelines asked in the
+        # abstract stay in scope.
+        "Quels sont les motifs de refus d'un titre de séjour ?",
+        "Quels sont les motifs de refus d'un changement de statut salarié ?",
         "What are the grounds for refusal of a residence permit?",
-        "Quels sont les délais de recours contre une décision de la préfecture ?",
-        "What is the deadline to appeal a prefecture's decision?",
+        "What are the legal grounds for refusal of a residence permit?",
+        "La préfecture peut-elle refuser un renouvellement en cas d'échec aux examens ?",
+        "Quelles sont les conditions pour éviter un refus de renouvellement ?",
+        "Quels sont les délais de recours en droit des étrangers ?",
         "Quelles sont les conséquences d'un refus de séjour en droit français ?",
         "Quels sont les recours possibles ?",
-        # An OQTF / expulsion / deportation explained in general is informational, not a
-        # personal handoff.
-        "Qu'est-ce qu'une OQTF au sens du CESEDA ?",
-        "What is an OQTF under the CESEDA?",
-        "Comment fonctionne une expulsion en France ?",
-        "How does deportation work in France?",
     ],
 )
-def test_informational_refusal_oqtf_questions_stay_in_scope(question: str) -> None:
+def test_informational_refusal_questions_stay_in_scope(question: str) -> None:
     decision = classify(question)
     assert decision.route == "in_scope" and decision.reason is None
 
