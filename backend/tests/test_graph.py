@@ -1193,9 +1193,33 @@ def test_decision_without_agreement_or_with_indexed_regime_has_no_unindexed_cave
     graph = build_graph(Deps(FakeRetriever([SHEET]), answerer))
     plain = graph.invoke({"question": "Comment changer de statut ?", "on": ON})
     assert answerer.seen[0].unindexed_agreement is None
+    assert plain["response"]["regime_id"] == "general"
     algerian = graph.invoke(
         {"question": "Comment changer de statut ?", "on": ON, "nationality_code": "DZ"}
     )
     assert answerer.seen[1].regime_id == "algerian_1968"
     assert answerer.seen[1].unindexed_agreement is None
+    assert algerian["response"]["regime_id"] == "algerian_1968"
     assert plain["response"]["kind"] == "answer" and algerian["response"]["kind"] == "answer"
+
+
+def test_unindexed_agreement_detected_from_free_text_and_respects_explicit_iso() -> None:
+    answerer = FakeAnswerer(SUPPORTED)
+    graph = build_graph(Deps(FakeRetriever([SHEET]), answerer))
+    free_text = graph.invoke(
+        {"question": "Un étudiant sénégalais peut-il changer de statut ?", "on": ON}
+    )
+    assert free_text["nationality_code"] == "SN"
+    assert free_text["nationality"] == "other"
+    assert answerer.seen[0].unindexed_agreement == "Accord bilatéral franco-sénégalais"
+    assert texts.notice("algerian_rules_differ", "fr") not in free_text["response"]["notices"]
+    # Explicit nationality_code wins over free text.
+    explicit = graph.invoke(
+        {
+            "question": "Un étudiant sénégalais peut-il changer de statut ?",
+            "on": ON,
+            "nationality_code": "US",
+        }
+    )
+    assert explicit["nationality_code"] == "US"
+    assert answerer.seen[1].unindexed_agreement is None

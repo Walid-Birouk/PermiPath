@@ -135,6 +135,7 @@ export interface AskResponse {
   sources: SourceItem[];
   notices: string[];
   governing: "agreement" | "general" | null;
+  regime_id?: string | null;
   reason: string | null;
   abstain_reason: string | null;
 }
@@ -146,41 +147,20 @@ export interface StarterExample {
   stage?: JourneyStage;
 }
 
-export interface GuideItem {
-  id: string;
-  title: string;
-  blurb: string;
-  needs: string[];
-  starters: string[];
-  stage?: JourneyStage;
-}
-
 export interface SidebarSections {
-  journey: string;
-  checks: string;
-  scope: string;
   history: string;
   historyCount: (count: number) => string;
-  needsLabel: string;
-  askLabel: string;
 }
 
 export interface Copy {
   heroTitle: string;
   tagline: string;
-  trustPoints: [string, string, string];
   newThread: string;
   sessionThreads: string;
   sessionPrivacyHint: string;
   emptyThreads: string;
-  scopeHeading: string;
-  scopeItems: string[];
-  infoHeading: string;
-  infoItems: string[];
   sections: SidebarSections;
   contextHeading: string;
-  journeyItems: GuideItem[];
-  checkItems: GuideItem[];
   deleteThread: string;
   questionPlaceholder: string;
   followUpPlaceholder: string;
@@ -223,6 +203,7 @@ export interface Copy {
   examples: StarterExample[];
   kindLabels: Record<AskResponse["kind"], string>;
   governingAgreement: string;
+  governingAgreements: Record<string, string>;
   sourcesHeading: string;
   answerHeading: string;
   relatedHeading: string;
@@ -254,134 +235,16 @@ export const COPY: Record<Lang, Copy> = {
     heroTitle: "Par quoi commencez-vous ?",
     tagline:
       "Réponses sourcées sur les titres de séjour et l’autorisation de travail en France, citées à l’article.",
-    trustPoints: [
-      "Sources officielles uniquement",
-      "Citations vérifiées à l’article",
-      "Historique local · stocké uniquement dans votre navigateur",
-    ],
     newThread: "Nouveau fil",
     sessionThreads: "Fils de la session",
     sessionPrivacyHint:
       "Historique stocké localement dans votre navigateur · rien n'est envoyé au serveur",
     emptyThreads: "Vos conversations de cette session apparaîtront ici.",
-    scopeHeading: "Périmètre couvert",
-    scopeItems: [
-      "Arrivée : visa long séjour / VLS-TS",
-      "Titres de séjour : étudiant, salarié, talent, visiteur, vie privée et familiale",
-      "Travail : autorisation de travail, plafond d'heures étudiant, métiers en tension",
-      "Famille : regroupement familial, conjoint de Français, talent (famille)",
-      "Long séjour : carte de résident longue durée-UE, naturalisation, carte 10 ans",
-      "Accords bilatéraux Algérie / Tunisie / Maroc et libre circulation UE/EEE/Suisse",
-      "Vérifications : seuils de salaire, employeur (JEI, IDCC), préfecture compétente",
-    ],
-    infoHeading: "Informations utiles à partager",
-    infoItems: [
-      "Nationalité (accords bilatéraux : Algérie, Tunisie, Maroc…)",
-      "Ville ou code postal (région, préfecture)",
-      "Salaire brut et période (seuils SMIC / RECE / talent)",
-      "Employeur (SIREN, SIRET ou nom : statut JEI, IDCC)",
-      "Métier recherché (métier en tension dans votre région)",
-    ],
     sections: {
-      journey: "Titres & démarches",
-      checks: "Vérifications rapides",
-      scope: "Périmètre & infos utiles",
       history: "Historique",
       historyCount: (count) => `${count} fil${count > 1 ? "s" : ""}`,
-      needsLabel: "Infos utiles",
-      askLabel: "Discuter",
     },
     contextHeading: "Contexte",
-    journeyItems: [
-      {
-        id: "work_talent",
-        stage: "job_offer",
-        title: "Travail & passeport talent",
-        blurb: "Salarié, carte bleue européenne, talent, entrepreneur, autorisation de travail.",
-        needs: ["Salaire", "Métier", "Employeur"],
-        starters: [
-          "Quelles conditions pour une carte de séjour « salarié » après une promesse d'embauche ?",
-          "Une offre de 42 000 €/an suffit-elle pour le passeport talent — salarié qualifié ?",
-        ],
-      },
-      {
-        id: "family_private_life",
-        title: "Famille & vie privée",
-        blurb: "Vie privée et familiale, regroupement familial, membre de famille d'un citoyen UE.",
-        needs: ["Nationalité", "Ville"],
-        starters: [
-          "Quelles conditions pour la carte « vie privée et familiale » en tant que conjoint de Français ?",
-          "Quelles conditions de ressources pour une demande de regroupement familial ?",
-        ],
-      },
-      {
-        id: "studies_graduation",
-        title: "Études & diplôme",
-        blurb: "VLS-TS étudiant, travail pendant les études, carte RECE.",
-        needs: ["Nationalité", "Ville", "Niveau de diplôme"],
-        starters: [
-          "Quels documents faut-il pour un visa long séjour étudiant (VLS-TS) ?",
-          "Comment obtenir la carte recherche d'emploi ou création d'entreprise (RECE) après un master ?",
-        ],
-      },
-      {
-        id: "long_term_citizenship",
-        title: "Long séjour & nationalité",
-        blurb: "Carte de résident longue durée-UE, certificat algérien 10 ans, naturalisation, visiteur.",
-        needs: ["Nationalité", "Ville"],
-        starters: [
-          "Quelles conditions pour la carte de résident longue durée-UE ?",
-          "Comment demander la naturalisation par décret ?",
-        ],
-      },
-      {
-        id: "renewals_local",
-        stage: "renewing",
-        title: "Renouvellements & démarches locales",
-        blurb: "Récépissé, attestation, voyage dans l'espace Schengen, préfecture compétente.",
-        needs: ["Titre actuel", "Ville"],
-        starters: [
-          "Quels documents faut-il pour renouveler mon titre de séjour ?",
-          "Quelle est ma préfecture compétente et ses horaires ?",
-        ],
-      },
-    ],
-    checkItems: [
-      {
-        id: "tension",
-        title: "Métier en tension",
-        blurb: "Liste officielle des métiers en tension par région (arrêté du 21 mai 2025).",
-        needs: ["Métier", "Région"],
-        starters: [
-          "Le métier de développeur est-il en tension en Île-de-France ?",
-          "Quels sont les métiers en tension dans ma région ?",
-        ],
-      },
-      {
-        id: "salary",
-        title: "Salaire & seuils",
-        blurb: "SMIC, seuils RECE, passeport talent, carte bleue européenne.",
-        needs: ["Montant brut", "Période", "Cadre ?"],
-        starters: [
-          "Un salaire de 42 000 €/an atteint-il le seuil passeport talent ?",
-          "Le SMIC suffit-il pour une autorisation de travail ?",
-        ],
-      },
-      {
-        id: "employer",
-        title: "Vérifier un employeur",
-        blurb: "Statut actif, JEI, IDCC via l'annuaire officiel des entreprises.",
-        needs: ["SIREN, SIRET ou nom"],
-        starters: ["L'entreprise SIREN 123456789 est-elle active et JEI ?"],
-      },
-      {
-        id: "prefecture",
-        title: "Ma préfecture",
-        blurb: "Adresse, horaires et lien de rendez-vous de votre préfecture.",
-        needs: ["Ville ou code postal"],
-        starters: ["Quelles sont les démarches en préfecture pour mon titre de séjour ?"],
-      },
-    ],
     deleteThread: "Supprimer ce fil",
     questionPlaceholder: "Posez une question sur votre titre de séjour...",
     followUpPlaceholder: "Poser une question de suivi…",
@@ -472,6 +335,11 @@ export const COPY: Record<Lang, Copy> = {
       abstain: "Aucune source officielle trouvée",
     },
     governingAgreement: "Accord franco-algérien du 27 décembre 1968",
+    governingAgreements: {
+      algerian_1968: "Accord franco-algérien du 27 décembre 1968",
+      tunisian_1988: "Accord franco-tunisien du 17 mars 1988",
+      moroccan_1987: "Accord franco-marocain du 9 octobre 1987",
+    },
     sourcesHeading: "Sources",
     answerHeading: "Réponse",
     relatedHeading: "Questions de suivi",
@@ -586,133 +454,15 @@ export const COPY: Record<Lang, Copy> = {
     heroTitle: "Where should we start?",
     tagline:
       "Sourced answers on French residence permits and work authorisation, cited at article level.",
-    trustPoints: [
-      "Official sources only",
-      "Article-level citations",
-      "Local history · stored only in your browser",
-    ],
     newThread: "New thread",
     sessionThreads: "Session threads",
     sessionPrivacyHint: "History stored locally in your browser · nothing sent to the server",
     emptyThreads: "Your threads from this session will appear here.",
-    scopeHeading: "What we cover",
-    scopeItems: [
-      "Arrival: long-stay visa / VLS-TS",
-      "Residence permits: student, employee, talent, visitor, private & family life",
-      "Work: work authorisation, student hour cap, shortage occupations",
-      "Family: family reunification, spouse of a French national, talent (family)",
-      "Long-term: EU long-term resident card, naturalisation, 10-year card",
-      "Bilateral agreements Algeria / Tunisia / Morocco and EU/EEA/Swiss free movement",
-      "Checks: salary thresholds, employer (JEI, IDCC), competent prefecture",
-    ],
-    infoHeading: "Useful details to share",
-    infoItems: [
-      "Nationality (bilateral agreements: Algeria, Tunisia, Morocco…)",
-      "City or postal code (region, prefecture)",
-      "Gross salary and period (SMIC / RECE / talent thresholds)",
-      "Employer (SIREN, SIRET or name: JEI status, IDCC)",
-      "Job you're targeting (shortage occupation in your region)",
-    ],
     sections: {
-      journey: "Permits & tracks",
-      checks: "Quick checks",
-      scope: "Scope & useful details",
       history: "History",
       historyCount: (count) => `${count} thread${count > 1 ? "s" : ""}`,
-      needsLabel: "Useful details",
-      askLabel: "Discuss",
     },
     contextHeading: "Context",
-    journeyItems: [
-      {
-        id: "work_talent",
-        stage: "job_offer",
-        title: "Work & Talent passport",
-        blurb: "Employee, EU Blue Card, talent tracks, entrepreneur, work authorisation.",
-        needs: ["Salary", "Job", "Employer"],
-        starters: [
-          "What are the conditions for a salaried employee residence permit after a job offer?",
-          "Is a €42,000/year offer enough for the Talent — qualified employee passport?",
-        ],
-      },
-      {
-        id: "family_private_life",
-        title: "Family & private life",
-        blurb: "Private and family life, family reunification, family member of an EU citizen.",
-        needs: ["Nationality", "City"],
-        starters: [
-          "What are the conditions for a private and family life permit as the spouse of a French national?",
-          "What income conditions apply to a family reunification application?",
-        ],
-      },
-      {
-        id: "studies_graduation",
-        title: "Studies & graduation",
-        blurb: "Student VLS-TS, working while studying, RECE permit.",
-        needs: ["Nationality", "City", "Diploma level"],
-        starters: [
-          "What documents are needed for a student long-stay visa (VLS-TS)?",
-          "How do I get the job-search / business-creation (RECE) permit after a master's degree?",
-        ],
-      },
-      {
-        id: "long_term_citizenship",
-        title: "Long-term & citizenship",
-        blurb: "EU long-term resident card, Algerian 10-year certificate, naturalisation, visitor.",
-        needs: ["Nationality", "City"],
-        starters: [
-          "What are the conditions for the EU long-term resident card?",
-          "How do I apply for naturalisation by decree?",
-        ],
-      },
-      {
-        id: "renewals_local",
-        stage: "renewing",
-        title: "Renewals & local procedures",
-        blurb: "Receipt, certificate, travel in the Schengen area, competent prefecture.",
-        needs: ["Current permit", "City"],
-        starters: [
-          "What documents are required to renew my residence permit?",
-          "Which prefecture is competent for me, and what are its opening hours?",
-        ],
-      },
-    ],
-    checkItems: [
-      {
-        id: "tension",
-        title: "Shortage occupation",
-        blurb: "Official list of shortage occupations by region (Order of 21 May 2025).",
-        needs: ["Job", "Region"],
-        starters: [
-          "Is a developer job in shortage in Île-de-France?",
-          "Which jobs are in shortage in my region?",
-        ],
-      },
-      {
-        id: "salary",
-        title: "Salary & thresholds",
-        blurb: "SMIC, RECE thresholds, talent passport, EU blue card.",
-        needs: ["Gross amount", "Period", "Executive?"],
-        starters: [
-          "Does a €42,000/year salary meet the talent passport threshold?",
-          "Is the SMIC enough for a work authorisation?",
-        ],
-      },
-      {
-        id: "employer",
-        title: "Check an employer",
-        blurb: "Active status, JEI, IDCC via the official company directory.",
-        needs: ["SIREN, SIRET or name"],
-        starters: ["Is company SIREN 123456789 active and JEI?"],
-      },
-      {
-        id: "prefecture",
-        title: "My prefecture",
-        blurb: "Address, opening hours and booking link of your prefecture.",
-        needs: ["City or postal code"],
-        starters: ["What steps does the prefecture require for my residence permit?"],
-      },
-    ],
     deleteThread: "Delete thread",
     questionPlaceholder: "Ask about your French residence permit...",
     followUpPlaceholder: "Ask a follow-up question…",
@@ -803,6 +553,11 @@ export const COPY: Record<Lang, Copy> = {
       abstain: "No official source found",
     },
     governingAgreement: "Franco-Algerian Agreement of 27 December 1968",
+    governingAgreements: {
+      algerian_1968: "Franco-Algerian Agreement of 27 December 1968",
+      tunisian_1988: "Franco-Tunisian Agreement of 17 March 1988",
+      moroccan_1987: "Franco-Moroccan Agreement of 9 October 1987",
+    },
     sourcesHeading: "Sources",
     answerHeading: "Answer",
     relatedHeading: "Related",

@@ -120,6 +120,7 @@ PERMITS: dict[str, re.Pattern[str]] = {
     "cst_etudiant": _rx(r"\b[ée]tudiants?\b", r"\bstudents?\b"),
     "csp_etudiant": _rx(r"pluriannuel", r"multi-year"),
     "rece": _rx(
+        r"\brece\b",
         r"recherche d'emploi",
         r"cr[ée]ation d'entreprise",
         r"job[- ]search",

@@ -181,6 +181,7 @@ class AskResponse(BaseModel):
     sources: list[SourceOut]
     notices: list[str] = Field(description="Always starts with the 'not legal advice' notice.")
     governing: Literal["agreement", "general"] | None = None
+    regime_id: str | None = None
     reason: str | None = None
     abstain_reason: str | None = None
 

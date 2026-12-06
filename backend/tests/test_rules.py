@@ -145,6 +145,7 @@ def _row(**overrides: Any) -> RuleRow:
         ),
         ("What is the fee for the multi-year card?", {"fee"}, {"csp_etudiant", "csp_salarie"}),
         ("Quand demander la carte recherche d'emploi ?", {"deadline"}, {"rece"}),
+        ("Quel est le salaire minimum pour une RECE ?", {"salary_threshold"}, {"rece"}),
         ("Quelle gratification pour un stage ?", {"internship"}, {"stage_etudiant"}),
         (
             "Quelle est la rémunération minimale pour la carte bleue européenne ?",

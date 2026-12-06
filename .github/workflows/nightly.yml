@@ -102,12 +102,12 @@ jobs:
       - name: Retrieval smoke eval (golden v1 + held-out golden v2)
         if: ${{ inputs.dry_run != true }}
         run: |
-          uv run --project backend python -m evals.run_evals
-            --pipeline hybrid-precedence
+          uv run --project backend python -m evals.run_evals \
+            --pipeline hybrid-precedence \
             --out reports/nightly-retrieval.json
-          uv run --project backend python -m evals.run_evals
-            --set golden_v2
-            --pipeline hybrid-precedence
+          uv run --project backend python -m evals.run_evals \
+            --set golden_v2 \
+            --pipeline hybrid-precedence \
             --out reports/nightly-retrieval-v2.json
 
       - name: Upload nightly reports
@@ -117,6 +117,7 @@ jobs:
           name: nightly-reports
           path: |
             reports/nightly-retrieval.json
+            reports/nightly-retrieval-v2.json
             reports/nightly-drift.json
             reports/nightly-drift.md
           retention-days: 14

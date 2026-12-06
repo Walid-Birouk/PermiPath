@@ -38,7 +38,7 @@ from app.locations import (
     resolve_location_text,
 )
 from guardrails import texts
-from guardrails.nationality import detect_nationality, detect_regime
+from guardrails.nationality import detect_nationality, detect_regime, detect_unindexed_iso
 from guardrails.pii import scrub_pii
 from guardrails.scope import ScopeDecision, classify
 from ingestion.annuaire.client import LocalOffice
@@ -570,10 +570,17 @@ def build_graph(deps: Deps) -> Any:
     def clarify(state: AskState) -> AskState:
         given = state.get("nationality", "unknown")
         regime_id = state.get("regime_id")
+        nationality_code = state.get("nationality_code")
         if not regime_id:
             regime_id = _NATIONALITY_REGIME.get(given) or detect_regime(
-                state["question"], state.get("nationality_code")
+                state["question"], nationality_code
             )
+        if (
+            regime_id == "general"
+            and not nationality_code
+            and (detected_iso := detect_unindexed_iso(state["question"]))
+        ):
+            nationality_code = detected_iso
         if given == "unknown":
             if regime_id in _REGIME_NATIONALITY:
                 given = _REGIME_NATIONALITY[regime_id]
@@ -583,7 +590,11 @@ def build_graph(deps: Deps) -> Any:
                 given = "other"
             elif detect_nationality(state["question"]) == "algerian":
                 given = "algerian"
+            elif nationality_code:
+                given = "other"
         updates: AskState = {"nationality": given, "regime_id": regime_id}
+        if nationality_code and not state.get("nationality_code"):
+            updates["nationality_code"] = nationality_code
         if not state.get("permit_type"):
             history = state.get("history") or ()
             prev_q = history[-1][0] if history else ""
@@ -653,6 +664,7 @@ def build_graph(deps: Deps) -> Any:
             "tool_cards": [],
             "sources": sources,
             "governing": found.decision.governing,
+            "regime_id": found.decision.regime_id,
             "notices": _notices(state, *extra),
             "reason": "vague_renewal",
         }
@@ -980,6 +992,7 @@ def build_graph(deps: Deps) -> Any:
                 ],
                 "sources": sources,
                 "governing": found.decision.governing,
+                "regime_id": found.decision.regime_id,
                 "notices": _notices(state, *extra),
             }
         }
@@ -1056,6 +1069,7 @@ def _fixed(state: AskState, kind: Kind, topic: str | None) -> dict[str, Any]:
         "tool_cards": [],
         "sources": [],
         "governing": None,
+        "regime_id": None,
         "notices": _notices(state),
         "reason": topic,
     }

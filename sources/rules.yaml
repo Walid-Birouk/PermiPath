@@ -323,7 +323,7 @@ rules:
     source: treaty:accord-franco-algerien-1968:article-7-bis
     verified_by: Walid
     verified_at: 2026-11-27
-  # --- Draft rows (D-032/D-033 Wave 1): unverified until reviewed by the maintainer. ---
+  # --- D-032/D-033 Wave 1 verified rows ---
   - id: blue-card-salary
     permit: carte_bleue_europeenne
     nationality_scope: all

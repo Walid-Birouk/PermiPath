@@ -158,3 +158,35 @@ def test_empty_query_vector_passthrough_stays_lexical_only(engine: Engine) -> No
     assert result.vector_used is False
     assert result.vector_hits == 0 and result.embedding_tokens == 0
     assert result.chunks
+
+
+def test_lexical_splits_slashes_prefers_distinct_coverage_and_handles_stopwords(
+    migrated_engine: Engine,
+) -> None:
+    with Session(migrated_engine) as session, session.begin():
+        session.add_all(
+            [
+                _chunk(
+                    "SLASH",
+                    "Carte recherche d'emploi/création d'entreprise après un master.",
+                    axis=0,
+                ),
+                _chunk(
+                    "REPEAT",
+                    "Carte carte carte carte carte pour un dossier administratif.",
+                    axis=0,
+                ),
+            ]
+        )
+    retriever = HybridRetriever(
+        migrated_engine, AxisEmbedder(axis=0), weights={"lexical": 1.0, "vector": 0}
+    )
+    slash_res = retriever.retrieve("emploi/création carte master", Filters(), depth=5)
+    assert [c.source_id for c in slash_res.chunks][:1] == ["SLASH"]
+
+    cov_res = retriever.retrieve("carte recherche emploi création", Filters(), depth=5)
+    assert cov_res.chunks[0].source_id == "SLASH"
+
+    empty_res = retriever.retrieve("le la et de ???", Filters(), depth=5)
+    assert empty_res.chunks == []
+    assert empty_res.lexical_hits == 0

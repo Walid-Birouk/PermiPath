@@ -84,7 +84,7 @@ REVIEW_STATUSES = ("pending", "reviewed", "rejected")
 
 TSV_EXPRESSION = (
     "to_tsvector(CASE lang WHEN 'en' THEN 'english'::regconfig ELSE 'french'::regconfig END, "
-    "coalesce(title, '') || ' ' || text)"
+    "translate(coalesce(title, '') || ' ' || text, '/', ' '))"
 )
 
 

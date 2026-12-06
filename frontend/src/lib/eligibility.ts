@@ -66,6 +66,7 @@ export interface EligibilityResponse {
   verdict: Verdict;
   recommended_permit: string | null;
   non_applicable_permits: string[];
+  caveats?: string[];
   checks: CheckOut[]; // exactly 4, in salary/tension/employer/local_office order
   summary: string;
   // Optional because an older backend may not send it yet; the UI then falls back to

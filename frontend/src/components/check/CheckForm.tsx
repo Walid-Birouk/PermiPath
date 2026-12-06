@@ -221,7 +221,7 @@ export function CheckForm({ lang, copy, disabled, onSubmit }: CheckFormProps) {
         </label>
       </div>
 
-      {/* Diploma + salary */}
+      {/* Diploma + contract type */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <label className="flex flex-col gap-1.5">
           <Label text={copy.fields.diplomaLevel} />
@@ -237,6 +237,23 @@ export function CheckForm({ lang, copy, disabled, onSubmit }: CheckFormProps) {
           />
         </label>
 
+        <label className="flex flex-col gap-1.5">
+          <Label text={copy.fields.contractType} />
+          <Select
+            value={values.contract_type ?? "none"}
+            options={(["none", "cdi", "cdd"] as const).map((c) => ({
+              value: c,
+              label: copy.fields.contractTypeOptions[c],
+            }))}
+            ariaLabel={copy.fields.contractType}
+            disabled={disabled}
+            onChange={(v) => set("contract_type", v === "none" ? null : (v as ContractType))}
+          />
+        </label>
+      </div>
+
+      {/* Salary + job title */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="flex flex-col gap-1.5">
           <Label text={copy.fields.salary} />
           <div
@@ -281,23 +298,6 @@ export function CheckForm({ lang, copy, disabled, onSubmit }: CheckFormProps) {
         </div>
 
         <label className="flex flex-col gap-1.5">
-          <Label text={copy.fields.contractType} />
-          <Select
-            value={values.contract_type ?? "none"}
-            options={(["none", "cdi", "cdd"] as const).map((c) => ({
-              value: c,
-              label: copy.fields.contractTypeOptions[c],
-            }))}
-            ariaLabel={copy.fields.contractType}
-            disabled={disabled}
-            onChange={(v) => set("contract_type", v === "none" ? null : (v as ContractType))}
-          />
-        </label>
-      </div>
-
-      {/* Job title + location */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <label className="flex flex-col gap-1.5">
           <Label text={copy.fields.jobTitle} />
           <input
             type="text"
@@ -309,20 +309,21 @@ export function CheckForm({ lang, copy, disabled, onSubmit }: CheckFormProps) {
           />
           <FieldError copy={copy} error={errors.job_title} />
         </label>
-
-        <label className="flex flex-col gap-1.5">
-          <Label text={copy.fields.location} />
-          <input
-            type="text"
-            value={values.location}
-            disabled={disabled}
-            onChange={(e) => set("location", e.target.value)}
-            placeholder={copy.fields.locationPlaceholder}
-            className={fieldClasses(Boolean(errors.location))}
-          />
-          <FieldError copy={copy} error={errors.location} />
-        </label>
       </div>
+
+      {/* Location */}
+      <label className="flex flex-col gap-1.5">
+        <Label text={copy.fields.location} />
+        <input
+          type="text"
+          value={values.location}
+          disabled={disabled}
+          onChange={(e) => set("location", e.target.value)}
+          placeholder={copy.fields.locationPlaceholder}
+          className={fieldClasses(Boolean(errors.location))}
+        />
+        <FieldError copy={copy} error={errors.location} />
+      </label>
 
       {/* Collapsed technical optionals: ROME + SIREN */}
       <div className="flex flex-col gap-3">

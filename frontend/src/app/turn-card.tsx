@@ -693,7 +693,7 @@ export function TurnCard({
               </span>
               {res.governing === "agreement" && (
                 <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800 dark:border-emerald-900/70 dark:bg-emerald-950/60 dark:text-emerald-300">
-                  {t.governingAgreement}
+                  {(res.regime_id && t.governingAgreements[res.regime_id]) || t.governingAgreement}
                 </span>
               )}
               {res.model && (

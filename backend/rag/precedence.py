@@ -48,15 +48,27 @@ def _default_regimes_path() -> Path:
 REGIMES_PATH = _default_regimes_path()
 
 _PROCEDURE = re.compile(
-    r"\b(o[ùu]|where|en ligne|online|anef|internet|t[ée]l[ée]service|d[ée]poser|submit|"
+    r"\b(où|ou\s+(?:d[ée]poser|faire|demander|envoyer|s['\u2019]adresser|aller|prendre|retirer|"
+    r"valider|trouver)|where|en ligne|online|anef|internet|t[ée]l[ée]service|d[ée]poser|submit|"
     r"documents?|pi[èe]ces|justificatifs?|co[ûu]t|fees?|timbres?|tax(e|es)?|"
     r"rendez-vous|appointment|which office|quel(le)? (pr[ée]fecture|guichet))\b",
     re.IGNORECASE,
 )
 
+_NON_APPLICABLE_PATTERNS: dict[str, re.Pattern[str]] = {
+    "talent": re.compile(r"\btalent\b", re.IGNORECASE),
+    "talent_salarie_qualifie": re.compile(r"\btalent\b", re.IGNORECASE),
+    "carte_bleue_europeenne": re.compile(r"carte bleue|blue card", re.IGNORECASE),
+    "rece": re.compile(
+        r"\brece\b|recherche d['\u2019]emploi|cr[ée]ation d['\u2019]entreprise|job[- ]search",
+        re.IGNORECASE,
+    ),
+    "csp_etudiant": re.compile(r"pluriannuel|multi-year|\bcsp\b", re.IGNORECASE),
+}
+
 AGREEMENT_FIRST = ("treaty", "case_law")
 GOVERNING_CANDIDATES = 3
-CASE_LAW_CANDIDATES = 1
+CASE_LAW_CANDIDATES = 2
 """When a bilateral agreement governs, the best chunks of the agreement (`treaty`) and `case_law`
 are retrieved separately and merged, so neither crowds out the other and both are in the pool even
 when the hybrid ranking misses them."""
@@ -163,6 +175,14 @@ def topic_of(question: str) -> Topic:
     return "procedure" if _PROCEDURE.search(question) else "rights"
 
 
+def _asks_non_applicable_permit(question: str, regime: RegimeSpec) -> bool:
+    """True when the question names a CESEDA permit listed in `regime.non_applicable_permits`."""
+    return any(
+        (pat := _NON_APPLICABLE_PATTERNS.get(permit)) is not None and pat.search(question)
+        for permit in regime.non_applicable_permits
+    )
+
+
 def decide(
     question: str,
     algerian: bool = False,
@@ -184,7 +204,14 @@ def decide(
             regime.nationality_scope,
             unindexed_agreement_for_iso(nationality_iso),
         )
-    topic = topic_of(question)
+    # Complete exclusivity: when a question asks about a CESEDA permit with no treaty
+    # equivalent (e.g. RECE or passeport talent for an Algerian national), residence rights
+    # under the agreement always govern, even if the phrasing uses procedural words.
+    topic: Topic = (
+        "rights"
+        if regime.exclusivity == "complete" and _asks_non_applicable_permit(question, regime)
+        else topic_of(question)
+    )
     if regime.exclusivity in ("complete", "partial"):
         governing: Governing = "agreement" if topic == "rights" else "general"
         return PrecedenceDecision(governing, topic, regime.id, regime.nationality_scope)
