@@ -50,7 +50,7 @@ from rag.faithfulness import citable_texts
 from rag.local_office import LocalOfficeLookup, office_to_dict
 from rag.precedence import get_regime, regime_for_iso
 from rag.retrieval import RetrievedChunk
-from rag.rules import RuleRow
+from rag.rules import RuleRow, RulesLookup, scoped_lookup
 from rag.search import Retriever, SearchResult, search
 from rag.tracing import NOOP, Tracer, text
 from tools.employer import EmployerLookupInput
@@ -250,10 +250,6 @@ def _group_blocks(
         else:
             blocks.append({"heading": heading, "style": block_style, "items": [item]})
     return blocks
-
-
-class RulesLookup(Protocol):
-    def lookup(self, question: str, algerian: bool) -> list[RuleRow]: ...
 
 
 class SalaryToolProto(Protocol):
@@ -666,11 +662,15 @@ def build_graph(deps: Deps) -> Any:
         if deps.rules is None:
             return {"rules": []}
         query = _retrieval_query(state["question"], state.get("history") or ())
+        # Regime-aware scoping (D-032): the rules table holds tunisian / moroccan / eu_eea
+        # rows alongside the algerian and general ones. `scoped_lookup` falls back to the
+        # legacy two-argument call for a tool (or test fake) that ignores the scope.
+        scope = get_regime(state.get("regime_id") or "general").nationality_scope
         with tracer.observe("lookup-rules", "tool", input=text(tracer, query)) as obs:
-            rows = deps.rules.lookup(query, state["nationality"] == "algerian")
+            rows = scoped_lookup(deps.rules, query, state["nationality"] == "algerian", scope)
             obs.update(
                 output=text(tracer, [{"id": r.id, "value": r.value} for r in rows]),
-                metadata={"rule_ids": [r.id for r in rows]},
+                metadata={"rule_ids": [r.id for r in rows], "nationality_scope": scope},
             )
         return {"rules": rows}
 

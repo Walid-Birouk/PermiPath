@@ -7,11 +7,16 @@
 # Fields
 #   id                 kebab-case, stable
 #   permit             vls_ts_etudiant | cst_etudiant | csp_etudiant | rece | cst_salarie |
-#                      csp_salarie | talent_salarie_qualifie | stage_etudiant |
-#                      cr_etudiant | cr_salarie | cr_10_ans   (cr_* : Algerian certificates)
-#   nationality_scope  all | algerian
+#                      cst_travailleur_temporaire | csp_salarie | talent_salarie_qualifie |
+#                      talent_chercheur | carte_bleue_europeenne | stage_etudiant | visiteur |
+#                      vpf | regroupement_familial | naturalisation | entrepreneur |
+#                      cr_etudiant | cr_salarie | cr_10_ans | cr_tunisien_10_ans |
+#                      cr_marocain_10_ans | cr_ld_ue | eu_family  (cr_* : Algerian certificates,
+#                      cr_tunisien/cr_marocain : treaty titles)
+#   nationality_scope  all | algerian | tunisian | moroccan | eu_eea
 #   topic              work_limit | resources | deadline | fee | duration | salary_threshold |
-#                      residence_requirement | internship | documents
+#                      residence_requirement | internship | documents | language_requirement |
+#                      family_resources | contract_duration
 #   stage              journey stage
 #   label              short statement of what the value is (fr, en)
 #   value              the fact as stated in the source
@@ -318,3 +323,238 @@ rules:
     source: treaty:accord-franco-algerien-1968:article-7-bis
     verified_by: Walid
     verified_at: 2026-11-27
+  # --- Draft rows (D-032/D-033 Wave 1): unverified until reviewed by the maintainer. ---
+  - id: blue-card-salary
+    permit: carte_bleue_europeenne
+    nationality_scope: all
+    topic: salary_threshold
+    stage: job_offer
+    label: {fr: "Rémunération minimale pour la carte bleue européenne", en: "Minimum salary for the EU Blue Card"}
+    value: "rémunération annuelle brute supérieure ou égale à 1,5 fois le salaire brut moyen annuel de référence, soit 59 373,00 € brut annuel"
+    quote: "Avoir une rémunération annuelle brute supérieure ou égale à 1,5 fois le salaire brut moyen annuel de référence, soit 59 373,00 € brut annuel."
+    source: fact_sheet:F16922
+  - id: blue-card-contract-min
+    permit: carte_bleue_europeenne
+    nationality_scope: all
+    topic: contract_duration
+    stage: job_offer
+    label: {fr: "Durée minimale du contrat de travail pour la carte bleue européenne", en: "Minimum work-contract length for the EU Blue Card"}
+    value: "contrat de travail de 6 mois minimum"
+    quote: "Avoir un contrat de travail de 6 mois minimum"
+    source: fact_sheet:F16922
+  - id: blue-card-validity
+    permit: carte_bleue_europeenne
+    nationality_scope: all
+    topic: duration
+    stage: job_offer
+    label: {fr: "Durée de la carte bleue européenne", en: "Validity of the EU Blue Card"}
+    value: "durée égale à celle du contrat, dans la limite de 4 ans (contrat d'au moins 2 ans)"
+    quote: "Lorsque le contrat de travail a une durée d'au moins 2 ans, la carte est délivrée pour une durée égale à celle du contrat, dans la limite de 4 ans"
+    source: fact_sheet:F16922
+  - id: talent-chercheur-salary
+    permit: talent_chercheur
+    nationality_scope: all
+    topic: salary_threshold
+    stage: job_offer
+    label: {fr: "Seuil de rémunération du chercheur avec convention de séjour de recherche", en: "Salary threshold for a researcher with a research stay agreement"}
+    value: "seuil de rémunération minimal de 2 200 € brut"
+    quote: "Un seuil de rémunération minimal de 2 200 € brut s'applique pour le chercheur qui a signé une convention de séjour de recherche."
+    source: fact_sheet:F16922
+  - id: talent-chercheur-validity
+    permit: talent_chercheur
+    nationality_scope: all
+    topic: duration
+    stage: job_offer
+    label: {fr: "Durée de la carte talent - chercheur", en: "Validity of the talent - researcher card"}
+    value: "durée identique à celle du contrat de travail dans la limite d'une durée maximale de 4 ans"
+    quote: "La carte est valable pour une durée identique à celle du contrat de travail dans la limite d'une durée maximale de 4 ans."
+    source: fact_sheet:F16922
+  - id: visiteur-resources
+    permit: visiteur
+    nationality_scope: all
+    topic: resources
+    stage: arriving
+    label: {fr: "Ressources minimales d'une personne seule pour la carte visiteur", en: "Minimum resources of a single person for the visitor card"}
+    value: "montant minimal des ressources de 18 023,34 € nets annuel pour une personne seule"
+    quote: "Le montant minimal des ressources exigé pour une personne seule est de 18 023,34 € nets annuel."
+    source: fact_sheet:F302
+  - id: visiteur-duration
+    permit: visiteur
+    nationality_scope: all
+    topic: duration
+    stage: arriving
+    label: {fr: "Durée maximale de la carte visiteur", en: "Maximum validity of the visitor card"}
+    value: "valable 1 an maximum et renouvelable"
+    quote: "Elle est valable 1 an maximum et est renouvelable."
+    source: fact_sheet:F302
+  - id: visiteur-fee
+    permit: visiteur
+    nationality_scope: all
+    topic: fee
+    stage: arriving
+    label: {fr: "Coût de première délivrance de la carte visiteur", en: "First-issue cost of the visitor card"}
+    value: "350 € (taxe de 300 € + droit de timbre de 50 €)"
+    quote: "Le coût de première délivrance est de 350 € (taxe de 300 € + droit de timbre de 50 €) par timbres fiscaux."
+    source: fact_sheet:F302
+  - id: vpf-spouse-duration
+    permit: vpf
+    nationality_scope: all
+    topic: duration
+    stage: settling
+    label: {fr: "Durée de la carte vie privée et familiale de l'époux de Français", en: "Validity of the private and family life card of a French national's spouse"}
+    value: "carte de séjour valide 1 an"
+    quote: "La carte de séjour qui vous est délivrée est valide 1 an."
+    source: fact_sheet:F2209
+  - id: vpf-spouse-fee
+    permit: vpf
+    nationality_scope: all
+    topic: fee
+    stage: settling
+    label: {fr: "Coût de 1re délivrance de la carte vie privée et familiale de l'époux de Français", en: "First-issue cost of the private and family life card of a French national's spouse"}
+    value: "350 € (droit de timbre de 50 € et taxe de 300 €)"
+    quote: "Le coût de 1re délivrance est de 350 € (droit de timbre de 50 € et taxe de 300 €) par timbres fiscaux."
+    source: fact_sheet:F2209
+  - id: regroupement-residence
+    permit: regroupement_familial
+    nationality_scope: all
+    topic: residence_requirement
+    stage: settling
+    label: {fr: "Durée de résidence requise pour demander le regroupement familial", en: "Residence required to apply for family reunification"}
+    value: "résider depuis 18 mois au moins en France"
+    quote: "Vous devez également résider depuis 18 mois au moins en France."
+    source: fact_sheet:F11166
+  - id: regroupement-resources
+    permit: regroupement_familial
+    nationality_scope: all
+    topic: family_resources
+    stage: settling
+    label: {fr: "Ressources mensuelles exigées pour le regroupement familial (2 ou 3 personnes)", en: "Monthly resources required for family reunification (2 or 3 people)"}
+    value: "2 ou 3 personnes : en moyenne 1 897,35 € sur les 12 derniers mois précédant la demande"
+    quote: "2 ou 3 personnes : moyenne du salaire minimum de croissance (Smic) brut mensuel, soit en moyenne 1 897,35 €, sur les 12 derniers mois précédant la demande"
+    source: fact_sheet:F11166
+  - id: naturalisation-residence-5y
+    permit: naturalisation
+    nationality_scope: all
+    topic: residence_requirement
+    stage: settling
+    label: {fr: "Résidence exigée pour la naturalisation (article 21-17 du Code civil)", en: "Residence required for naturalisation (Civil Code article 21-17)"}
+    value: "résidence habituelle en France pendant les cinq années qui précèdent le dépôt de la demande"
+    quote: "la naturalisation ne peut être accordée qu'à l'étranger justifiant d'une résidence habituelle en France pendant les cinq années qui précèdent le dépôt de la demande."
+    source: law:LEGIARTI000006419648
+  - id: naturalisation-residence-2y-master
+    permit: naturalisation
+    nationality_scope: all
+    topic: residence_requirement
+    stage: settling
+    label: {fr: "Résidence réduite à 2 ans après un diplôme français (article 21-18 du Code civil)", en: "Residence reduced to 2 years after a French degree (Civil Code article 21-18)"}
+    value: "stage réduit à deux ans pour deux années d'études supérieures accomplies en vue d'un diplôme délivré par un établissement d'enseignement supérieur français"
+    quote: "Le stage mentionné à l'article 21-17 est réduit à deux ans : 1° Pour l'étranger qui a accompli avec succès deux années d'études supérieures en vue d'acquérir un diplôme délivré par une université ou un établissement d'enseignement supérieur français"
+    source: law:LEGIARTI000006419649
+  - id: naturalisation-language
+    permit: naturalisation
+    nationality_scope: all
+    topic: language_requirement
+    stage: settling
+    label: {fr: "Niveau de langue exigé pour la naturalisation (article 21-24 du Code civil)", en: "Language level required for naturalisation (Civil Code article 21-24)"}
+    value: "niveau de langue permettant au moins de comprendre le contenu essentiel de sujets concrets ou abstraits dans un texte complexe"
+    quote: "L'intéressé justifie d'un niveau de langue lui permettant au moins de comprendre le contenu essentiel de sujets concrets ou abstraits dans un texte complexe, de communiquer avec spontanéité, de s'exprimer de façon claire et détaillée sur une grande variété de sujets."
+    source: law:LEGIARTI000006419880
+  - id: naturalisation-fee
+    permit: naturalisation
+    nationality_scope: all
+    topic: fee
+    stage: settling
+    label: {fr: "Coût de la démarche de naturalisation par décret", en: "Cost of naturalisation by decree"}
+    value: "255 € (127,50 € en Guyane)"
+    quote: "La démarche coûte 255 € (127,50 € en Guyane)."
+    source: fact_sheet:F2213
+  - id: cr-ld-ue-residence
+    permit: cr_ld_ue
+    nationality_scope: all
+    topic: residence_requirement
+    stage: settling
+    label: {fr: "Séjour requis pour la carte de résident de longue durée - UE", en: "Residence required for the long-term EU resident card"}
+    value: "avoir séjourné au moins 5 ans en France"
+    quote: "Vous devez avoir séjourné au moins 5 ans en France avec un ou plusieurs des titres de séjour suivants :"
+    source: fact_sheet:F17359
+  - id: cr-ld-ue-duration
+    permit: cr_ld_ue
+    nationality_scope: all
+    topic: duration
+    stage: settling
+    label: {fr: "Durée de la carte de résident de longue durée - UE", en: "Validity of the long-term EU resident card"}
+    value: "valable 10 ans et renouvelable"
+    quote: "Elle est valable 10 ans et est renouvelable."
+    source: fact_sheet:F17359
+  - id: cr-ld-ue-fee
+    permit: cr_ld_ue
+    nationality_scope: all
+    topic: fee
+    stage: settling
+    label: {fr: "Coût de première délivrance de la carte de résident de longue durée - UE", en: "First-issue cost of the long-term EU resident card"}
+    value: "350 € (droit de timbre de 50 € + taxe de 300 €)"
+    quote: "Le coût de première délivrance est de 350 € ( droit de timbre de 50 € + taxe de 300 € ) à payer par timbres fiscaux."
+    source: fact_sheet:F17359
+  - id: entrepreneur-viability
+    permit: entrepreneur
+    nationality_scope: all
+    topic: resources
+    stage: job_offer
+    label: {fr: "Viabilité économique exigée pour la carte entrepreneur / profession libérale", en: "Economic viability required for the entrepreneur / liberal profession card"}
+    value: "activité économiquement viable apportant des moyens d'existence suffisants"
+    quote: "Votre activité doit être économiquement viable. Elle doit également vous apporter des moyens d'existence suffisants."
+    source: fact_sheet:F35795
+  - id: entrepreneur-duration
+    permit: entrepreneur
+    nationality_scope: all
+    topic: duration
+    stage: job_offer
+    label: {fr: "Durée de la carte de séjour temporaire entrepreneur / profession libérale", en: "Validity of the temporary entrepreneur / liberal profession card"}
+    value: "carte de séjour temporaire valable 1 an au maximum"
+    quote: "Cette carte est valable 1 an au maximum."
+    source: fact_sheet:F35795
+  - id: entrepreneur-fee
+    permit: entrepreneur
+    nationality_scope: all
+    topic: fee
+    stage: job_offer
+    label: {fr: "Coût de 1re délivrance de la carte entrepreneur / profession libérale", en: "First-issue cost of the entrepreneur / liberal profession card"}
+    value: "350 € (droit de timbre de 50 € + taxe de 300 €)"
+    quote: "Le coût de 1ère délivrance est de 350 € (droit de timbre de 50 € + taxe de 300 €) par timbres fiscaux."
+    source: fact_sheet:F35795
+  - id: tunisian-10y-spouse
+    permit: cr_tunisien_10_ans
+    nationality_scope: tunisian
+    topic: residence_requirement
+    stage: settling
+    label: {fr: "Titre de séjour de 10 ans du conjoint tunisien d'un ressortissant français (article 10)", en: "10-year residence permit of a French national's Tunisian spouse (article 10)"}
+    value: "titre de séjour d'une durée de dix ans délivré de plein droit au conjoint tunisien d'un ressortissant français marié depuis au moins un an"
+    quote: "Un titre de séjour d'une durée de dix ans, ouvrant droit à l'exercice d'une activité professionnelle, est délivré de plein droit, sous réserve de la régularité du séjour sur le territoire français : a) Au conjoint tunisien d'un ressortissant français, marié depuis au moins un an, à condition que la communauté de vie entre époux n'ait pas cessé, que le conjoint ait conservé sa nationalité française et, lorsque le mariage a été célébré à l'étranger, qu'il ait été transcrit préalablement sur les registres de l'état-civil français ;"
+    source: treaty:accord-franco-tunisien-1988:article-10
+  - id: moroccan-10y-salarie
+    permit: cr_marocain_10_ans
+    nationality_scope: moroccan
+    topic: residence_requirement
+    stage: settling
+    label: {fr: "Titre de séjour de 10 ans du salarié marocain après 3 ans (article 3)", en: "10-year residence permit of a Moroccan employee after 3 years (article 3)"}
+    value: "après trois ans de séjour continu en France, titre de séjour de dix ans possible pour le salarié marocain"
+    quote: "Après trois ans de séjour continu en France, les ressortissants marocains visés à l'alinéa précédent pourront obtenir un titre de séjour de dix ans."
+    source: treaty:accord-franco-marocain-1987:article-3
+  - id: eu-family-3-months
+    permit: eu_family
+    nationality_scope: eu_eea
+    topic: deadline
+    stage: arriving
+    label: {fr: "Délai de demande de la carte membre de la famille d'un Européen", en: "Deadline to apply for the family member of a European card"}
+    value: "demande dans les 3 mois de votre entrée en France"
+    quote: "Vous devez faire votre demande sur le site de l'ANEF (Administration Numérique des Étrangers en France) dans les 3 mois de votre entrée en France."
+    source: fact_sheet:F19315
+  - id: travailleur-temporaire-cdd
+    permit: cst_travailleur_temporaire
+    nationality_scope: all
+    topic: contract_duration
+    stage: job_offer
+    label: {fr: "Mention de la carte de séjour pour un salarié en CDD", en: "Mention of the residence permit for an employee on a fixed-term contract"}
+    value: "mention travailleur temporaire si vous avez un contrat à durée déterminée (CDD)"
+    quote: "Elle porte la mention travailleur temporaire si vous avez un contrat à durée déterminée (CDD)."
+    source: fact_sheet:F15898

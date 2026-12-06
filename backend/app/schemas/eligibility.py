@@ -6,7 +6,8 @@ to an annual gross figure; figures are never invented by the endpoint (AGENTS.md
 every threshold in the response comes from the deterministic tools or a cited source.
 
 Permit ids (`recommended_permit`) are the canonical rules-table ids (`cst_salarie`,
-`cr_salarie`, `talent_salarie_qualifie`), never new names.
+`cst_travailleur_temporaire`, `cr_salarie`, `talent_salarie_qualifie`,
+`carte_bleue_europeenne`), never new names.
 """
 
 from typing import Annotated, Any, Literal
@@ -40,8 +41,14 @@ class EligibilityRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     nationality: NationalityCode = Field(description="ISO-3166 alpha-2 country code.")
-    current_status: Literal["student", "rece", "other"] = Field(
-        description="Current situation: student permit, job-search/business permit (RECE), other."
+    current_status: Literal["student", "rece", "abroad", "other"] = Field(
+        description="Current situation: student permit, job-search/business permit (RECE),"
+        " still abroad (recruitment from abroad), other."
+    )
+    contract_type: Literal["cdi", "cdd"] | None = Field(
+        default=None,
+        description="Type of the work contract: CDI (open-ended) or CDD (fixed-term);"
+        " a CDD under general CESEDA points at `cst_travailleur_temporaire`.",
     )
     diploma_level: Literal["licence", "master", "doctorate", "other"] | None = None
     gross_salary_annual: float | None = Field(

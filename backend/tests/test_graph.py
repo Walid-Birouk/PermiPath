@@ -96,10 +96,15 @@ class FakeAnswerer:
 class FakeRules:
     rows: list[RuleRow]
     calls: list[tuple[str, bool]] = field(default_factory=list)
+    scopes: list[str | None] = field(default_factory=list)
 
-    def lookup(self, question: str, algerian: bool) -> list[RuleRow]:
+    def lookup(
+        self, question: str, algerian: bool, *, nationality_scope: str | None = None
+    ) -> list[RuleRow]:
         self.calls.append((question, algerian))
-        return [r for r in self.rows if (r.nationality_scope == "algerian") == algerian]
+        self.scopes.append(nationality_scope)
+        scope = nationality_scope or ("algerian" if algerian else "all")
+        return [r for r in self.rows if r.nationality_scope == scope]
 
 
 RULE = RuleRow(
@@ -289,6 +294,47 @@ def test_algerian_questions_get_algerian_rules_only() -> None:
     rules = FakeRules([RULE, algerian_rule])
     run("Un étudiant algérien peut-il travailler ?", [AGREEMENT], SUPPORTED, rules)
     assert rules.calls[0][1] is True
+
+
+@pytest.mark.parametrize(
+    ("question", "scope"),
+    [
+        ("Un étudiant algérien peut-il travailler ?", "algerian"),
+        ("Un étudiant tunisien peut-il travailler ?", "tunisian"),
+        ("Un étudiant marocain peut-il travailler ?", "moroccan"),
+        (
+            "Je suis citoyen européen, quels sont les délais pour déposer une demande ?",
+            "eu_eea",
+        ),
+        ("Combien d'heures puis-je travailler ?", "all"),
+    ],
+)
+def test_the_regime_nationality_scope_is_passed_to_the_rules_tool(
+    question: str, scope: str
+) -> None:
+    """The eligibility node resolves the regime's `nationality_scope` (D-032): treaty and
+    EU regimes look up their own scoped rows instead of the general ones."""
+    rules = FakeRules([RULE])
+    run(question, [SHEET], SUPPORTED, rules)
+    assert rules.scopes == [scope]
+
+
+def test_a_legacy_two_argument_rules_tool_still_works() -> None:
+    """`scoped_lookup` falls back to the legacy call for a tool that ignores the scope."""
+
+    class LegacyRules:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, bool]] = []
+
+        def lookup(self, question: str, algerian: bool) -> list[RuleRow]:
+            self.calls.append((question, algerian))
+            return [RULE]
+
+    legacy = LegacyRules()
+    graph = build_graph(Deps(FakeRetriever([SHEET]), FakeAnswerer(SUPPORTED), legacy))  # type: ignore[arg-type]
+    state = graph.invoke({"question": "Combien d'heures puis-je travailler ?", "on": ON})
+    assert legacy.calls and legacy.calls[0][1] is False
+    assert [r.id for r in state["rules"]] == ["fictive-hours"]
 
 
 class FakeExtractor:

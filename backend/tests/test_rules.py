@@ -17,7 +17,15 @@ from ingestion.rules import (
     normalise,
     sync_rules,
 )
-from rag.rules import RuleRow, RulesTool, match, select_rows, terms
+from rag.rules import (
+    RuleRow,
+    RulesTool,
+    match,
+    resolve_scope,
+    scoped_lookup,
+    select_rows,
+    terms,
+)
 
 SOURCE_TEXT = "Le plafond fictif est de 321 heures par an, soit douze lunes. Il faut payer 42 € ."
 NOW = datetime(2026, 11, 27, tzinfo=UTC)
@@ -138,6 +146,50 @@ def _row(**overrides: Any) -> RuleRow:
         ("What is the fee for the multi-year card?", {"fee"}, {"csp_etudiant", "csp_salarie"}),
         ("Quand demander la carte recherche d'emploi ?", {"deadline"}, {"rece"}),
         ("Quelle gratification pour un stage ?", {"internship"}, {"stage_etudiant"}),
+        (
+            "Quelle est la rémunération minimale pour la carte bleue européenne ?",
+            {"salary_threshold"},
+            {"carte_bleue_europeenne"},
+        ),
+        ("Quel est le seuil de salaire du chercheur ?", {"salary_threshold"}, {"talent_chercheur"}),
+        (
+            "Quelles ressources pour le regroupement familial ?",
+            {"resources", "family_resources"},
+            {"regroupement_familial"},
+        ),
+        (
+            "Quel niveau de langue pour la naturalisation ?",
+            {"language_requirement"},
+            {"naturalisation"},
+        ),
+        ("Quel est le coût de la carte visiteur ?", {"fee"}, {"visiteur"}),
+        (
+            "Quelle est la durée du CDD du travailleur temporaire ?",
+            {"duration", "contract_duration"},
+            {"cst_travailleur_temporaire"},
+        ),
+        (
+            "Un Tunisien peut-il obtenir un titre de séjour de dix ans ?",
+            {"residence_requirement"},
+            {"cr_tunisien_10_ans", "cr_10_ans"},
+        ),
+        (
+            "Un Marocain salarié peut-il obtenir un titre de dix ans ?",
+            {"residence_requirement"},
+            {"cr_marocain_10_ans", "cr_10_ans"},
+        ),
+        (
+            "Quel est le coût de la carte de résident de longue durée - UE ?",
+            {"fee", "duration"},
+            {"cr_ld_ue"},
+        ),
+        (
+            "Quand demander la carte membre de la famille d'un Européen ?",
+            {"deadline"},
+            {"eu_family"},
+        ),
+        ("Quelle est la durée de la carte vie privée et familiale ?", {"duration"}, {"vpf"}),
+        ("Quelle est la durée de la carte entrepreneur ?", {"duration"}, {"entrepreneur"}),
     ],
 )
 def test_match(question: str, topics: set[str], permits: set[str]) -> None:
@@ -210,6 +262,103 @@ def test_a_non_cross_permit_topic_does_not_fall_back() -> None:
 
 def test_terms_are_accent_free_prefixes_of_long_words() -> None:
     assert terms("Renouvellement d'un titre étudiant") == {"renou", "titre", "etudi"}
+
+
+def test_resolve_scope_prefers_the_regime_and_falls_back_to_legacy() -> None:
+    assert resolve_scope(False, "tunisian") == "tunisian"
+    assert resolve_scope(True, "eu_eea") == "eu_eea"
+    assert resolve_scope(True, None) == "algerian"
+    assert resolve_scope(False, None) == "all"
+    # An unknown scope value never breaks the lookup: legacy resolution wins.
+    assert resolve_scope(False, "martian") == "all"
+    assert resolve_scope(True, "martian") == "algerian"
+
+
+@pytest.mark.parametrize("scope", ["tunisian", "moroccan"])
+def test_partial_regimes_union_rows_with_regime_rows_ranked_first(scope: str) -> None:
+    """Tunisia 1988 and Morocco 1987 govern partially: the agreement's rows and the general
+    rows both apply, with the regime-specific ones presented first."""
+    rows = [
+        _row(
+            id="general-10y",
+            permit="cr_tunisien_10_ans",
+            topic="residence_requirement",
+        ),
+        _row(
+            id="regime-10y",
+            permit="cr_tunisien_10_ans",
+            topic="residence_requirement",
+            nationality_scope=scope,
+        ),
+    ]
+    question = "Un ressortissant peut-il obtenir un titre de séjour de dix ans ?"
+    selected = select_rows(rows, match(question), algerian=False, nationality_scope=scope)
+    assert [r.id for r in selected] == ["regime-10y", "general-10y"]
+    # The general regime still sees only the general row.
+    general = select_rows(rows, match(question), algerian=False, nationality_scope="all")
+    assert [r.id for r in general] == ["general-10y"]
+
+
+def test_algerian_scope_stays_exclusive_with_the_regime_argument() -> None:
+    rows = [
+        _row(id="general-hours"),
+        _row(id="alg-hours", nationality_scope="algerian"),
+    ]
+    found = match("Combien d'heures un étudiant peut-il travailler ?")
+    by_flag = select_rows(rows, found, algerian=True)
+    by_scope = select_rows(rows, found, algerian=False, nationality_scope="algerian")
+    assert [r.id for r in by_flag] == [r.id for r in by_scope] == ["alg-hours"]
+
+
+def test_eu_eea_scope_never_shows_general_ceseda_rows() -> None:
+    """Free movement governs EU/EEA/Swiss nationals: only eu_eea rows are selected, and a
+    match with no eu_eea row returns nothing rather than a non-EU CESEDA rule."""
+    rows = [
+        _row(id="general-deadline", topic="deadline"),
+        _row(
+            id="eu-deadline",
+            permit="eu_family",
+            topic="deadline",
+            nationality_scope="eu_eea",
+        ),
+    ]
+    question = "Quel est le délai pour demander une carte de séjour ?"
+    selected = select_rows(rows, match(question), algerian=False, nationality_scope="eu_eea")
+    assert [r.id for r in selected] == ["eu-deadline"]
+    no_match = select_rows(
+        [_row(id="general-hours")], match(question), algerian=False, nationality_scope="eu_eea"
+    )
+    assert no_match == []
+    # Without the scope argument the same question gets the general row (legacy behaviour).
+    legacy = select_rows(rows, match(question), algerian=False)
+    assert [r.id for r in legacy] == ["general-deadline"]
+
+
+def test_scoped_lookup_passes_the_scope_and_falls_back_for_legacy_tools() -> None:
+    class ScopedRules:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, bool, str | None]] = []
+
+        def lookup(
+            self, question: str, algerian: bool, *, nationality_scope: str | None = None
+        ) -> list[RuleRow]:
+            self.calls.append((question, algerian, nationality_scope))
+            return [_row()]
+
+    class LegacyRules:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, bool]] = []
+
+        def lookup(self, question: str, algerian: bool) -> list[RuleRow]:
+            self.calls.append((question, algerian))
+            return [_row(id="legacy")]
+
+    scoped = ScopedRules()
+    assert [r.id for r in scoped_lookup(scoped, "q", False, "tunisian")] == ["r"]
+    assert scoped.calls == [("q", False, "tunisian")]
+    legacy = LegacyRules()
+    assert [r.id for r in scoped_lookup(legacy, "q", True, "algerian")] == ["legacy"]  # type: ignore[arg-type]
+    assert legacy.calls == [("q", True)]
 
 
 @pytest.mark.db
