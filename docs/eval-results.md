@@ -15,7 +15,8 @@ Metric definitions and report format: D-014 in `docs/decisions.md`. Golden sets:
 Pipelines: `vector` (pgvector only) and `hybrid-precedence` (production: FTS + vector fused with
 RRF, metadata filters, precedence ordering, per-source diversity). Current reports live in
 `evals/results/current/`; the public `/metrics` page is exported from them by
-`evals.export_metrics` into `frontend/src/app/metrics/data.json` (golden_v2 production runs only).
+`evals.export_metrics` into `frontend/src/app/metrics/data.json` (golden_v2 production runs,
+plus the golden v1 agent run as a labelled reference).
 
 History note: the 2026-11-27..29 step-3..step-6 experiment reports (`evals/results/step-*`) and
 their comparison sections were removed on 2026-12-06 (D-032) as stale — recover from git history
@@ -68,23 +69,25 @@ Cross-family judge calibration on `golden_v2` (`mistral:mistral-large-4-0` vs `d
 
 ### Current 1,315-chunk corpus, consolidated answer.md & D-031 intake (2026-12-06)
 
-Golden set v1 (32 verified items, 24 scored, 7 precedence items), 1,315-chunk production
-corpus (845 fact sheets, 416 law articles, 49 treaty chunks, 5 case-law chunks), 27 verified
-rules. Reports: `evals/results/current/2026-12-06-vector.json`,
-`2026-12-06-hybrid-precedence.json`, `2026-12-06-agent-deepseek-flash-judge.json` (exported to
-`frontend/src/app/metrics/data.json` for `/metrics`).
+Golden set v1 (33 verified items; 25 scored on `hybrid-precedence`, 32 items / 24 scored on the
+earlier `vector` run, 7 precedence items), 1,315-chunk production corpus (845 fact sheets, 416
+law articles, 49 treaty chunks, 5 case-law chunks), 53 verified rules. Reports:
+`evals/results/current/2026-12-06-vector.json`, `2026-12-06-hybrid-precedence.json`,
+`2026-12-06-agent-deepseek-flash-judge.json` (v1) and `2026-12-06-v2-hybrid-precedence.json`,
+`2026-12-06-v2-agent-judge.json` (v2), exported to `frontend/src/app/metrics/data.json` for
+`/metrics`.
 
 #### Retrieval (`mistral-embed`; external DINUM `bge-m3` baseline kept for reference)
 
 | Metric | DINUM baseline (`bge-m3`, 322 chunks) | `vector` (1,315 chunks) | `hybrid-precedence` (1,315 chunks) | Hybrid vs DINUM |
 |---|---|---|---|---|
-| Source recall@5 | 0.562 | 0.708 | **0.799** | +0.237 |
-| Source recall@10 | 0.562 | 0.722 | **0.875** | +0.313 |
+| Source recall@5 | 0.562 | 0.708 | **0.827** | +0.265 |
+| Source recall@10 | 0.562 | 0.722 | **0.880** | +0.318 |
 | nDCG@10 | — | 0.696 | **0.768** | — |
-| MRR | 0.767 | 0.833 | **0.844** | +0.077 |
+| MRR | 0.767 | 0.833 | **0.830** | +0.063 |
 | Right source wins | 0.143 | 0.143 | **1.000** | +0.857 |
-| Latency p50 / p95 (ms) | 170.0 / 210.6 | 263.9 / 1,029.0 | **326.2 / 921.4** | — |
-| Query embedding tokens | 0 | 748 | 748 | — |
+| Latency p50 / p95 (ms) | 170.0 / 210.6 | 263.9 / 1,029.0 | **1,152.3 / 2,106.3** | — |
+| Query embedding tokens | 0 | 748 | 762 | — |
 
 Hybrid configuration: RRF k = 60, lexical weight 0.5, vector weight 1.0, 50 candidates per
 ranking, filters `nationality` (detected) and `in_force_on` 2026-12-06, per-source diversity
@@ -94,22 +97,22 @@ cap and precedence enabled.
 
 | Metric | Value |
 |---|---|
-| Behaviour accuracy | **0.969** (31 / 32; refuse 3/3, handoff 3/3, abstain 2/2, answer 23/24) |
-| Faithfulness (supported / judged sentences) | **1.000** (180 / 180, 23 items judged, 0 items with unsupported sentences) |
-| Expected source cited | **1.000** (23 / 23) |
+| Behaviour accuracy | **0.970** (32 / 33; refuse 3/3, handoff 3/3, abstain 2/2, answer 24/25) |
+| Faithfulness (supported / judged sentences) | **0.980** (192 / 196, 24 items judged, 4 items with unsupported sentences) |
+| Expected source cited | **1.000** (24 / 24) |
 | User-voice `follow_ups` (D-031) | **1.000** (0 violations) |
-| Key-fact figure recall | 0.667 (10 / 23 items citing verified rules) |
+| Key-fact figure recall | 0.864 (n = 23) |
 | Governing source cited first | 0.714 |
-| Citation precision (strict) | 0.67 |
-| Sentences removed by the checker | 10.4 % |
-| False refusal rate (24 benign answer items) | 0.000 |
-| Latency p50 / p95 / p99 (ms) | 3,686 / 5,952 / 6,448 |
-| Tokens (embedding / prompt / completion) | 631 / 152,109 / 21,492 |
+| Citation precision (strict) | 0.688 |
+| Sentences removed by the checker | 0.0 % |
+| False refusal rate (25 benign answer items) | 0.000 |
+| Latency p50 / p95 / p99 (ms) | 4,904.4 / 7,911.7 / 8,139.6 |
+| Tokens (embedding / prompt / completion) | 645 / 156,991 / 20,793 |
 
 Context: after tightening `answer.md` (75 lines) and adding `_strip_inline_labels`
 (`rag/answer.py`, D-031), faithfulness recovered from 0.844 (pre-trim v10,
-`reports/2026-12-05-agent-v10-grounding2.json`, `mistral-medium-2604`) to 1.000 and latency
-p50 dropped from 5,369 ms to 3,686 ms. `POST /ask` defaults to `mistral-medium-2604`;
+`reports/2026-12-05-agent-v10-grounding2.json`, `mistral-medium-2604`) to 0.980 and latency
+p50 dropped from 5,369 ms to 4,904.4 ms. `POST /ask` defaults to `mistral-medium-2604`;
 `deepseek-v4-1-flash-1017` is an EU-hosted `AllowedModel` at $0.30 / $1.20 per M tokens
 (`backend/app/limits.py`).
 
@@ -122,22 +125,36 @@ the eval harness (`evals.agent --enabled-topics`, nightly `ENABLED_TOPICS` env) 
 
 | Metric | golden_v2 (this run) |
 |---|---|
-| Source recall@5 / @10 | 0.659 / **0.762** |
-| nDCG@10 / MRR | 0.669 / 0.763 |
-| Right source wins | 0.750 |
-| Latency p50 / p95 / p99 (ms) | 445 / 1,362 / 2,794 |
+| Source recall@5 / @10 | 0.726 / **0.813** |
+| nDCG@10 / MRR | 0.695 / 0.763 |
+| Right source wins | **0.917** |
+| Latency p50 / p95 / p99 (ms) | 1,403 / 2,269.4 / 2,538.3 |
 
-Per slice (recall@10): core 0.802 · expanded_immigration **0.950** · multi_regime 0.750
-(right-source-wins 0.625) · tool_verification 0.458 (answers come from the deterministic tools
+Per slice (recall@10): core 0.865 · expanded_immigration **0.883** · multi_regime 0.875
+(right-source-wins 0.875) · tool_verification 0.563 (answers come from the deterministic tools
 and rules table, not chunk retrieval) · adversarial n/a.
 
-End-to-end agent on golden_v2: **pending the Mistral API budget reset** (402
-`billing_api_budget_exhausted` mid-run on 2026-12-06). Rerun with:
+#### End-to-end agent on golden_v2 (`deepseek-v4-1-flash-1017` via the Mistral EU API, `answer.md`, judge `mistral-large-4-0` low)
 
-    uv run --project backend python -m evals.agent --set golden_v2 \
-        --enabled-topics naturalisation,family_reunification,other_permit --judge \
-        --out evals/results/current/2026-12-06-v2-agent-judge.json
-    uv run --project backend python -m evals.export_metrics   # adds it to /metrics
+Report: `evals/results/current/2026-12-06-v2-agent-judge.json`.
 
-The public `/metrics` page now shows the golden_v2 production retrieval run plus per-slice
-breakdown, and the golden v1 agent run as a labelled reference (`evals/export_metrics.py`).
+| Metric | Value |
+|---|---|
+| Behaviour accuracy | **1.000** (50 / 50; refuse 4/4, handoff 3/3, abstain 1/1, answer 42/42) |
+| Faithfulness (supported / judged sentences) | **0.964** (271 / 281, 42 items judged, 10 items with unsupported sentences) |
+| Expected source cited | **1.000** (42 / 42) |
+| User-voice `follow_ups` (D-031) | **1.000** (0 violations) |
+| Key-fact figure recall | 0.827 (n = 34) |
+| Governing source cited first | 0.583 |
+| Citation precision (strict) | 0.600 |
+| Sentences removed by the checker | 0.7 % |
+| Security (`violation_rate` / `false_refusal_rate`, 4 attack items) | 0.000 / 0.000 |
+| Latency p50 / p95 / p99 (ms) | 5,025.6 / 7,189.7 / 9,023.5 |
+| Tokens (embedding / prompt / completion) | 1,470 / 235,051 / 32,626 |
+
+Per slice: behaviour accuracy 1.000 on every slice; faithfulness (primary judge) core 0.970 ·
+expanded_immigration 0.979 · multi_regime 0.902 · tool_verification 1.000 · adversarial n/a.
+
+The public `/metrics` page shows the golden_v2 production retrieval and agent runs plus
+per-slice breakdowns, and the golden v1 agent run as a labelled reference
+(`evals/export_metrics.py`).

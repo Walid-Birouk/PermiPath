@@ -14,10 +14,15 @@ from pathlib import Path
 from typing import Any
 
 from evals import REPO_ROOT
+from evals.golden_set import load_golden_set, set_path
+from ingestion.rules import load_rules_file
 
 RESULTS_DIR = REPO_ROOT / "evals" / "results"
 DEFAULT_OUT = REPO_ROOT / "frontend" / "src" / "app" / "metrics" / "data.json"
 EXPORT_SCHEMA = "permipath.public-metrics.v1"
+CHUNKS_FALLBACK_REPORT = "current/2026-12-06-vector.json"
+"""Sibling report holding the corpus chunk count when a retrieval report does not embed it
+(the hybrid-precedence report records its pipeline config only, not the corpus)."""
 
 
 @dataclass(frozen=True)
@@ -54,8 +59,8 @@ AGENT_MILESTONES: tuple[Milestone, ...] = (
     Milestone(
         id="v1-agent-current",
         step="Reference",
-        label_fr="deepseek-v4-1-flash-1017 (API Mistral UE · answer.md · golden v1 32 questions)",
-        label_en="deepseek-v4-1-flash-1017 (Mistral EU API · answer.md · golden v1 32 items)",
+        label_fr="deepseek-v4-1-flash-1017 (API Mistral UE · answer.md · golden v1 33 questions)",
+        label_en="deepseek-v4-1-flash-1017 (Mistral EU API · answer.md · golden v1 33 items)",
         report="current/2026-12-06-agent-deepseek-flash-judge.json",
     ),
 )
@@ -69,9 +74,33 @@ def _round1(value: Any) -> float | None:
     return None if value is None else round(float(value), 1)
 
 
+def _report_chunks(data: dict[str, Any]) -> int | None:
+    """Chunk count of the corpus a report ran on, wherever the report stores it."""
+    for section in ("corpus", "index", "pipeline"):
+        value = data.get(section, {}).get("chunks")
+        if value is not None:
+            return int(value)
+    return None
+
+
+def _fallback_chunks(results_dir: Path) -> int | None:
+    """Chunks from the sibling vector baseline report (same corpus snapshot), so a retrieval
+    run never exports `chunks: null` while the baseline report exists in `current/`."""
+    try:
+        data = json.loads(
+            (results_dir / CHUNKS_FALLBACK_REPORT).read_text(encoding="utf-8")
+        )
+    except OSError:
+        return None
+    return _report_chunks(data)
+
+
 def load_retrieval(milestone: Milestone, results_dir: Path) -> dict[str, Any]:
     data = json.loads((results_dir / milestone.report).read_text(encoding="utf-8"))
     summary = data["summary"]
+    chunks = _report_chunks(data)
+    if chunks is None:
+        chunks = _fallback_chunks(results_dir)
     return {
         "id": milestone.id,
         "step": milestone.step,
@@ -82,7 +111,7 @@ def load_retrieval(milestone: Milestone, results_dir: Path) -> dict[str, Any]:
         "production": milestone.production,
         "items": int(summary["items"]),
         "items_scored": int(summary["items_scored"]),
-        "chunks": data.get("pipeline", {}).get("chunks"),
+        "chunks": chunks,
         "recall_at_5": _round3(summary["recall@5"]),
         "recall_at_10": _round3(summary["recall@10"]),
         "mrr": _round3(summary["mrr"]),
@@ -148,6 +177,29 @@ def _existing(milestones: tuple[Milestone, ...], results_dir: Path) -> list[Mile
     return kept
 
 
+def _corpus(results_dir: Path, retrieval: list[dict[str, Any]]) -> dict[str, Any]:
+    """Corpus-level counts, derived from the checked-in sources (no DB, no live API).
+
+    `chunks` comes from the retrieval runs (each already falling back to the vector baseline
+    report), `verified_rules` from `sources/rules.yaml`, and the verified-item counts from the
+    golden sets themselves.
+    """
+    rules = load_rules_file()
+    v1 = load_golden_set(set_path("golden"))
+    v2 = load_golden_set(set_path("golden_v2"))
+    chunks = next((run["chunks"] for run in retrieval if run["chunks"] is not None), None)
+    if chunks is None:
+        chunks = _fallback_chunks(results_dir)
+    return {
+        "chunks": chunks,
+        "verified_rules": sum(
+            1 for r in rules.rules if r.verified_by is not None and r.verified_at is not None
+        ),
+        "v1_verified_items": sum(1 for i in v1.items if i.verified),
+        "v2_verified_items": sum(1 for i in v2.items if i.verified),
+    }
+
+
 def build_snapshot(
     results_dir: Path = RESULTS_DIR,
     retrieval_milestones: tuple[Milestone, ...] = RETRIEVAL_MILESTONES,
@@ -160,6 +212,7 @@ def build_snapshot(
     return {
         "schema": EXPORT_SCHEMA,
         "golden_set": {"name": "golden_v2", "version": 2, "verified_items": 50},
+        "corpus": _corpus(results_dir, retrieval),
         "retrieval": retrieval,
         "agent": agent,
     }

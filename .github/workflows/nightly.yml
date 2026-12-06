@@ -97,7 +97,7 @@ jobs:
         if: ${{ inputs.dry_run != true }}
         run: |
           uv run --project backend python -m evals.validate --check-sources
-          uv run --project backend python -m evals.validate --set golden_v2 --require-verified
+          uv run --project backend python -m evals.validate --set golden_v2 --check-sources --require-verified
 
       - name: Retrieval smoke eval (golden v1 + held-out golden v2)
         if: ${{ inputs.dry_run != true }}

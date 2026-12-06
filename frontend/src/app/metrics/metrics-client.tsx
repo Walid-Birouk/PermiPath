@@ -71,9 +71,17 @@ export interface AgentRun {
   by_category?: Record<string, CategorySlice> | null;
 }
 
+export interface CorpusStats {
+  chunks: number | null;
+  verified_rules: number;
+  v1_verified_items: number;
+  v2_verified_items: number;
+}
+
 export interface MetricsSnapshot {
   schema: string;
   golden_set: { name: string; version: number; verified_items: number };
+  corpus?: CorpusStats;
   retrieval: RetrievalRun[];
   agent: AgentRun[];
 }
@@ -203,8 +211,9 @@ const COPY = {
     colLatency: "Latence p50",
 
     methodTitle: "Méthodologie, garde-fous & confidentialité",
+    methodCorpusItem: (chunks: string, rules: number, items: number) =>
+      `Corpus actuel : ${chunks} extraits officiels (fiches, lois, traités, jurisprudence) et ${rules} règles vérifiées, évalués sur le jeu de référence v1 (${items} questions vérifiées).`,
     methodItems: [
-      "Corpus actuel : 1 315 extraits officiels (fiches, lois, traités, jurisprudence) et 27 règles vérifiées, évalués sur le jeu de référence v1 (32 questions vérifiées).",
       "Juge indépendant : chaque phrase est contrôlée par mistral-large-4-0 face aux extraits officiels cités (modèle distinct du modèle de production).",
       "Garde-fous déterministes : outils officiels connectés + porte de citation mécanique — toute phrase non soutenue par une source citée est retirée avant affichage.",
       "Confidentialité & coûts : aucune question ni réponse stockée (zéro PII), limite quotidienne par visiteur (hash salé de l’IP) et plafond de dépense mensuel.",
@@ -293,8 +302,9 @@ const COPY = {
     colLatency: "Latency p50",
 
     methodTitle: "Methodology, guardrails & privacy",
+    methodCorpusItem: (chunks: string, rules: number, items: number) =>
+      `Current corpus: ${chunks} official chunks (fact sheets, laws, treaties, case law) and ${rules} verified rules, evaluated on golden set v1 (${items} verified questions).`,
     methodItems: [
-      "Current corpus: 1,315 official chunks (fact sheets, laws, treaties, case law) and 27 verified rules, evaluated on golden set v1 (32 verified questions).",
       "Independent judge: every answer sentence is checked by mistral-large-4-0 against the exact official excerpts it cites (separate from the production model).",
       "Deterministic guardrails: connected official tools + mechanical citation gate — any sentence not supported by a cited source is removed before display.",
       "Privacy & costs: no question or answer text stored (zero PII), daily per-visitor question limit (salted IP hash) and monthly spend cap.",
@@ -463,10 +473,20 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
   const projFlashUsd = flashUnitUsd * monthlyVolume;
   const projMediumUsd = mediumUnitUsd * monthlyVolume;
 
-  const corpusChunks = [...data.retrieval].reverse().find((r) => r.chunks != null)?.chunks ?? null;
+  const corpusChunks =
+    data.corpus?.chunks ??
+    [...data.retrieval].reverse().find((r) => r.chunks != null)?.chunks ??
+    null;
   const chunksLabel =
     corpusChunks !== null ? corpusChunks.toLocaleString(lang === "fr" ? "fr-FR" : "en-US") : "—";
   const judgeModel = prodAgent.judge_model ?? "mistral-large-4-0";
+
+  // Methodology counts: from the exported corpus key, with the legacy hardcoded values kept
+  // only as fallbacks for a data.json generated before the key existed.
+  const verifiedRules = data.corpus?.verified_rules ?? 27;
+  const v1VerifiedItems = data.corpus?.v1_verified_items ?? 32;
+  const legacyChunksLabel = lang === "fr" ? "1 315" : "1,315";
+  const methodChunksLabel = chunksLabel === "—" ? legacyChunksLabel : chunksLabel;
 
   function retrievalBarRow(
     run: { id: string; label_fr: string; label_en: string; production: boolean },
@@ -1071,6 +1091,7 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
             {t.methodTitle}
           </h2>
           <ul className="flex list-disc flex-col gap-1.5 pl-4">
+            <li>{t.methodCorpusItem(methodChunksLabel, verifiedRules, v1VerifiedItems)}</li>
             {t.methodItems.map((item) => (
               <li key={item}>{item}</li>
             ))}

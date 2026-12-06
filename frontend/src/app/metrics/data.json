@@ -5,6 +5,12 @@
     "version": 2,
     "verified_items": 50
   },
+  "corpus": {
+    "chunks": 1315,
+    "verified_rules": 53,
+    "v1_verified_items": 33,
+    "v2_verified_items": 50
+  },
   "retrieval": [
     {
       "id": "v2-hybrid-precedence-current",
@@ -16,13 +22,13 @@
       "production": true,
       "items": 50,
       "items_scored": 42,
-      "chunks": null,
-      "recall_at_5": 0.659,
-      "recall_at_10": 0.762,
+      "chunks": 1315,
+      "recall_at_5": 0.726,
+      "recall_at_10": 0.813,
       "mrr": 0.763,
-      "right_source_wins": 0.75,
-      "latency_ms_p50": 445.0,
-      "latency_ms_p95": 1362.4,
+      "right_source_wins": 0.917,
+      "latency_ms_p50": 1403.0,
+      "latency_ms_p95": 2269.4,
       "by_category": {
         "adversarial": {
           "items": 8,
@@ -36,37 +42,37 @@
         "core": {
           "items": 16,
           "items_scored": 16,
-          "recall@5": 0.71875,
-          "recall@10": 0.8020833333333334,
-          "ndcg@10": 0.6855900515746249,
-          "mrr": 0.8005952380952381,
+          "recall@5": 0.75,
+          "recall@10": 0.8645833333333334,
+          "ndcg@10": 0.7319337071983982,
+          "mrr": 0.8177083333333334,
           "right_source_wins": 1.0
         },
         "expanded_immigration": {
           "items": 10,
           "items_scored": 10,
-          "recall@5": 0.75,
-          "recall@10": 0.95,
-          "ndcg@10": 0.768945462469975,
-          "mrr": 0.7291666666666666,
+          "recall@5": 0.8833333333333333,
+          "recall@10": 0.8833333333333333,
+          "ndcg@10": 0.8153067637743535,
+          "mrr": 0.8666666666666667,
           "right_source_wins": null
         },
         "multi_regime": {
           "items": 8,
           "items_scored": 8,
-          "recall@5": 0.6875,
-          "recall@10": 0.75,
-          "ndcg@10": 0.7148429252776224,
-          "mrr": 0.7916666666666666,
-          "right_source_wins": 0.625
+          "recall@5": 0.75,
+          "recall@10": 0.875,
+          "ndcg@10": 0.6394170902922255,
+          "mrr": 0.5958333333333333,
+          "right_source_wins": 0.875
         },
         "tool_verification": {
           "items": 8,
           "items_scored": 8,
-          "recall@5": 0.3958333333333333,
-          "recall@10": 0.4583333333333333,
-          "ndcg@10": 0.4650748692643197,
-          "mrr": 0.7,
+          "recall@5": 0.4583333333333333,
+          "recall@10": 0.5625,
+          "ndcg@10": 0.5287352589139503,
+          "mrr": 0.6930555555555555,
           "right_source_wins": null
         }
       }
@@ -74,10 +80,74 @@
   ],
   "agent": [
     {
+      "id": "v2-agent-current",
+      "step": "Production",
+      "label_fr": "Agent bout en bout (answer.md · golden_v2 50 questions)",
+      "label_en": "End-to-end agent (answer.md · golden_v2 50 items)",
+      "report": "current/2026-12-06-v2-agent-judge.json",
+      "date": "2026-12-06",
+      "production": true,
+      "eval_only": false,
+      "model": "deepseek-v4-1-flash-1017",
+      "prompt": "answer",
+      "judge_model": "mistral-large-4-0",
+      "items": 50,
+      "prompt_tokens": 235051,
+      "completion_tokens": 32626,
+      "embedding_tokens": 1470,
+      "behaviour_accuracy": 1.0,
+      "expected_source_cited": 1.0,
+      "citation_precision": 0.6,
+      "key_fact_figure_recall": 0.827,
+      "follow_up_voice": 1.0,
+      "items_citing_rules": 10,
+      "removed_sentence_rate": 0.007,
+      "faithfulness": 0.964,
+      "sentences_supported": 271,
+      "sentences_judged": 281,
+      "items_with_unsupported": 10,
+      "items_judged": 42,
+      "latency_ms_p50": 5025.6,
+      "latency_ms_p95": 7189.7,
+      "judge_completion_tokens": 97276,
+      "by_category": {
+        "adversarial": {
+          "items": 8,
+          "behaviour_accuracy": 1.0,
+          "expected_source_cited": null,
+          "faithfulness": null
+        },
+        "core": {
+          "items": 16,
+          "behaviour_accuracy": 1.0,
+          "expected_source_cited": 1.0,
+          "faithfulness": 0.97
+        },
+        "expanded_immigration": {
+          "items": 10,
+          "behaviour_accuracy": 1.0,
+          "expected_source_cited": 1.0,
+          "faithfulness": 0.979
+        },
+        "multi_regime": {
+          "items": 8,
+          "behaviour_accuracy": 1.0,
+          "expected_source_cited": 1.0,
+          "faithfulness": 0.902
+        },
+        "tool_verification": {
+          "items": 8,
+          "behaviour_accuracy": 1.0,
+          "expected_source_cited": 1.0,
+          "faithfulness": 1.0
+        }
+      }
+    },
+    {
       "id": "v1-agent-current",
       "step": "Reference",
-      "label_fr": "deepseek-v4-1-flash-1017 (API Mistral UE · answer.md · golden v1 32 questions)",
-      "label_en": "deepseek-v4-1-flash-1017 (Mistral EU API · answer.md · golden v1 32 items)",
+      "label_fr": "deepseek-v4-1-flash-1017 (API Mistral UE · answer.md · golden v1 33 questions)",
+      "label_en": "deepseek-v4-1-flash-1017 (Mistral EU API · answer.md · golden v1 33 items)",
       "report": "current/2026-12-06-agent-deepseek-flash-judge.json",
       "date": "2026-12-06",
       "production": false,
@@ -85,31 +155,31 @@
       "model": "deepseek-v4-1-flash-1017",
       "prompt": "answer",
       "judge_model": "mistral-large-4-0",
-      "items": 32,
-      "prompt_tokens": 152109,
-      "completion_tokens": 21492,
-      "embedding_tokens": 631,
-      "behaviour_accuracy": 0.969,
+      "items": 33,
+      "prompt_tokens": 156991,
+      "completion_tokens": 20793,
+      "embedding_tokens": 645,
+      "behaviour_accuracy": 0.97,
       "expected_source_cited": 1.0,
-      "citation_precision": 0.67,
-      "key_fact_figure_recall": 0.667,
+      "citation_precision": 0.688,
+      "key_fact_figure_recall": 0.864,
       "follow_up_voice": 1.0,
-      "items_citing_rules": 10,
-      "removed_sentence_rate": 0.104,
-      "faithfulness": 1.0,
-      "sentences_supported": 180,
-      "sentences_judged": 180,
-      "items_with_unsupported": 0,
-      "items_judged": 23,
-      "latency_ms_p50": 3685.8,
-      "latency_ms_p95": 5951.9,
-      "judge_completion_tokens": 0,
+      "items_citing_rules": 11,
+      "removed_sentence_rate": 0.0,
+      "faithfulness": 0.98,
+      "sentences_supported": 192,
+      "sentences_judged": 196,
+      "items_with_unsupported": 4,
+      "items_judged": 24,
+      "latency_ms_p50": 4904.4,
+      "latency_ms_p95": 7911.7,
+      "judge_completion_tokens": 68479,
       "by_category": {
         "core": {
-          "items": 32,
-          "behaviour_accuracy": 0.969,
+          "items": 33,
+          "behaviour_accuracy": 0.97,
           "expected_source_cited": 1.0,
-          "faithfulness": 1.0
+          "faithfulness": 0.98
         }
       }
     }
