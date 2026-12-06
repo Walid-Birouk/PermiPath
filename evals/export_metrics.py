@@ -87,9 +87,7 @@ def _fallback_chunks(results_dir: Path) -> int | None:
     """Chunks from the sibling vector baseline report (same corpus snapshot), so a retrieval
     run never exports `chunks: null` while the baseline report exists in `current/`."""
     try:
-        data = json.loads(
-            (results_dir / CHUNKS_FALLBACK_REPORT).read_text(encoding="utf-8")
-        )
+        data = json.loads((results_dir / CHUNKS_FALLBACK_REPORT).read_text(encoding="utf-8"))
     except OSError:
         return None
     return _report_chunks(data)
