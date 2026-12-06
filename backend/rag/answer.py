@@ -111,6 +111,15 @@ PRECEDENCE_INSTRUCTIONS = {
         "set by EU free-movement rules, not by the CESEDA permits for non-EU nationals. "
         "Name only the sources you cite."
     ),
+    "unindexed_agreement": (
+        "The question is about a national of a country with which France has a bilateral "
+        "residence/work agreement that is not indexed in the provided sources. State in one "
+        "sentence, citing nothing from it, that a bilateral agreement exists between France "
+        "and that country and is not part of PermiPath's indexed sources, so the answer "
+        "applies the general CESEDA rules of the cited sources without checking the "
+        "agreement. Never state, summarise or invent any clause, condition, figure or "
+        "deadline of the unindexed agreement."
+    ),
     "general": "",
 }
 
@@ -120,6 +129,10 @@ def _precedence_instruction(decision: PrecedenceDecision) -> str:
         if decision.topic == "procedure":
             return PRECEDENCE_INSTRUCTIONS["eu_procedure"]
         return PRECEDENCE_INSTRUCTIONS["eu_free_movement"]
+    if decision.unindexed_agreement:
+        # General CESEDA regime + a non-indexed Franco-bilateral agreement (D-033): the
+        # caveat is the precedence instruction; the cited sources still govern.
+        return PRECEDENCE_INSTRUCTIONS["unindexed_agreement"]
     if decision.topic == "procedure":
         if decision.regime_id == "algerian_1968":
             return PRECEDENCE_INSTRUCTIONS["algerian_procedure"]

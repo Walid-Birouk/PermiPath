@@ -261,7 +261,7 @@ def swap_engine(client: TestClient, deps: EligibilityDeps) -> None:
 
 def payload(**overrides: Any) -> dict[str, Any]:
     base: dict[str, Any] = {
-        "nationality": "SN",  # Senegal: no bilateral agreement, general CESEDA regime
+        "nationality": "US",  # no bilateral agreement with France, general CESEDA regime
         "current_status": "student",
         "gross_salary_monthly": 3000.0,
         "job_title": "Infirmier",
@@ -914,3 +914,53 @@ def test_location_text_resolution_is_deterministic() -> None:
     assert resolved is not None
     assert resolved.commune_code == "75056"
     assert resolved.region_code == "11"
+
+
+# -------------------------------------------------------------------------------------------
+# Unindexed bilateral agreements (D-033)
+# -------------------------------------------------------------------------------------------
+
+
+def test_unindexed_bilateral_agreement_downgrades_eligible_to_conditional(
+    client: TestClient,
+) -> None:
+    """Senegal has a non-indexed Franco-bilateral residence/work agreement: the
+    deterministic `eligible` the CESEDA checks would produce is conservatively downgraded
+    to `conditional`, with a factual caveat that never states a clause, figure or deadline
+    of the unindexed agreement (AGENTS.md, rule 6)."""
+    body = client.post("/eligibility/check", json=payload(nationality="SN")).json()
+    assert body["regime"]["code"] == "general"
+    assert body["verdict"] == "conditional"
+    assert body["recommended_permit"] == "cst_salarie"
+    assert len(body["caveats"]) == 1
+    caveat = body["caveats"][0]
+    assert "Accord bilatéral franco-sénégalais" in caveat
+    assert "n'est pas indexé" in caveat
+    assert "CESEDA" in caveat
+
+
+def test_unindexed_caveat_is_stated_in_the_answer_language(client: TestClient) -> None:
+    body = client.post("/eligibility/check", json=payload(nationality="CI", lang="en")).json()
+    assert body["verdict"] == "conditional"
+    assert len(body["caveats"]) == 1
+    assert "Accord bilatéral franco-ivoirien" in body["caveats"][0]
+    assert "is not indexed" in body["caveats"][0]
+
+
+def test_unindexed_caveat_qualifies_an_already_conditional_verdict(client: TestClient) -> None:
+    swap_engine(client, make_deps(tension=FakeTensionTool(in_tension=False)))
+    body = client.post("/eligibility/check", json=payload(nationality="ML")).json()
+    assert body["verdict"] == "conditional"
+    assert len(body["caveats"]) == 1
+
+
+def test_indexed_regimes_carry_no_unindexed_caveat(client: TestClient) -> None:
+    body = client.post("/eligibility/check", json=payload(nationality="DZ")).json()
+    assert body["verdict"] == "conditional"  # the agreement itself governs (indexed)
+    assert body["caveats"] == []
+
+
+def test_country_without_agreement_gets_no_caveat(client: TestClient) -> None:
+    body = client.post("/eligibility/check", json=payload()).json()
+    assert body["verdict"] == "eligible"
+    assert body["caveats"] == []

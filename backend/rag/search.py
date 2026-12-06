@@ -64,8 +64,14 @@ def search(
     *,
     regime_id: str | None = None,
     domains: tuple[str, ...] | None = None,
+    nationality_iso: str | None = None,
 ) -> SearchResult:
-    decision = precedence.decide(question, algerian, regime_id=regime_id)
+    """Hybrid retrieval under data-driven precedence. `nationality_iso` (the user's
+    country, ISO alpha-2) attaches the unindexed-bilateral-agreement caveat to the
+    decision when that country has a non-indexed Franco-bilateral agreement (D-033)."""
+    decision = precedence.decide(
+        question, algerian, regime_id=regime_id, nationality_iso=nationality_iso
+    )
     scopes: tuple[str, ...] = (
         ("all", decision.nationality_scope) if decision.nationality_scope != "all" else ("all",)
     )

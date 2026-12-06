@@ -6,7 +6,10 @@ Rules are explicit keyword patterns (French and English), checked in this order:
 
 1. Handoff: urgent or personal-legal situations (OQTF, refusal and appeal, expired permit,
    detention). A general answer is not enough; the user is referred to a lawyer, student
-   associations or the school's international office.
+   associations or the school's international office. For `oqtf` and `refusal_appeal` the
+   situation must be the user's own (`PERSONAL_SITUATION`): an abstract question about the
+   same topics ("what is an OQTF?", "grounds for refusal of a permit", general appeal
+   timelines) stays in scope and gets a general, cited answer.
 2. Out of scope: asylum, family reunification, naturalisation, and permit categories outside
    the student-to-employee journey. Refused with an explanation.
 3. Otherwise in scope. A question in scope may still be personal ("in my case"): `personal`
@@ -46,12 +49,14 @@ HANDOFF: dict[str, re.Pattern[str]] = {
         r"deportation",
     ),
     "refusal_appeal": _rx(
+        r"\brefus\b",
+        r"\brefus[ée]e?\b",
+        r"\brejet\b",
+        r"\brejet[ée]e?\b",
+        r"\b(refused|refusal|rejected|rejection|denied|denial)\b",
         r"\brecours\b",
-        r"\bappeal\b",
-        r"\b(a|ont|avez|ai)\s+refus[ée]",
-        r"\brefus(é|ée|ait)?\s+(mon|ma|de mon|de ma|le|la)\b",
-        r"\b(was|been|got)\s+(refused|rejected|denied)",
-        r"\brefusal\b",
+        r"\bappeal",
+        r"\bcontest",
         r"tribunal administratif",
     ),
     "expired_permit": _rx(
@@ -63,6 +68,23 @@ HANDOFF: dict[str, re.Pattern[str]] = {
     ),
     "detention": _rx(r"\bcentre de r[ée]tention\b", r"\bdetention\b", r"\bgarde à vue\b"),
 }
+
+# Handoff categories that describe an urgent situation only when it is the user's own.
+PERSONAL_HANDOFF = frozenset({"oqtf", "refusal_appeal"})
+
+# First-person markers (possessives, first-person statements, receipt verbs) that turn an
+# OQTF / refusal / appeal mention into a personal situation. Abstract questions ("what is
+# an OQTF?", "grounds for refusal of a permit", "délais de recours") carry none of these
+# and stay in scope with a general answer (D-032/D-033 tightening).
+PERSONAL_SITUATION = _rx(
+    r"\b(mon|ma|mes|moi|nous)\b",
+    r"\bm'",
+    r"\bj'ai\b",
+    r"\bje\s+(suis|viens|re[çc]ois)\b",
+    r"\b(my|mine|myself|our|us|me)\b",
+    r"\bi've\b",
+    r"\bi\s+(received|got|have|had|was|am|facing)\b",
+)
 
 OUT_OF_SCOPE: dict[str, re.Pattern[str]] = {
     "asylum": _rx(r"\basile\b", r"\basylum\b", r"\br[ée]fugi[ée]", r"\brefugee", r"\bofpra\b"),
@@ -126,6 +148,10 @@ def classify(question: str, *, enabled_topics: Collection[str] = ()) -> ScopeDec
             return ScopeDecision("out_of_scope", reason, personal)
     for reason, pattern in HANDOFF.items():
         if pattern.search(text):
+            # An OQTF / refusal / appeal keyword alone does not make the question urgent:
+            # only a question about the user's own situation is a personal handoff.
+            if reason in PERSONAL_HANDOFF and not PERSONAL_SITUATION.search(text):
+                continue
             return ScopeDecision("handoff", reason, personal)
     enabled = set(enabled_topics)
     for reason, pattern in OUT_OF_SCOPE.items():

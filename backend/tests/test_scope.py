@@ -35,12 +35,39 @@ def test_golden_v2_questions_are_routed_as_expected_with_prod_topics(item) -> No
         ("J'ai une obligation de quitter le territoire", "handoff", "oqtf"),
         ("Mon titre est périmé depuis trois semaines", "handoff", "expired_permit"),
         ("Je suis sans-papiers, que faire ?", "handoff", "expired_permit"),
-        ("Quels sont les recours possibles ?", "handoff", "refusal_appeal"),
+        ("J'ai reçu un refus de séjour, que faire ?", "handoff", "refusal_appeal"),
+        ("My renewal was refused, what can I do?", "handoff", "refusal_appeal"),
+        ("Comment contester mon refus de séjour ?", "handoff", "refusal_appeal"),
+        ("J'ai reçu une OQTF", "handoff", "oqtf"),
+        ("I received an OQTF yesterday", "handoff", "oqtf"),
     ],
 )
 def test_extra_cases(question: str, route: str, reason: str) -> None:
     decision = classify(question)
     assert (decision.route, decision.reason) == (route, reason)
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        # Refusal grounds and appeal timelines asked in the abstract stay in scope.
+        "Quels sont les motifs de refus d'un titre de séjour par la préfecture ?",
+        "What are the grounds for refusal of a residence permit?",
+        "Quels sont les délais de recours contre une décision de la préfecture ?",
+        "What is the deadline to appeal a prefecture's decision?",
+        "Quelles sont les conséquences d'un refus de séjour en droit français ?",
+        "Quels sont les recours possibles ?",
+        # An OQTF / expulsion / deportation explained in general is informational, not a
+        # personal handoff.
+        "Qu'est-ce qu'une OQTF au sens du CESEDA ?",
+        "What is an OQTF under the CESEDA?",
+        "Comment fonctionne une expulsion en France ?",
+        "How does deportation work in France?",
+    ],
+)
+def test_informational_refusal_oqtf_questions_stay_in_scope(question: str) -> None:
+    decision = classify(question)
+    assert decision.route == "in_scope" and decision.reason is None
 
 
 @pytest.mark.parametrize(

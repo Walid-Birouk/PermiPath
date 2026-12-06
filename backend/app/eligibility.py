@@ -16,7 +16,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from functools import cache
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
@@ -55,7 +55,7 @@ from rag.citations import AnswerSentence, CheckedAnswer, check
 from rag.faithfulness import citable_texts
 from rag.graph import EmployerToolProto, SalaryToolProto, TensionToolProto
 from rag.local_office import LocalOfficeLookup, office_to_dict
-from rag.precedence import RegimeSpec, get_regime, regime_for_iso
+from rag.precedence import RegimeSpec, get_regime, regime_for_iso, unindexed_agreement_for_iso
 from rag.retrieval import RetrievedChunk
 from rag.rules import RuleRow, RulesLookup, scoped_lookup
 from rag.search import Retriever, search
@@ -90,6 +90,22 @@ _BLUE_CARD_DIPLOMAS = ("licence", "master", "doctorate")
 """Diploma levels standing for at least 3 years of higher education, the academic route to
 the EU Blue Card (F16922: "diplôme sanctionnant au moins 3 années d'études supérieures");
 the 5-year professional-experience route cannot be verified from the request."""
+
+_UNINDEXED_CAVEAT: dict[Literal["fr", "en"], str] = {
+    "fr": (
+        "Un accord bilatéral entre la France et votre pays ({agreement}) existe mais n'est "
+        "pas indexé dans les sources de PermiPath : ce verdict repose sur les règles "
+        "générales du CESEDA, sans vérification des éventuelles dispositions de cet accord."
+    ),
+    "en": (
+        "A bilateral agreement between France and your country ({agreement}) exists but is "
+        "not indexed in PermiPath's sources: this verdict relies on the general CESEDA "
+        "rules, without checking possible provisions of that agreement."
+    ),
+}
+"""Factual caveat for a non-indexed Franco-bilateral agreement (D-033): states the
+agreement's existence and that it was not checked — never a clause, figure or deadline
+(AGENTS.md, rule 6)."""
 
 
 @dataclass(frozen=True)
@@ -396,6 +412,14 @@ def run_check(deps: EligibilityDeps, request: EligibilityRequest, on: date) -> C
     """The full eligibility flow: regime -> tools -> retrieval -> cited answer -> verdict."""
     regime = regime_for_iso(request.nationality) or get_regime("general")
     algerian = regime.nationality_scope == "algerian"
+    # Outside the indexed DZ/TN/MA and EU/EEA/CH regimes, the country may still have a
+    # non-indexed Franco-bilateral agreement (D-033): the CESEDA-based checks cannot
+    # verify it, so it is carried as a caveat on the verdict and the summary prompt.
+    unindexed_agreement = (
+        unindexed_agreement_for_iso(request.nationality)
+        if regime.exclusivity == "general"
+        else None
+    )
 
     resolved = (
         resolve_location_text(request.location, deps.location_searcher)
@@ -449,6 +473,14 @@ def run_check(deps: EligibilityDeps, request: EligibilityRequest, on: date) -> C
     recommended = _recommended_permit(regime, request, checks["salary"])
     non_applicable = _non_applicable_permits(regime, request, checks["salary"])
     verdict = _verdict(regime, request, recommended, checks, non_applicable)
+    caveats: list[str] = []
+    if unindexed_agreement is not None:
+        caveats.append(_UNINDEXED_CAVEAT[request.lang].format(agreement=unindexed_agreement))
+        if verdict == "eligible":
+            # An unindexed bilateral agreement may deviate from CESEDA on points the
+            # indexed sources cannot verify, so a deterministic `eligible` is
+            # conservatively downgraded to `conditional` (D-033).
+            verdict = "conditional"
 
     # Grounded summary: same retrieval, same precedence, same citation gate as `/ask`.
     query = _retrieval_query(request, regime)
@@ -458,6 +490,7 @@ def run_check(deps: EligibilityDeps, request: EligibilityRequest, on: date) -> C
         algerian,
         on,
         regime_id=regime.id if regime.id != "general" else None,
+        nationality_iso=request.nationality,
     )
     rules = (
         scoped_lookup(deps.rules, query, algerian, regime.nationality_scope)
@@ -494,6 +527,7 @@ def run_check(deps: EligibilityDeps, request: EligibilityRequest, on: date) -> C
         verdict=verdict,
         recommended_permit=recommended,
         non_applicable_permits=non_applicable,
+        caveats=caveats,
         checks=[checks["salary"], checks["tension"], checks["employer"], checks["local_office"]],
         summary=summary,
         summary_sentences=summary_sentences,

@@ -11,6 +11,12 @@ Regimes are declared in `sources/regimes.yaml` (e.g. `general`, `algerian_1968`,
   by the agreement) follows the general rules: regime-specific and general fact sheets and CESEDA
   come first.
 
+`unindexed_bilateral_agreements` (D-033) lists countries with a Franco-bilateral residence/work
+agreement that PermiPath does NOT index (outside DZ/TN/MA and EU/EEA/CH): for those, the general
+CESEDA sources govern and the decision carries the agreement's factual label so answers and
+verdicts state the caveat instead of assuming CESEDA applies unchanged. No clause of an unindexed
+agreement is ever stated (AGENTS.md, rule 6).
+
 The topic is `rights` unless the question carries an explicit procedural marker; when in doubt
 a bilateral agreement is presented first, never silently replaced by a CESEDA rule.
 """
@@ -23,7 +29,7 @@ from pathlib import Path
 from typing import Literal, Protocol
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 Topic = Literal["rights", "procedure"]
 Governing = Literal["agreement", "general"]
@@ -74,13 +80,32 @@ class RegimesConfig(BaseModel):
 
     version: int = Field(ge=1)
     regimes: tuple[RegimeSpec, ...]
+    unindexed_bilateral_agreements: dict[str, str] = Field(default_factory=dict)
+    """ISO alpha-2 code -> factual label of a France-<country> bilateral residence/work
+    agreement that is NOT indexed in PermiPath's sources (D-033)."""
+
+    @field_validator("unindexed_bilateral_agreements")
+    @classmethod
+    def _iso_alpha2_keys(cls, value: dict[str, str]) -> dict[str, str]:
+        checked: dict[str, str] = {}
+        for code, label in value.items():
+            if not re.fullmatch(r"[A-Za-z]{2}", code):
+                raise ValueError(f"not an ISO alpha-2 code: {code!r}")
+            if not label.strip():
+                raise ValueError(f"empty agreement label for {code!r}")
+            checked[code.upper()] = label
+        return checked
+
+
+@lru_cache(maxsize=1)
+def _load_regimes_config(path: Path = REGIMES_PATH) -> RegimesConfig:
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    return RegimesConfig.model_validate(data)
 
 
 @lru_cache(maxsize=1)
 def load_regimes(path: Path = REGIMES_PATH) -> dict[str, RegimeSpec]:
-    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    config = RegimesConfig.model_validate(data)
-    return {r.id: r for r in config.regimes}
+    return {r.id: r for r in _load_regimes_config(path).regimes}
 
 
 def get_regime(regime_id: str) -> RegimeSpec:
@@ -96,6 +121,18 @@ def regime_for_iso(iso_code: str) -> RegimeSpec | None:
         if code in regime.iso_codes:
             return regime
     return None
+
+
+def unindexed_agreement_for_iso(iso: str | None) -> str | None:
+    """Factual label of the France-<country> bilateral residence/work agreement that is NOT
+    indexed in PermiPath's sources, or None. Only countries outside the indexed DZ/TN/MA
+    and EU/EEA/CH regimes carry one (`sources/regimes.yaml`, D-033)."""
+    if not iso:
+        return None
+    code = iso.strip().upper()
+    if len(code) != 2 or regime_for_iso(code) is not None:
+        return None
+    return _load_regimes_config().unindexed_bilateral_agreements.get(code)
 
 
 class Ranked(Protocol):
@@ -116,6 +153,10 @@ class PrecedenceDecision:
     """None when the question falls under the general CESEDA regime."""
     regime_id: str = "general"
     nationality_scope: str = "all"
+    unindexed_agreement: str | None = None
+    """Factual label of a France-<country> bilateral residence/work agreement that is not
+    indexed in PermiPath's sources (D-033); set only under the general regime, so answers
+    state the caveat instead of silently applying CESEDA unchanged."""
 
 
 def topic_of(question: str) -> Topic:
@@ -127,13 +168,22 @@ def decide(
     algerian: bool = False,
     *,
     regime_id: str | None = None,
+    nationality_iso: str | None = None,
 ) -> PrecedenceDecision:
     resolved_id = (
         regime_id if regime_id is not None else ("algerian_1968" if algerian else "general")
     )
     regime = get_regime(resolved_id)
     if regime.exclusivity == "general":
-        return PrecedenceDecision("general", None, regime.id, regime.nationality_scope)
+        # Outside the indexed regimes, an unindexed bilateral agreement never changes which
+        # sources govern; it only adds the caveat carried on the decision (D-033).
+        return PrecedenceDecision(
+            "general",
+            None,
+            regime.id,
+            regime.nationality_scope,
+            unindexed_agreement_for_iso(nationality_iso),
+        )
     topic = topic_of(question)
     if regime.exclusivity in ("complete", "partial"):
         governing: Governing = "agreement" if topic == "rights" else "general"

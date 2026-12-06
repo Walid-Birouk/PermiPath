@@ -10,6 +10,13 @@
 #   partial           Bilateral treaty overrides CESEDA on the specific provisions it regulates;
 #                     CESEDA applies on all other points (e.g. Tunisia 1988, Morocco 1987).
 #   eu_free_movement  EU/EEA/Swiss free movement rules govern; non-EU CESEDA permits do not apply.
+#
+# `unindexed_bilateral_agreements` (D-033): ISO alpha-2 codes of countries known to have a
+# Franco-bilateral residence/work agreement that is NOT indexed in PermiPath's sources
+# (outside the indexed DZ/TN/MA regimes and EU/EEA/CH). Values are concise factual labels;
+# no clause, date or figure is stated from these agreements (AGENTS.md, rule 6). Answers and
+# eligibility verdicts apply the general CESEDA rules with an explicit caveat instead of
+# silently assuming CESEDA applies unchanged.
 
 version: 1
 regimes:
@@ -70,3 +77,17 @@ regimes:
     treaty_source_ids: []
     non_applicable_permits: []
     notice_key: null
+
+unindexed_bilateral_agreements:
+  SN: "Accord bilatéral franco-sénégalais"
+  CI: "Accord bilatéral franco-ivoirien"
+  ML: "Accord bilatéral franco-malien"
+  CM: "Accord bilatéral franco-camerounais"
+  GA: "Accord bilatéral franco-gabonais"
+  CG: "Accord bilatéral franco-congolais"
+  BF: "Accord bilatéral franco-burkinabè"
+  BJ: "Accord bilatéral franco-béninois"
+  TG: "Accord bilatéral franco-togolais"
+  MR: "Accord bilatéral franco-mauritanien"
+  NE: "Accord bilatéral franco-nigérien"
+  CF: "Accord bilatéral franco-centrafricain"

@@ -751,6 +751,7 @@ def build_graph(deps: Deps) -> Any:
                     state["on"],
                     regime_id=state.get("regime_id"),
                     domains=state.get("domains"),
+                    nationality_iso=state.get("nationality_code"),
                 )
                 obs.update(
                     output=text(
@@ -770,6 +771,7 @@ def build_graph(deps: Deps) -> Any:
                         "governing": found.decision.governing,
                         "regime_id": found.decision.regime_id,
                         "topic": found.decision.topic,
+                        "unindexed_agreement": found.decision.unindexed_agreement is not None,
                         "embedding_tokens": found.embedding_tokens,
                     },
                 )

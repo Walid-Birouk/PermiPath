@@ -72,6 +72,16 @@ jobs:
         working-directory: backend
         run: uv run python -m ingestion embed
 
+      - name: Sync regional tension jobs
+        if: ${{ inputs.dry_run != true }}
+        working-directory: backend
+        # Idempotent upsert into `tension_jobs` (keyed on region_code + rome_code), so a
+        # nightly rerun never duplicates rows; refreshes the `lookup_job_tension` tool's
+        # store with the checked-in arrêté CSV.
+        run: >
+          uv run python -m ingestion import-tension
+          ../sources/tension-jobs-2025-05-21.csv --arrete-date 2025-05-21
+
       - name: Regulatory drift & SMIC check
         if: ${{ inputs.dry_run != true }}
         working-directory: backend

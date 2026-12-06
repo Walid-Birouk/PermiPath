@@ -155,6 +155,13 @@ class EligibilityResponse(BaseModel):
         " treaty has no equivalent for (e.g. `talent_salarie_qualifie` for an Algerian"
         " national): named explicitly, never put in `recommended_permit`.",
     )
+    caveats: list[str] = Field(
+        default_factory=list,
+        description="Factual caveats qualifying the verdict, e.g. that a bilateral"
+        " agreement between France and the applicant's country exists but is not indexed"
+        " in PermiPath's sources, so the verdict relies on the general CESEDA rules"
+        " (D-033). Never legal advice and never a clause of an unindexed agreement.",
+    )
     checks: list[CheckOut] = Field(min_length=4, max_length=4)
     summary: str = Field(
         description="Citation-gated grounded summary with inline `[n]` citation markers"

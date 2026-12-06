@@ -1167,3 +1167,35 @@ def test_answer_without_fallback_propagates_answerer_error() -> None:
     graph = build_graph(Deps(FakeRetriever([SHEET]), RaisingAnswerer()))
     with pytest.raises(RuntimeError, match="provider 402"):
         graph.invoke({"question": "Quelle est la durée de la carte étudiant ?", "on": ON})
+
+
+def test_unindexed_agreement_reaches_the_answerer_through_the_decision() -> None:
+    """A nationality with a non-indexed Franco-bilateral agreement (D-033) flows from the
+    request's `nationality_code` through retrieval into the precedence decision the
+    answerer receives, so the prompt carries the caveat."""
+    answerer = FakeAnswerer(SUPPORTED)
+    state = build_graph(Deps(FakeRetriever([SHEET]), answerer)).invoke(
+        {
+            "question": "Comment changer de statut étudiant vers salarié ?",
+            "on": ON,
+            "nationality_code": "SN",
+        }
+    )
+    assert state["response"]["kind"] == "answer"
+    assert len(answerer.seen) == 1
+    decision = answerer.seen[0]
+    assert decision.regime_id == "general"
+    assert decision.unindexed_agreement == "Accord bilatéral franco-sénégalais"
+
+
+def test_decision_without_agreement_or_with_indexed_regime_has_no_unindexed_caveat() -> None:
+    answerer = FakeAnswerer(SUPPORTED)
+    graph = build_graph(Deps(FakeRetriever([SHEET]), answerer))
+    plain = graph.invoke({"question": "Comment changer de statut ?", "on": ON})
+    assert answerer.seen[0].unindexed_agreement is None
+    algerian = graph.invoke(
+        {"question": "Comment changer de statut ?", "on": ON, "nationality_code": "DZ"}
+    )
+    assert answerer.seen[1].regime_id == "algerian_1968"
+    assert answerer.seen[1].unindexed_agreement is None
+    assert plain["response"]["kind"] == "answer" and algerian["response"]["kind"] == "answer"
