@@ -7,6 +7,7 @@ import {
   type CheckFormErrorValue,
   type CheckFormErrors,
   type CheckFormValues,
+  type ContractType,
   type CurrentStatus,
   type DiplomaLevel,
   type Lang,
@@ -18,6 +19,7 @@ import { Select } from "../ui/select";
 export const EMPTY_FORM: CheckFormValues = {
   nationality: "",
   current_status: "student",
+  contract_type: null,
   diploma_level: null,
   salary_mode: "annual",
   salary_amount: "",
@@ -37,6 +39,7 @@ interface Preset {
   label: Record<Lang, string>;
   nationality: string;
   current_status: CurrentStatus;
+  contract_type: ContractType | null;
   diploma_level: DiplomaLevel;
   salary_amount: string;
   job_title: Record<Lang, string>;
@@ -46,33 +49,36 @@ interface Preset {
 const PRESETS: Preset[] = [
   {
     id: "dz-paris",
-    label: { fr: "Étudiant algérien · 42 k€ · Paris", en: "Algerian student · €42k · Paris" },
+    label: { fr: "Étudiant algérien → CDI · 42 k€ · Paris", en: "Algerian student → CDI · €42k · Paris" },
     nationality: "DZ",
     current_status: "student",
+    contract_type: "cdi",
     diploma_level: "master",
     salary_amount: "42000",
     job_title: { fr: "Développeur web", en: "Web developer" },
     location: "Paris",
   },
   {
-    id: "ma-lyon",
-    label: { fr: "Master marocain · 38 k€ · Lyon", en: "Moroccan Master · €38k · Lyon" },
-    nationality: "MA",
-    current_status: "student",
+    id: "in-bordeaux",
+    label: { fr: "Candidat à l'étranger · CDI · 60 k€ · Bordeaux", en: "Candidate abroad · CDI · €60k · Bordeaux" },
+    nationality: "IN",
+    current_status: "abroad",
+    contract_type: "cdi",
     diploma_level: "master",
-    salary_amount: "38000",
-    job_title: { fr: "Data analyst", en: "Data analyst" },
-    location: "Lyon",
-  },
-  {
-    id: "br-bordeaux",
-    label: { fr: "CDI brésilien · 55 k€ · Bordeaux", en: "Brazilian CDI · €55k · Bordeaux" },
-    nationality: "BR",
-    current_status: "other",
-    diploma_level: "master",
-    salary_amount: "55000",
+    salary_amount: "60000",
     job_title: { fr: "Ingénieur logiciel", en: "Software engineer" },
     location: "Bordeaux",
+  },
+  {
+    id: "ma-lyon",
+    label: { fr: "CDD marocain · 30 k€ · Lyon", en: "Moroccan CDD · €30k · Lyon" },
+    nationality: "MA",
+    current_status: "other",
+    contract_type: "cdd",
+    diploma_level: "licence",
+    salary_amount: "30000",
+    job_title: { fr: "Data analyst", en: "Data analyst" },
+    location: "Lyon",
   },
 ];
 
@@ -135,6 +141,7 @@ export function CheckForm({ lang, copy, disabled, onSubmit }: CheckFormProps) {
       ...EMPTY_FORM,
       nationality: preset.nationality,
       current_status: preset.current_status,
+      contract_type: preset.contract_type,
       diploma_level: preset.diploma_level,
       salary_mode: "annual",
       salary_amount: preset.salary_amount,
@@ -272,6 +279,20 @@ export function CheckForm({ lang, copy, disabled, onSubmit }: CheckFormProps) {
           </div>
           <FieldError copy={copy} error={errors.salary} />
         </div>
+
+        <label className="flex flex-col gap-1.5">
+          <Label text={copy.fields.contractType} />
+          <Select
+            value={values.contract_type ?? "none"}
+            options={(["none", "cdi", "cdd"] as const).map((c) => ({
+              value: c,
+              label: copy.fields.contractTypeOptions[c],
+            }))}
+            ariaLabel={copy.fields.contractType}
+            disabled={disabled}
+            onChange={(v) => set("contract_type", v === "none" ? null : (v as ContractType))}
+          />
+        </label>
       </div>
 
       {/* Job title + location */}

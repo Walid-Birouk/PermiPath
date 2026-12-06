@@ -8,7 +8,8 @@
  */
 
 export type Lang = "fr" | "en";
-export type CurrentStatus = "student" | "rece" | "other";
+export type CurrentStatus = "student" | "rece" | "abroad" | "other";
+export type ContractType = "cdi" | "cdd";
 export type DiplomaLevel = "licence" | "master" | "doctorate" | "other";
 export type Verdict = "eligible" | "conditional" | "ineligible" | "needs_review";
 export type CheckName = "salary" | "tension" | "employer" | "local_office";
@@ -19,6 +20,7 @@ export type TreatyOverride = "general" | "complete" | "partial" | "eu_free_movem
 export interface EligibilityRequest {
   nationality: string; // ISO-3166 alpha-2
   current_status: CurrentStatus;
+  contract_type: ContractType | null; // CDI (open-ended) or CDD (fixed-term)
   diploma_level: DiplomaLevel | null;
   gross_salary_annual: number | null; // EUR, > 0
   gross_salary_monthly: number | null; // EUR, > 0
@@ -85,6 +87,7 @@ export const ISO2_RE = /^[A-Za-z]{2}$/;
 export interface CheckFormValues {
   nationality: string;
   current_status: CurrentStatus;
+  contract_type: ContractType | null;
   diploma_level: DiplomaLevel | null;
   salary_mode: "annual" | "monthly";
   salary_amount: string;
@@ -138,6 +141,7 @@ export function toCheckRequest(values: CheckFormValues, lang: Lang): Eligibility
   return {
     nationality: values.nationality.toUpperCase(),
     current_status: values.current_status,
+    contract_type: values.contract_type,
     diploma_level: values.diploma_level,
     gross_salary_annual: values.salary_mode === "annual" ? amount : null,
     gross_salary_monthly: values.salary_mode === "monthly" ? amount : null,

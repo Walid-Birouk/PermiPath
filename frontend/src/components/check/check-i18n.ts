@@ -7,7 +7,7 @@
  * No PII is persisted: the language lives in React state only.
  */
 
-import type { Lang, Verdict, CheckStatus, DiplomaLevel, CurrentStatus, TreatyOverride } from "../../lib/eligibility";
+import type { Lang, Verdict, CheckStatus, DiplomaLevel, CurrentStatus, ContractType, TreatyOverride } from "../../lib/eligibility";
 
 export type { Lang };
 
@@ -28,6 +28,8 @@ export interface CheckCopy {
     euBadge: string;
     currentStatus: string;
     currentStatusOptions: Record<CurrentStatus, string>;
+    contractType: string;
+    contractTypeOptions: Record<"none" | ContractType, string>;
     diplomaLevel: string;
     diplomaOptions: Record<DiplomaLevel | "none", string>;
     salary: string;
@@ -137,7 +139,8 @@ export interface CheckCopy {
 }
 
 const PERMIT_LABELS_FR: Record<string, string> = {
-  cst_salarie: "Carte de séjour « salarié / travailleur temporaire » (CESEDA)",
+  cst_salarie: "Carte de séjour « salarié » (CESEDA)",
+  cst_travailleur_temporaire: "Carte de séjour « travailleur temporaire » (CESEDA)",
   cr_salarie: "Certificat de résidence « salarié » (accord franco-algérien)",
   talent_salarie_qualifie: "Passeport talent — salarié qualifié",
   talent: "Passeport talent",
@@ -147,7 +150,8 @@ const PERMIT_LABELS_FR: Record<string, string> = {
 };
 
 const PERMIT_LABELS_EN: Record<string, string> = {
-  cst_salarie: "« Salaried worker / temporary worker » residence permit (CESEDA)",
+  cst_salarie: "« Salaried worker » residence permit (CESEDA)",
+  cst_travailleur_temporaire: "« Temporary worker » residence permit (CESEDA)",
   cr_salarie: "« Salaried worker » residence certificate (Franco-Algerian agreement)",
   talent_salarie_qualifie: "Talent passport — qualified employee",
   talent: "Talent passport",
@@ -191,7 +195,14 @@ export const CHECK_COPY: Record<Lang, CheckCopy> = {
       currentStatusOptions: {
         student: "Titre étudiant",
         rece: "Carte RECE (recherche d'emploi / création d'entreprise)",
+        abroad: "Candidat à l'étranger (hors de France)",
         other: "Autre situation",
+      },
+      contractType: "Type de contrat (optionnel)",
+      contractTypeOptions: {
+        none: "Non précisé",
+        cdi: "CDI",
+        cdd: "CDD",
       },
       diplomaLevel: "Niveau de diplôme",
       diplomaOptions: {
@@ -371,7 +382,14 @@ export const CHECK_COPY: Record<Lang, CheckCopy> = {
       currentStatusOptions: {
         student: "Student permit",
         rece: "RECE permit (job search / business creation)",
+        abroad: "Candidate abroad (outside France)",
         other: "Other situation",
+      },
+      contractType: "Contract type (optional)",
+      contractTypeOptions: {
+        none: "Not specified",
+        cdi: "CDI (open-ended)",
+        cdd: "CDD (fixed-term)",
       },
       diplomaLevel: "Diploma level",
       diplomaOptions: {

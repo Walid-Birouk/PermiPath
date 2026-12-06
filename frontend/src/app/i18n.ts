@@ -283,7 +283,7 @@ export const COPY: Record<Lang, Copy> = {
       "Métier recherché (métier en tension dans votre région)",
     ],
     sections: {
-      journey: "Mon parcours",
+      journey: "Titres & démarches",
       checks: "Vérifications rapides",
       scope: "Périmètre & infos utiles",
       history: "Historique",
@@ -294,69 +294,55 @@ export const COPY: Record<Lang, Copy> = {
     contextHeading: "Contexte",
     journeyItems: [
       {
-        id: "arriving",
-        stage: "arriving",
-        title: "Arriver en France",
-        blurb: "Visa long séjour, VLS-TS étudiant, première carte de séjour.",
-        needs: ["Nationalité", "Ville d'arrivée"],
-        starters: [
-          "Quels documents faut-il pour un visa long séjour étudiant (VLS-TS) ?",
-          "Faut-il un visa ou une carte de séjour pour étudier en France plus de 3 mois ?",
-        ],
-      },
-      {
-        id: "renewing",
-        stage: "renewing",
-        title: "Renouveler mon titre",
-        blurb: "Documents, récépissé, attestation, carte pluriannuelle.",
-        needs: ["Nationalité", "Ville", "Titre actuel"],
-        starters: [
-          "Quels documents faut-il pour renouveler une carte de séjour étudiant ?",
-          "Que faire si ma demande de renouvellement est encore en cours ?",
-        ],
-      },
-      {
-        id: "working",
-        stage: "working",
-        title: "Travailler pendant mes études",
-        blurb: "Plafond d'heures, autorisation de travail, stage.",
-        needs: ["Nationalité", "Salaire", "Ville"],
-        starters: [
-          "Un étudiant étranger non européen peut-il travailler en France ?",
-          "Quel est le plafond d'heures de travail pour un étudiant étranger ?",
-        ],
-      },
-      {
-        id: "finishing",
-        stage: "finishing",
-        title: "Après mon diplôme (RECE)",
-        blurb: "Carte recherche d'emploi ou création d'entreprise après les études.",
-        needs: ["Niveau de diplôme", "Offre ou projet", "Ville"],
-        starters: [
-          "Comment obtenir la carte recherche d'emploi après un master ?",
-          "Quels diplômes donnent droit à la carte RECE ?",
-        ],
-      },
-      {
-        id: "job_offer",
+        id: "work_talent",
         stage: "job_offer",
-        title: "Changer de statut",
-        blurb: "Passeport talent, seuils de salaire, salarié qualifié.",
+        title: "Travail & passeport talent",
+        blurb: "Salarié, carte bleue européenne, talent, entrepreneur, autorisation de travail.",
         needs: ["Salaire", "Métier", "Employeur"],
         starters: [
-          "Quelles conditions pour passer au passeport talent salarié qualifié ?",
-          "Une offre à 42 000 €/an suffit-elle pour le passeport talent ?",
+          "Quelles conditions pour une carte de séjour « salarié » après une promesse d'embauche ?",
+          "Une offre de 42 000 €/an suffit-elle pour le passeport talent — salarié qualifié ?",
         ],
       },
       {
-        id: "settling",
-        stage: "settling",
-        title: "M'installer & démarches",
-        blurb: "Préfecture compétente, démarches locales, 10 ans.",
-        needs: ["Ville ou code postal"],
+        id: "family_private_life",
+        title: "Famille & vie privée",
+        blurb: "Vie privée et familiale, regroupement familial, membre de famille d'un citoyen UE.",
+        needs: ["Nationalité", "Ville"],
         starters: [
+          "Quelles conditions pour la carte « vie privée et familiale » en tant que conjoint de Français ?",
+          "Quelles conditions de ressources pour une demande de regroupement familial ?",
+        ],
+      },
+      {
+        id: "studies_graduation",
+        title: "Études & diplôme",
+        blurb: "VLS-TS étudiant, travail pendant les études, carte RECE.",
+        needs: ["Nationalité", "Ville", "Niveau de diplôme"],
+        starters: [
+          "Quels documents faut-il pour un visa long séjour étudiant (VLS-TS) ?",
+          "Comment obtenir la carte recherche d'emploi ou création d'entreprise (RECE) après un master ?",
+        ],
+      },
+      {
+        id: "long_term_citizenship",
+        title: "Long séjour & nationalité",
+        blurb: "Carte de résident longue durée-UE, certificat algérien 10 ans, naturalisation, visiteur.",
+        needs: ["Nationalité", "Ville"],
+        starters: [
+          "Quelles conditions pour la carte de résident longue durée-UE ?",
+          "Comment demander la naturalisation par décret ?",
+        ],
+      },
+      {
+        id: "renewals_local",
+        stage: "renewing",
+        title: "Renouvellements & démarches locales",
+        blurb: "Récépissé, attestation, voyage dans l'espace Schengen, préfecture compétente.",
+        needs: ["Titre actuel", "Ville"],
+        starters: [
+          "Quels documents faut-il pour renouveler mon titre de séjour ?",
           "Quelle est ma préfecture compétente et ses horaires ?",
-          "Quelles démarches faire à mon arrivée en France ?",
         ],
       },
     ],
@@ -421,7 +407,7 @@ export const COPY: Record<Lang, Copy> = {
     stageLabel: "Étape",
     stageAny: "Toutes étapes",
     stages: {
-      arriving: "Arrivée (VLS-TS)",
+      arriving: "Arrivée & premier titre",
       renewing: "Renouvellement",
       working: "Travailler",
       finishing: "Fin d’études (RECE)",
@@ -446,28 +432,9 @@ export const COPY: Record<Lang, Copy> = {
     examplesLabel: "Exemples pour démarrer",
     examples: [
       {
-        category: "Renouvellement",
+        category: "Travail & talent",
         question:
-          "Je suis étudiant marocain à Lyon, quels documents faut-il pour renouveler ma carte de séjour ?",
-        stage: "renewing",
-      },
-      {
-        category: "Travail étudiant",
-        question:
-          "Étudiant algérien à Paris : puis-je travailler pendant mes études, et dans quelles limites ?",
-        nationality: "algerian",
-        stage: "working",
-      },
-      {
-        category: "Après le diplôme",
-        question:
-          "J’ai un master d’informatique et une offre à 42k à Bordeaux : la carte RECE s’applique-t-elle ?",
-        stage: "finishing",
-      },
-      {
-        category: "Métier en tension",
-        question:
-          "Je cherche un poste de développeur en Île-de-France : ce métier est-il en tension dans ma région ?",
+          "J'ai une promesse d'embauche à Lyon : comment passer d'un titre étudiant au statut salarié ?",
         stage: "job_offer",
       },
       {
@@ -476,9 +443,26 @@ export const COPY: Record<Lang, Copy> = {
           "Quelles conditions pour la carte de séjour « vie privée et familiale » en tant que conjoint de Français ?",
       },
       {
-        category: "Regroupement familial",
+        category: "Naturalisation",
+        question: "Quelles conditions pour demander la naturalisation par décret ?",
+        stage: "settling",
+      },
+      {
+        category: "Résident longue durée",
+        question: "Quelles conditions pour la carte de résident longue durée-UE ?",
+        stage: "settling",
+      },
+      {
+        category: "Après le diplôme",
         question:
-          "Quelles conditions de durée de séjour et de ressources pour un regroupement familial en France ?",
+          "Comment obtenir la carte recherche d'emploi ou création d'entreprise (RECE) après un master ?",
+        stage: "finishing",
+      },
+      {
+        category: "Accord bilatéral",
+        question:
+          "Ressortissant algérien : quelles règles de l'accord de 1968 s'appliquent à mon certificat de résidence ?",
+        nationality: "algerian",
       },
     ],
     kindLabels: {
@@ -630,7 +614,7 @@ export const COPY: Record<Lang, Copy> = {
       "Job you're targeting (shortage occupation in your region)",
     ],
     sections: {
-      journey: "My journey",
+      journey: "Permits & tracks",
       checks: "Quick checks",
       scope: "Scope & useful details",
       history: "History",
@@ -641,69 +625,55 @@ export const COPY: Record<Lang, Copy> = {
     contextHeading: "Context",
     journeyItems: [
       {
-        id: "arriving",
-        stage: "arriving",
-        title: "Arriving in France",
-        blurb: "Long-stay visa, student VLS-TS, first residence permit.",
-        needs: ["Nationality", "City of arrival"],
-        starters: [
-          "What documents are needed for a student long-stay visa (VLS-TS)?",
-          "Do I need a visa or a residence permit to study in France for over 3 months?",
-        ],
-      },
-      {
-        id: "renewing",
-        stage: "renewing",
-        title: "Renewing my permit",
-        blurb: "Documents, receipt, certificate, multi-year card.",
-        needs: ["Nationality", "City", "Current permit"],
-        starters: [
-          "What documents are required to renew a student residence permit?",
-          "What should I do while my renewal application is still pending?",
-        ],
-      },
-      {
-        id: "working",
-        stage: "working",
-        title: "Working while studying",
-        blurb: "Hour cap, work authorisation, internship.",
-        needs: ["Nationality", "Salary", "City"],
-        starters: [
-          "Can a non-EU international student work in France?",
-          "What is the work-hour cap for an international student?",
-        ],
-      },
-      {
-        id: "finishing",
-        stage: "finishing",
-        title: "After graduation (RECE)",
-        blurb: "Job-search or business-creation permit after studies.",
-        needs: ["Diploma level", "Offer or project", "City"],
-        starters: [
-          "How do I get the job-search permit after a master's degree?",
-          "Which diplomas qualify for the RECE permit?",
-        ],
-      },
-      {
-        id: "job_offer",
+        id: "work_talent",
         stage: "job_offer",
-        title: "Changing status",
-        blurb: "Talent passport, salary thresholds, qualified employee.",
+        title: "Work & Talent passport",
+        blurb: "Employee, EU Blue Card, talent tracks, entrepreneur, work authorisation.",
         needs: ["Salary", "Job", "Employer"],
         starters: [
-          "What are the conditions for the qualified-employee talent passport?",
-          "Is a €42,000/year offer enough for the talent passport?",
+          "What are the conditions for a salaried employee residence permit after a job offer?",
+          "Is a €42,000/year offer enough for the Talent — qualified employee passport?",
         ],
       },
       {
-        id: "settling",
-        stage: "settling",
-        title: "Settling in & procedures",
-        blurb: "Competent prefecture, local steps, 10-year card.",
-        needs: ["City or postal code"],
+        id: "family_private_life",
+        title: "Family & private life",
+        blurb: "Private and family life, family reunification, family member of an EU citizen.",
+        needs: ["Nationality", "City"],
         starters: [
+          "What are the conditions for a private and family life permit as the spouse of a French national?",
+          "What income conditions apply to a family reunification application?",
+        ],
+      },
+      {
+        id: "studies_graduation",
+        title: "Studies & graduation",
+        blurb: "Student VLS-TS, working while studying, RECE permit.",
+        needs: ["Nationality", "City", "Diploma level"],
+        starters: [
+          "What documents are needed for a student long-stay visa (VLS-TS)?",
+          "How do I get the job-search / business-creation (RECE) permit after a master's degree?",
+        ],
+      },
+      {
+        id: "long_term_citizenship",
+        title: "Long-term & citizenship",
+        blurb: "EU long-term resident card, Algerian 10-year certificate, naturalisation, visitor.",
+        needs: ["Nationality", "City"],
+        starters: [
+          "What are the conditions for the EU long-term resident card?",
+          "How do I apply for naturalisation by decree?",
+        ],
+      },
+      {
+        id: "renewals_local",
+        stage: "renewing",
+        title: "Renewals & local procedures",
+        blurb: "Receipt, certificate, travel in the Schengen area, competent prefecture.",
+        needs: ["Current permit", "City"],
+        starters: [
+          "What documents are required to renew my residence permit?",
           "Which prefecture is competent for me, and what are its opening hours?",
-          "What steps should I take when arriving in France?",
         ],
       },
     ],
@@ -768,7 +738,7 @@ export const COPY: Record<Lang, Copy> = {
     stageLabel: "Stage",
     stageAny: "All stages",
     stages: {
-      arriving: "Arriving (VLS-TS)",
+      arriving: "Arrival & first permit",
       renewing: "Renewing",
       working: "Working",
       finishing: "Finishing (RECE)",
@@ -793,28 +763,9 @@ export const COPY: Record<Lang, Copy> = {
     examplesLabel: "Try asking",
     examples: [
       {
-        category: "Renewal",
+        category: "Work & talent",
         question:
-          "I'm a Moroccan student in Lyon — which documents do I need to renew my residence permit?",
-        stage: "renewing",
-      },
-      {
-        category: "Student work",
-        question:
-          "I'm an Algerian student in Paris — can I work while studying, and within what limits?",
-        nationality: "algerian",
-        stage: "working",
-      },
-      {
-        category: "After graduation",
-        question:
-          "I have a master's in computer science and a €42k offer in Bordeaux — does the RECE permit apply?",
-        stage: "finishing",
-      },
-      {
-        category: "Shortage jobs",
-        question:
-          "I'm looking for a developer job in Île-de-France — is this occupation in shortage in my region?",
+          "I have a job offer in Lyon — how do I switch from a student permit to salaried status?",
         stage: "job_offer",
       },
       {
@@ -823,9 +774,26 @@ export const COPY: Record<Lang, Copy> = {
           "What are the conditions for a private and family life permit as the spouse of a French national?",
       },
       {
-        category: "Family reunification",
+        category: "Naturalisation",
+        question: "What are the conditions for naturalisation by decree?",
+        stage: "settling",
+      },
+      {
+        category: "Long-term residence",
+        question: "What are the conditions for the EU long-term resident card?",
+        stage: "settling",
+      },
+      {
+        category: "After graduation",
         question:
-          "What residence-duration and income conditions apply to family reunification in France?",
+          "How do I get the job-search / business-creation (RECE) permit after a master's degree?",
+        stage: "finishing",
+      },
+      {
+        category: "Bilateral agreement",
+        question:
+          "As an Algerian national, which rules of the 1968 Agreement apply to my residence certificate?",
+        nationality: "algerian",
       },
     ],
     kindLabels: {
