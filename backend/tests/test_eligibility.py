@@ -19,6 +19,7 @@ from app.config import get_settings
 from app.eligibility import (
     EligibilityDeps,
     EligibilityEngine,
+    _retrieval_query,
     get_eligibility_engine,
     run_check,
 )
@@ -30,6 +31,7 @@ from guardrails import texts
 from ingestion.annuaire.client import AnnuaireClient, Commune, LocalOffice
 from rag.answer import DraftAnswer
 from rag.citations import AnswerSentence
+from rag.precedence import get_regime
 from tests.test_graph import AGREEMENT, SHEET, SHEET_2, FakeAnswerer, FakeRetriever
 from tools.runtime import ToolFact, ToolOutput
 from tools.salary import SalaryThresholdInput
@@ -60,6 +62,7 @@ class FakeSalaryTool:
     meets_smic: bool = True
     meets_talent: bool = False
     meets_rece_exemption: bool = False
+    meets_blue_card: bool = False
     broken: bool = False
     seen: list[SalaryThresholdInput] = field(default_factory=list)
 
@@ -81,7 +84,10 @@ class FakeSalaryTool:
                     "required_annual_eur": 34567.89,
                     "meets": self.meets_talent,
                 },
-                "carte_bleue_europeenne": {"required_annual_eur": 45678.9, "meets": False},
+                "carte_bleue_europeenne": {
+                    "required_annual_eur": 45678.9,
+                    "meets": self.meets_blue_card,
+                },
             },
             "source_name": SALARY_SOURCE_NAME,
             "source_url": SALARY_SOURCE_URL,
@@ -144,6 +150,7 @@ class FakeTensionTool:
 @dataclass
 class FakeEmployerTool:
     is_active: bool = True
+    is_jei: bool = False
     found: bool = True
     seen: list[Any] = field(default_factory=list)
 
@@ -156,7 +163,7 @@ class FakeEmployerTool:
             "siren": params.query,
             "nom_complet": "Entreprise fictive",
             "is_active": self.is_active,
-            "is_jei": False,
+            "is_jei": self.is_jei,
             "source_name": EMPLOYER_SOURCE_NAME,
             "source_url": EMPLOYER_SOURCE_URL,
             "fetched_at": FETCHED_AT,
@@ -254,7 +261,7 @@ def swap_engine(client: TestClient, deps: EligibilityDeps) -> None:
 
 def payload(**overrides: Any) -> dict[str, Any]:
     base: dict[str, Any] = {
-        "nationality": "SN",  # Senegal: no bilateral agreement, general CESEDA regime
+        "nationality": "US",  # no bilateral agreement with France, general CESEDA regime
         "current_status": "student",
         "gross_salary_monthly": 3000.0,
         "job_title": "Infirmier",
@@ -486,6 +493,142 @@ def test_eu_free_movement_needs_no_permit(client: TestClient) -> None:
 def test_unknown_current_status_needs_review(client: TestClient) -> None:
     body = client.post("/eligibility/check", json=payload(current_status="other")).json()
     assert body["verdict"] == "needs_review"
+
+
+# -------------------------------------------------------------------------------------------
+# Foreign hiring (from abroad) and EU Blue Card
+# -------------------------------------------------------------------------------------------
+
+
+def test_retrieval_query_depends_on_status_and_contract_type() -> None:
+    """A hire from abroad is an introduction, not a change of status; a CDD points the
+    retrieval at `travailleur temporaire`."""
+    general = get_regime("general")
+    abroad = EligibilityRequest.model_validate(
+        payload(current_status="abroad", contract_type="cdd")
+    )
+    query = _retrieval_query(abroad, general)
+    assert "embauche depuis l'étranger" in query
+    assert "changement de statut" not in query
+    assert "travailleur temporaire" in query
+    student = EligibilityRequest.model_validate(payload())
+    assert "changement de statut" in _retrieval_query(student, general)
+    assert "travailleur temporaire" not in _retrieval_query(student, general)
+
+
+def test_abroad_with_tension_job_is_eligible_not_needs_review(client: TestClient) -> None:
+    """A hire from abroad is evaluated deterministically (Blue Card / talent / shortage
+    job / SMIC / active employer), never parked in `needs_review` like `other`."""
+    body = client.post("/eligibility/check", json=payload(current_status="abroad")).json()
+    assert body["verdict"] == "eligible"
+    assert body["recommended_permit"] == "cst_salarie"
+
+
+def test_abroad_without_tension_job_stays_conditional(client: TestClient) -> None:
+    swap_engine(client, make_deps(tension=FakeTensionTool(in_tension=False)))
+    body = client.post("/eligibility/check", json=payload(current_status="abroad")).json()
+    assert body["verdict"] == "conditional"
+
+
+def test_blue_card_salary_with_master_recommends_blue_card(client: TestClient) -> None:
+    swap_engine(
+        client,
+        make_deps(
+            salary=FakeSalaryTool(meets_blue_card=True), tension=FakeTensionTool(in_tension=False)
+        ),
+    )
+    body = client.post("/eligibility/check", json=payload(diploma_level="master")).json()
+    assert body["recommended_permit"] == "carte_bleue_europeenne"
+    assert body["verdict"] == "eligible"
+    assert body["non_applicable_permits"] == []
+
+
+def test_blue_card_salary_with_licence_also_qualifies(client: TestClient) -> None:
+    """A licence stands for at least 3 years of higher education, the academic route to
+    the Blue Card (F16922)."""
+    swap_engine(
+        client,
+        make_deps(
+            salary=FakeSalaryTool(meets_blue_card=True), tension=FakeTensionTool(in_tension=False)
+        ),
+    )
+    body = client.post("/eligibility/check", json=payload(diploma_level="licence")).json()
+    assert body["recommended_permit"] == "carte_bleue_europeenne"
+    assert body["verdict"] == "eligible"
+
+
+def test_blue_card_salary_without_diploma_stays_cst_salarie(client: TestClient) -> None:
+    """The Blue Card needs a diploma (or unverifiable 5-year experience): a qualifying
+    salary alone never upgrades the recommendation."""
+    swap_engine(
+        client,
+        make_deps(
+            salary=FakeSalaryTool(meets_blue_card=True), tension=FakeTensionTool(in_tension=False)
+        ),
+    )
+    body = client.post("/eligibility/check", json=payload()).json()
+    assert body["recommended_permit"] == "cst_salarie"
+    assert body["verdict"] == "conditional"
+
+
+def test_dz_blue_card_is_named_never_transposed(client: TestClient) -> None:
+    """The Franco-Algerian agreement has no Blue Card equivalent: the agreement's own
+    title is recommended, the Blue Card is named separately, and the case goes to review."""
+    swap_engine(
+        client,
+        make_deps(
+            salary=FakeSalaryTool(meets_blue_card=True), tension=FakeTensionTool(in_tension=False)
+        ),
+    )
+    body = client.post(
+        "/eligibility/check", json=payload(nationality="DZ", diploma_level="master")
+    ).json()
+    assert body["recommended_permit"] == "cr_salarie"
+    assert body["non_applicable_permits"] == ["carte_bleue_europeenne"]
+    assert body["verdict"] == "needs_review"
+
+
+def test_cdd_recommends_travailleur_temporaire(client: TestClient) -> None:
+    """Under general CESEDA a fixed-term contract maps to the `travailleur temporaire`
+    card (F15898); no contract type keeps `cst_salarie`."""
+    body = client.post("/eligibility/check", json=payload(contract_type="cdd")).json()
+    assert body["recommended_permit"] == "cst_travailleur_temporaire"
+    assert body["verdict"] == "eligible"
+    # Backwards compatible: without `contract_type` the recommendation stays `cst_salarie`.
+    body = client.post("/eligibility/check", json=payload()).json()
+    assert body["recommended_permit"] == "cst_salarie"
+
+
+def test_cdd_with_algerian_keeps_the_agreement_title(client: TestClient) -> None:
+    swap_engine(client, make_deps(salary=FakeSalaryTool(meets_blue_card=True)))
+    body = client.post(
+        "/eligibility/check", json=payload(nationality="DZ", contract_type="cdd")
+    ).json()
+    assert body["recommended_permit"] == "cr_salarie"
+    assert body["non_applicable_permits"] == []
+    assert body["verdict"] == "conditional"
+
+
+def test_jei_employer_never_invents_a_talent_exemption(client: TestClient) -> None:
+    """Recruitment by a JEI alone is not the talent card: the JEI parcours also requires
+    R&D-linked functions, which the request cannot verify (no ungrounded exemption)."""
+    employer = FakeEmployerTool(is_jei=True)
+    swap_engine(
+        client,
+        make_deps(
+            salary=FakeSalaryTool(meets_talent=True),
+            tension=FakeTensionTool(in_tension=False),
+            employer=employer,
+        ),
+    )
+    body = client.post(
+        "/eligibility/check",
+        json=payload(diploma_level="licence", employer_siren="123456789"),
+    ).json()
+    check = next(c for c in body["checks"] if c["name"] == "employer")
+    assert check["data"]["is_jei"] is True
+    assert body["recommended_permit"] == "cst_salarie"
+    assert body["verdict"] == "conditional"
 
 
 # -------------------------------------------------------------------------------------------
@@ -771,3 +914,53 @@ def test_location_text_resolution_is_deterministic() -> None:
     assert resolved is not None
     assert resolved.commune_code == "75056"
     assert resolved.region_code == "11"
+
+
+# -------------------------------------------------------------------------------------------
+# Unindexed bilateral agreements (D-033)
+# -------------------------------------------------------------------------------------------
+
+
+def test_unindexed_bilateral_agreement_downgrades_eligible_to_conditional(
+    client: TestClient,
+) -> None:
+    """Senegal has a non-indexed Franco-bilateral residence/work agreement: the
+    deterministic `eligible` the CESEDA checks would produce is conservatively downgraded
+    to `conditional`, with a factual caveat that never states a clause, figure or deadline
+    of the unindexed agreement (AGENTS.md, rule 6)."""
+    body = client.post("/eligibility/check", json=payload(nationality="SN")).json()
+    assert body["regime"]["code"] == "general"
+    assert body["verdict"] == "conditional"
+    assert body["recommended_permit"] == "cst_salarie"
+    assert len(body["caveats"]) == 1
+    caveat = body["caveats"][0]
+    assert "Accord bilatéral franco-sénégalais" in caveat
+    assert "n'est pas indexé" in caveat
+    assert "CESEDA" in caveat
+
+
+def test_unindexed_caveat_is_stated_in_the_answer_language(client: TestClient) -> None:
+    body = client.post("/eligibility/check", json=payload(nationality="CI", lang="en")).json()
+    assert body["verdict"] == "conditional"
+    assert len(body["caveats"]) == 1
+    assert "Accord bilatéral franco-ivoirien" in body["caveats"][0]
+    assert "is not indexed" in body["caveats"][0]
+
+
+def test_unindexed_caveat_qualifies_an_already_conditional_verdict(client: TestClient) -> None:
+    swap_engine(client, make_deps(tension=FakeTensionTool(in_tension=False)))
+    body = client.post("/eligibility/check", json=payload(nationality="ML")).json()
+    assert body["verdict"] == "conditional"
+    assert len(body["caveats"]) == 1
+
+
+def test_indexed_regimes_carry_no_unindexed_caveat(client: TestClient) -> None:
+    body = client.post("/eligibility/check", json=payload(nationality="DZ")).json()
+    assert body["verdict"] == "conditional"  # the agreement itself governs (indexed)
+    assert body["caveats"] == []
+
+
+def test_country_without_agreement_gets_no_caveat(client: TestClient) -> None:
+    body = client.post("/eligibility/check", json=payload()).json()
+    assert body["verdict"] == "eligible"
+    assert body["caveats"] == []

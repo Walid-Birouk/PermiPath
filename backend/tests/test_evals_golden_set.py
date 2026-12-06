@@ -8,6 +8,7 @@ import pytest
 from pydantic import ValidationError
 
 from evals.golden_set import GoldenItem, GoldenSet, load_golden_set, mix, set_path, split_ref
+from evals.validate import unknown_sources
 
 FAKE_FACT = "FAKE FACT for tests"
 
@@ -97,6 +98,48 @@ def test_split_ref_keeps_colons_in_the_source_id() -> None:
         "treaty",
         "accord-franco-algerien-1968:article-7",
     )
+
+
+def test_unknown_sources_skips_tool_refs_but_catches_unknown_index_sources() -> None:
+    # `tool:*` refs name deterministic tools, never rows in `chunks`, so `--check-sources`
+    # must not report them; unknown `fact_sheet:*` / `law:*` refs are still caught.
+    golden = GoldenSet.model_validate(
+        {
+            "version": 2,
+            "items": [
+                _verified(
+                    id="v2_001",
+                    must_cite=["tool:lookup_job_tension", "fact_sheet:F2713"],
+                ),
+                _verified(
+                    id="v2_002",
+                    must_cite=["law:LEGIARTI000042776689", "tool:compute_salary_thresholds"],
+                ),
+            ],
+        }
+    )
+    known = {("fact_sheet", "F2713"), ("law", "LEGIARTI000042776689")}
+    assert unknown_sources(golden, known) == []
+
+    missing = GoldenSet.model_validate(
+        {
+            "version": 2,
+            "items": [
+                _verified(
+                    id="v2_001",
+                    must_cite=[
+                        "fact_sheet:F9999",
+                        "law:LEGIARTI000099999999",
+                        "tool:lookup_employer",
+                    ],
+                ),
+            ],
+        }
+    )
+    assert unknown_sources(missing, known) == [
+        "fact_sheet:F9999",
+        "law:LEGIARTI000099999999",
+    ]
 
 
 def test_mix_counts_items() -> None:

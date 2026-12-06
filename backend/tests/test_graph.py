@@ -96,10 +96,15 @@ class FakeAnswerer:
 class FakeRules:
     rows: list[RuleRow]
     calls: list[tuple[str, bool]] = field(default_factory=list)
+    scopes: list[str | None] = field(default_factory=list)
 
-    def lookup(self, question: str, algerian: bool) -> list[RuleRow]:
+    def lookup(
+        self, question: str, algerian: bool, *, nationality_scope: str | None = None
+    ) -> list[RuleRow]:
         self.calls.append((question, algerian))
-        return [r for r in self.rows if (r.nationality_scope == "algerian") == algerian]
+        self.scopes.append(nationality_scope)
+        scope = nationality_scope or ("algerian" if algerian else "all")
+        return [r for r in self.rows if r.nationality_scope == scope]
 
 
 RULE = RuleRow(
@@ -226,6 +231,22 @@ def test_algerian_rights_question_puts_the_agreement_first() -> None:
     assert texts.notice("algerian_rules_differ", "fr") not in response["notices"]
 
 
+@pytest.mark.parametrize(
+    ("mention", "notice_expected"),
+    [("algérien", True), ("tunisien", False), ("marocain", False)],
+)
+def test_agreement_governs_notice_is_algerian_only(mention: str, notice_expected: bool) -> None:
+    # All three bilateral regimes can govern rights questions, but the notice wording is
+    # Algerian-specific: only the 1968 agreement carries `notice_key: algerian_agreement`.
+    draft = DraftAnswer(
+        False, [AnswerSentence("La carte fictive est valable 7 lunes.", ("fact_sheet:F1:0",))]
+    )
+    response = run(f"Un étudiant {mention} peut-il travailler ?", [SHEET, SHEET_2], draft)
+    assert response["_answerer"].seen[0].governing == "agreement"
+    notice = texts.notice("agreement_governs", "fr")
+    assert (notice in response["notices"]) is notice_expected
+
+
 def test_algerian_sources_are_excluded_for_other_nationalities() -> None:
     response = run("Quelle est la durée ?", [AGREEMENT, SHEET], SUPPORTED, nationality="other")
     assert "treaty:accord:article-x" not in response["_answerer"].seen_chunks[0]
@@ -273,6 +294,47 @@ def test_algerian_questions_get_algerian_rules_only() -> None:
     rules = FakeRules([RULE, algerian_rule])
     run("Un étudiant algérien peut-il travailler ?", [AGREEMENT], SUPPORTED, rules)
     assert rules.calls[0][1] is True
+
+
+@pytest.mark.parametrize(
+    ("question", "scope"),
+    [
+        ("Un étudiant algérien peut-il travailler ?", "algerian"),
+        ("Un étudiant tunisien peut-il travailler ?", "tunisian"),
+        ("Un étudiant marocain peut-il travailler ?", "moroccan"),
+        (
+            "Je suis citoyen européen, quels sont les délais pour déposer une demande ?",
+            "eu_eea",
+        ),
+        ("Combien d'heures puis-je travailler ?", "all"),
+    ],
+)
+def test_the_regime_nationality_scope_is_passed_to_the_rules_tool(
+    question: str, scope: str
+) -> None:
+    """The eligibility node resolves the regime's `nationality_scope` (D-032): treaty and
+    EU regimes look up their own scoped rows instead of the general ones."""
+    rules = FakeRules([RULE])
+    run(question, [SHEET], SUPPORTED, rules)
+    assert rules.scopes == [scope]
+
+
+def test_a_legacy_two_argument_rules_tool_still_works() -> None:
+    """`scoped_lookup` falls back to the legacy call for a tool that ignores the scope."""
+
+    class LegacyRules:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, bool]] = []
+
+        def lookup(self, question: str, algerian: bool) -> list[RuleRow]:
+            self.calls.append((question, algerian))
+            return [RULE]
+
+    legacy = LegacyRules()
+    graph = build_graph(Deps(FakeRetriever([SHEET]), FakeAnswerer(SUPPORTED), legacy))  # type: ignore[arg-type]
+    state = graph.invoke({"question": "Combien d'heures puis-je travailler ?", "on": ON})
+    assert legacy.calls and legacy.calls[0][1] is False
+    assert [r.id for r in state["rules"]] == ["fictive-hours"]
 
 
 class FakeExtractor:
@@ -985,6 +1047,57 @@ def test_non_treaty_nationality_iso_sets_other_and_skips_algerian_disclaimer() -
     assert texts.notice("algerian_rules_differ", "fr") not in state["response"]["notices"]
 
 
+def test_extracted_eu_iso_resolves_free_movement_regime_without_algerian_disclaimer() -> None:
+    # "Je suis allemand" with the UI selector on "unknown": ISO "DE" resolves to the
+    # eu_eea_swiss regime. The nationality is known, so the Algerian disclaimer must not
+    # fire and "nationality" must never be flagged as missing context.
+    from rag.extract import ExtractedIntent
+
+    extractor = FakeExtractor(ExtractedIntent(nationality_iso="de"))
+    draft = DraftAnswer(
+        False,
+        [AnswerSentence("La demande fictive se fait en ligne.", ("fact_sheet:F2:0",))],
+        missing_context=("nationality",),
+    )
+    graph = build_graph(
+        Deps(FakeRetriever([SHEET, SHEET_2]), FakeAnswerer(draft), extractor=extractor)
+    )
+    state = graph.invoke(
+        {
+            "question": (
+                "Je suis allemand, quels sont les délais pour déposer une demande de "
+                "carte de séjour salarié en préfecture ?"
+            ),
+            "on": ON,
+        }
+    )
+    assert state["nationality"] == "other"
+    assert state["regime_id"] == "eu_eea_swiss"
+    assert state["nationality_code"] == "DE"
+    response = state["response"]
+    assert response["kind"] == "answer"
+    assert texts.notice("algerian_rules_differ", "fr") not in response["notices"]
+    assert "nationality" not in response["missing_context"]
+
+
+def test_text_detected_eu_citizen_resolves_free_movement_regime() -> None:
+    graph = build_graph(Deps(FakeRetriever([SHEET, SHEET_2]), FakeAnswerer(SUPPORTED)))
+    state = graph.invoke(
+        {
+            "question": (
+                "Je suis citoyen européen, quels sont les délais pour déposer une demande "
+                "de carte de séjour salarié en préfecture ?"
+            ),
+            "on": ON,
+        }
+    )
+    assert state["nationality"] == "other"
+    assert state["regime_id"] == "eu_eea_swiss"
+    response = state["response"]
+    assert texts.notice("algerian_rules_differ", "fr") not in response["notices"]
+    assert "nationality" not in response["missing_context"]
+
+
 def test_group_blocks_renders_a_reused_heading_only_once() -> None:
     from rag.graph import _group_blocks
 
@@ -1027,3 +1140,86 @@ def test_group_blocks_renders_a_reused_heading_only_once() -> None:
     )
     assert [b["heading"] for b in blocks] == ["Documents à fournir", None]
     assert blocks[1]["items"] == [item("B.")]
+
+
+def test_answer_falls_back_when_primary_answerer_raises() -> None:
+    class RaisingAnswerer:
+        def answer(self, *args: Any, **kwargs: Any) -> DraftAnswer:
+            raise RuntimeError("provider 402")
+
+    graph = build_graph(
+        Deps(
+            FakeRetriever([SHEET]),
+            RaisingAnswerer(),
+            fallback_answerer=FakeAnswerer(SUPPORTED),
+        )
+    )
+    state = graph.invoke({"question": "Quelle est la durée de la carte étudiant ?", "on": ON})
+    assert state["response"]["kind"] == "answer"
+    assert state["response"]["sentences"]
+
+
+def test_answer_without_fallback_propagates_answerer_error() -> None:
+    class RaisingAnswerer:
+        def answer(self, *args: Any, **kwargs: Any) -> DraftAnswer:
+            raise RuntimeError("provider 402")
+
+    graph = build_graph(Deps(FakeRetriever([SHEET]), RaisingAnswerer()))
+    with pytest.raises(RuntimeError, match="provider 402"):
+        graph.invoke({"question": "Quelle est la durée de la carte étudiant ?", "on": ON})
+
+
+def test_unindexed_agreement_reaches_the_answerer_through_the_decision() -> None:
+    """A nationality with a non-indexed Franco-bilateral agreement (D-033) flows from the
+    request's `nationality_code` through retrieval into the precedence decision the
+    answerer receives, so the prompt carries the caveat."""
+    answerer = FakeAnswerer(SUPPORTED)
+    state = build_graph(Deps(FakeRetriever([SHEET]), answerer)).invoke(
+        {
+            "question": "Comment changer de statut étudiant vers salarié ?",
+            "on": ON,
+            "nationality_code": "SN",
+        }
+    )
+    assert state["response"]["kind"] == "answer"
+    assert len(answerer.seen) == 1
+    decision = answerer.seen[0]
+    assert decision.regime_id == "general"
+    assert decision.unindexed_agreement == "Accord bilatéral franco-sénégalais"
+
+
+def test_decision_without_agreement_or_with_indexed_regime_has_no_unindexed_caveat() -> None:
+    answerer = FakeAnswerer(SUPPORTED)
+    graph = build_graph(Deps(FakeRetriever([SHEET]), answerer))
+    plain = graph.invoke({"question": "Comment changer de statut ?", "on": ON})
+    assert answerer.seen[0].unindexed_agreement is None
+    assert plain["response"]["regime_id"] == "general"
+    algerian = graph.invoke(
+        {"question": "Comment changer de statut ?", "on": ON, "nationality_code": "DZ"}
+    )
+    assert answerer.seen[1].regime_id == "algerian_1968"
+    assert answerer.seen[1].unindexed_agreement is None
+    assert algerian["response"]["regime_id"] == "algerian_1968"
+    assert plain["response"]["kind"] == "answer" and algerian["response"]["kind"] == "answer"
+
+
+def test_unindexed_agreement_detected_from_free_text_and_respects_explicit_iso() -> None:
+    answerer = FakeAnswerer(SUPPORTED)
+    graph = build_graph(Deps(FakeRetriever([SHEET]), answerer))
+    free_text = graph.invoke(
+        {"question": "Un étudiant sénégalais peut-il changer de statut ?", "on": ON}
+    )
+    assert free_text["nationality_code"] == "SN"
+    assert free_text["nationality"] == "other"
+    assert answerer.seen[0].unindexed_agreement == "Accord bilatéral franco-sénégalais"
+    assert texts.notice("algerian_rules_differ", "fr") not in free_text["response"]["notices"]
+    # Explicit nationality_code wins over free text.
+    explicit = graph.invoke(
+        {
+            "question": "Un étudiant sénégalais peut-il changer de statut ?",
+            "on": ON,
+            "nationality_code": "US",
+        }
+    )
+    assert explicit["nationality_code"] == "US"
+    assert answerer.seen[1].unindexed_agreement is None

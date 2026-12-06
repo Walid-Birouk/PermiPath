@@ -1,6 +1,6 @@
 import pytest
 
-from guardrails.nationality import detect_nationality, detect_regime
+from guardrails.nationality import detect_nationality, detect_regime, detect_unindexed_iso
 
 
 @pytest.mark.parametrize(
@@ -49,3 +49,28 @@ def test_detect_regime_resolves_iso_and_explicit_mentions(
     question: str, iso_code: str | None, expected: str
 ) -> None:
     assert detect_regime(question, iso_code) == expected
+
+
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        ("Je suis étudiant sénégalais en France", "SN"),
+        ("I am a Senegalese student", "SN"),
+        ("Ressortissant ivoirien, puis-je travailler ?", "CI"),
+        ("I am from Ivory Coast / Côte d'Ivoire", "CI"),
+        ("Travailleur malien en France", "ML"),
+        ("Cameroonian engineer with job offer", "CM"),
+        ("Citoyen de la République du Congo", "CG"),
+        ("Ressortissant de RD Congo (Congo-Kinshasa)", None),
+        ("I am Nigerian, seeking a talent permit", None),
+        ("Je suis nigérien (du Niger)", "NE"),
+        ("Ressortissant burkinabè à Lyon", "BF"),
+        ("République centrafricaine", "CF"),
+        ("Je suis algérien", None),
+        ("Je suis japonais", None),
+    ],
+)
+def test_detect_unindexed_iso_matches_country_and_avoids_false_positives(
+    question: str, expected: str | None
+) -> None:
+    assert detect_unindexed_iso(question) == expected

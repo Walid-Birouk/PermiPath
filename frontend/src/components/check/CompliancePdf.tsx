@@ -284,6 +284,12 @@ function PdfDocument({ response, lang }: { response: EligibilityResponse; lang: 
               </Text>
             </View>
           )}
+
+          {response.caveats?.map((caveat, idx) => (
+            <View key={idx} style={styles.warnBox}>
+              <Text style={styles.warnText}>{caveat}</Text>
+            </View>
+          ))}
         </View>
 
         {/* Deterministic checks — 2x2 grid */}

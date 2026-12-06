@@ -10,7 +10,7 @@ import math
 import secrets
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from datetime import UTC, datetime
 from functools import cache
 from typing import Annotated, Any, Literal
@@ -181,6 +181,7 @@ class AskResponse(BaseModel):
     sources: list[SourceOut]
     notices: list[str] = Field(description="Always starts with the 'not legal advice' notice.")
     governing: Literal["agreement", "general"] | None = None
+    regime_id: str | None = None
     reason: str | None = None
     abstain_reason: str | None = None
 
@@ -218,12 +219,14 @@ def make_agent(
     tags: tuple[str, ...] = ("api",),
     engine: Engine | None = None,
     answerer: Any = None,
+    enabled_topics: Collection[str] | None = None,
 ) -> Agent:
     """The agent graph wired to the database, Mistral and (optionally) Langfuse. `rules`: rows
     of the rules table the agent may use (`all` includes unverified rows, for evals). `engine`:
     the database engine to use (a new one when absent). `answerer`: optional override of the
-    default `MistralAnswerer` (for evaluation comparisons). The returned state carries `trace_id`
-    when the question was traced."""
+    default `MistralAnswerer` (for evaluation comparisons). `enabled_topics`: optional override
+    of the settings' unlocked `OUT_OF_SCOPE` topics (evals). The returned state carries
+    `trace_id` when the question was traced."""
     from app.config import get_settings
     from app.locations import get_location_searcher
     from app.tracing import OFF
@@ -253,6 +256,11 @@ def make_agent(
     tool = None if rules == "none" else RulesTool(engine, include_unverified=rules == "all")
     office_tool = LocalOfficeTool(AnnuaireClient(), cache=PostgresOfficeCache(engine))
     tool_cache = PostgresToolCache(engine)
+    fallback_answerer = None
+    if settings.fallback_answer_model == "deepseek" and settings.deepseek_api_key is not None:
+        from rag.answer import DeepSeekAnswerer
+
+        fallback_answerer = DeepSeekAnswerer(settings.deepseek_api_key.get_secret_value())
     graph = build_graph(
         Deps(
             retriever,
@@ -260,12 +268,17 @@ def make_agent(
             tool,
             tracing.tracer,
             office_tool,
-            enabled_topics=frozenset(settings.enabled_topics),
+            enabled_topics=(
+                frozenset(enabled_topics)
+                if enabled_topics is not None
+                else frozenset(settings.enabled_topics)
+            ),
             salary_tool=SalaryThresholdTool(cache=tool_cache),
             employer_tool=EmployerLookupTool(cache=tool_cache),
             tension_tool=JobTensionTool(store=PostgresTensionStore(engine), cache=tool_cache),
             extractor=MistralIntentExtractor(key, model=settings.extractor_model),
             location_searcher=get_location_searcher(),
+            fallback_answerer=fallback_answerer,
         )
     )
 

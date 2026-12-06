@@ -24,6 +24,17 @@ export interface RetrievalRun {
   right_source_wins: number | null;
   latency_ms_p50: number | null;
   latency_ms_p95: number | null;
+  by_category?: Record<string, CategorySlice> | null;
+}
+
+export interface CategorySlice {
+  items: number;
+  items_scored?: number;
+  recall_at_10?: number | null;
+  behaviour_accuracy?: number | null;
+  expected_source_cited?: number | null;
+  faithfulness?: number | null;
+  [metric: string]: unknown;
 }
 
 export interface AgentRun {
@@ -57,11 +68,20 @@ export interface AgentRun {
   latency_ms_p50: number | null;
   latency_ms_p95: number | null;
   judge_completion_tokens: number;
+  by_category?: Record<string, CategorySlice> | null;
+}
+
+export interface CorpusStats {
+  chunks: number | null;
+  verified_rules: number;
+  v1_verified_items: number;
+  v2_verified_items: number;
 }
 
 export interface MetricsSnapshot {
   schema: string;
   golden_set: { name: string; version: number; verified_items: number };
+  corpus?: CorpusStats;
   retrieval: RetrievalRun[];
   agent: AgentRun[];
 }
@@ -114,16 +134,15 @@ const COPY = {
     stackBadge: "Production UE · answer.md · Zéro requête stockée",
     title: "Qualité vérifiée & coûts réels",
     subtitle:
-      "Ce que PermiPath garantit aux étudiants (fidélité aux textes officiels, préséance de l’accord de 1968, outils connectés) et ce que coûte réellement son exécution sur les modèles hébergés UE de l’API Mistral (prompt consolidé answer.md).",
+      "Ce que PermiPath garantit (fidélité aux textes officiels, préséance des accords bilatéraux Algérie/Tunisie/Maroc, outils connectés) et ce que coûte réellement son exécution sur les modèles hébergés UE de l’API Mistral (prompt consolidé answer.md).",
     kpiFaithfulness: "Fidélité vérifiée",
     kpiFaithfulnessHint: (sup: number, tot: number, judge: string) =>
       `${sup}/${tot} phrases validées par ${judge} (juge indépendant)`,
-    kpiPrecedence: "Préséance algérienne 1968",
-    kpiPrecedenceHint: (delta: string) =>
-      `Priorité au traité de 1968 sur le CESEDA (${delta} vs baseline DINUM)`,
+    kpiPrecedence: "Source gagnante (préséance)",
+    kpiPrecedenceHint: () =>
+      "Le traité bilatéral compétent (ex. accord de 1968) arrive en tête quand il doit primer",
     kpiRecall: "Rappel officiel @10",
-    kpiRecallHint: (delta: string) =>
-      `Trouve le bon article officiel dans le top 10 (${delta} vs baseline DINUM)`,
+    kpiRecallHint: () => "La bonne source officielle est retrouvée dans le top 10",
     kpiUnitCost: "Coût moyen / question",
     kpiUnitCostLive: (cap: number, rem: number | null) =>
       rem !== null
@@ -163,11 +182,14 @@ const COPY = {
     withinCap: (cap: number) => `Sous le plafond de ${cap.toFixed(0)} €/mois`,
 
     qualitySectionTitle: (items: number, chunks: string) =>
-      `2. Benchmarks corpus actuel & bout en bout (Golden v1 · ${items} questions vérifiées · ${chunks} extraits)`,
+      `2. Benchmarks corpus actuel & bout en bout (Golden v2 · ${items} questions vérifiées · ${chunks} extraits)`,
     qualitySectionSub:
-      "Même corpus pour la recherche vectorielle seule, l’hybride de production et l’agent bout en bout, comparés à la baseline externe DINUM (Service-Public, bge-m3).",
-    retrievalCardTitle: "Recherche (même corpus vs baseline DINUM externe)",
+      "Recherche hybride de production et agent bout en bout sur le jeu golden_v2 : parcours étudiant, immigration élargie, régimes bilatéraux DZ/TN/MA/UE, vérifications d’outils et adversarial.",
+    retrievalCardTitle: "Recherche hybride de production (golden_v2)",
     agentCardTitle: (model: string) => `Agent bout en bout (${model} · answer.md)`,
+    sliceTitle: "Par tranche golden_v2",
+    sliceBehaviour: "comportement",
+    sliceFaithfulness: "fidélité",
     prodBadge: "Production UE",
     metricRecall10: "Rappel@10",
     metricRightSource: "Source gagnante",
@@ -189,8 +211,9 @@ const COPY = {
     colLatency: "Latence p50",
 
     methodTitle: "Méthodologie, garde-fous & confidentialité",
+    methodCorpusItem: (chunks: string, rules: number, items: number) =>
+      `Corpus actuel : ${chunks} extraits officiels (fiches, lois, traités, jurisprudence) et ${rules} règles vérifiées, évalués sur le jeu de référence v1 (${items} questions vérifiées).`,
     methodItems: [
-      "Corpus actuel : 1 315 extraits officiels (fiches, lois, traités, jurisprudence) et 27 règles vérifiées, évalués sur le jeu de référence v1 (32 questions vérifiées).",
       "Juge indépendant : chaque phrase est contrôlée par mistral-large-4-0 face aux extraits officiels cités (modèle distinct du modèle de production).",
       "Garde-fous déterministes : outils officiels connectés + porte de citation mécanique — toute phrase non soutenue par une source citée est retirée avant affichage.",
       "Confidentialité & coûts : aucune question ni réponse stockée (zéro PII), limite quotidienne par visiteur (hash salé de l’IP) et plafond de dépense mensuel.",
@@ -202,16 +225,15 @@ const COPY = {
     stackBadge: "EU Production · answer.md · Zero stored queries",
     title: "Verified quality & real running costs",
     subtitle:
-      "What PermiPath guarantees for students (article-level faithfulness, 1968 Algerian Agreement precedence, connected tools) and what it actually costs to run on the EU-hosted Mistral API models (consolidated answer.md prompt).",
+      "What PermiPath guarantees (article-level faithfulness, Algeria/Tunisia/Morocco bilateral-agreement precedence, connected tools) and what it actually costs to run on the EU-hosted Mistral API models (consolidated answer.md prompt).",
     kpiFaithfulness: "Verified faithfulness",
     kpiFaithfulnessHint: (sup: number, tot: number, judge: string) =>
       `${sup}/${tot} sentences verified by ${judge} (independent judge)`,
-    kpiPrecedence: "1968 Algerian Precedence",
-    kpiPrecedenceHint: (delta: string) =>
-      `Surfaces the 1968 treaty over general CESEDA (${delta} vs DINUM baseline)`,
+    kpiPrecedence: "Right source wins (precedence)",
+    kpiPrecedenceHint: () =>
+      "The competent bilateral treaty (e.g. the 1968 agreement) ranks first when it must govern",
     kpiRecall: "Official source recall @10",
-    kpiRecallHint: (delta: string) =>
-      `Finds the right official article in top 10 (${delta} vs DINUM baseline)`,
+    kpiRecallHint: () => "The right official source is found in the top 10",
     kpiUnitCost: "Avg cost / question",
     kpiUnitCostLive: (cap: number, rem: number | null) =>
       rem !== null
@@ -251,11 +273,14 @@ const COPY = {
     withinCap: (cap: number) => `Within €${cap.toFixed(0)}/mo cap`,
 
     qualitySectionTitle: (items: number, chunks: string) =>
-      `2. Current corpus & end-to-end benchmarks (Golden v1 · ${items} verified items · ${chunks} chunks)`,
+      `2. Current corpus & end-to-end benchmarks (Golden v2 · ${items} verified items · ${chunks} chunks)`,
     qualitySectionSub:
-      "Same corpus for vector-only search, the production hybrid and the end-to-end agent, compared against the external DINUM baseline (Service-Public, bge-m3).",
-    retrievalCardTitle: "Retrieval (same corpus vs external DINUM baseline)",
+      "Production hybrid retrieval and end-to-end agent on the golden_v2 set: student journey, expanded immigration, DZ/TN/MA/EU regimes, tool checks and adversarial items.",
+    retrievalCardTitle: "Production hybrid retrieval (golden_v2)",
     agentCardTitle: (model: string) => `End-to-end agent (${model} · answer.md)`,
+    sliceTitle: "By slice (golden_v2)",
+    sliceBehaviour: "behaviour",
+    sliceFaithfulness: "faithfulness",
     prodBadge: "EU Production",
     metricRecall10: "Recall@10",
     metricRightSource: "Right source wins",
@@ -277,8 +302,9 @@ const COPY = {
     colLatency: "Latency p50",
 
     methodTitle: "Methodology, guardrails & privacy",
+    methodCorpusItem: (chunks: string, rules: number, items: number) =>
+      `Current corpus: ${chunks} official chunks (fact sheets, laws, treaties, case law) and ${rules} verified rules, evaluated on golden set v1 (${items} verified questions).`,
     methodItems: [
-      "Current corpus: 1,315 official chunks (fact sheets, laws, treaties, case law) and 27 verified rules, evaluated on golden set v1 (32 verified questions).",
       "Independent judge: every answer sentence is checked by mistral-large-4-0 against the exact official excerpts it cites (separate from the production model).",
       "Deterministic guardrails: connected official tools + mechanical citation gate — any sentence not supported by a cited source is removed before display.",
       "Privacy & costs: no question or answer text stored (zero PII), daily per-visitor question limit (salted IP hash) and monthly spend cap.",
@@ -289,12 +315,6 @@ const COPY = {
 function pct(value: number | null): string {
   if (value === null) return "—";
   return `${(value * 100).toFixed(1)}%`;
-}
-
-function fmtDelta(current: number | null, base: number | null): string {
-  if (current === null || base === null) return "";
-  const diff = (current - base) * 100;
-  return `${diff >= 0 ? "+" : ""}${diff.toFixed(1)} pts`;
 }
 
 function fmtMs(ms: number | null): string {
@@ -387,7 +407,6 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
     setUsageLoading(false);
   }
 
-  const baseRet = data.retrieval[0];
   const prodRet =
     data.retrieval.find((r) => r.production) ?? data.retrieval[data.retrieval.length - 1];
   const prodAgent =
@@ -454,10 +473,20 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
   const projFlashUsd = flashUnitUsd * monthlyVolume;
   const projMediumUsd = mediumUnitUsd * monthlyVolume;
 
-  const corpusChunks = [...data.retrieval].reverse().find((r) => r.chunks != null)?.chunks ?? null;
+  const corpusChunks =
+    data.corpus?.chunks ??
+    [...data.retrieval].reverse().find((r) => r.chunks != null)?.chunks ??
+    null;
   const chunksLabel =
     corpusChunks !== null ? corpusChunks.toLocaleString(lang === "fr" ? "fr-FR" : "en-US") : "—";
   const judgeModel = prodAgent.judge_model ?? "mistral-large-4-0";
+
+  // Methodology counts: from the exported corpus key, with the legacy hardcoded values kept
+  // only as fallbacks for a data.json generated before the key existed.
+  const verifiedRules = data.corpus?.verified_rules ?? 27;
+  const v1VerifiedItems = data.corpus?.v1_verified_items ?? 32;
+  const legacyChunksLabel = lang === "fr" ? "1 315" : "1,315";
+  const methodChunksLabel = chunksLabel === "—" ? legacyChunksLabel : chunksLabel;
 
   function retrievalBarRow(
     run: { id: string; label_fr: string; label_en: string; production: boolean },
@@ -592,7 +621,7 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
               {pct(prodRet.right_source_wins)}
             </span>
             <span className="text-xs leading-snug text-emerald-700 dark:text-emerald-400">
-              {t.kpiPrecedenceHint(fmtDelta(prodRet.right_source_wins, baseRet.right_source_wins))}
+              {t.kpiPrecedenceHint()}
             </span>
           </div>
 
@@ -604,7 +633,7 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
               {pct(prodRet.recall_at_10)}
             </span>
             <span className="text-xs leading-snug text-emerald-700 dark:text-emerald-400">
-              {t.kpiRecallHint(fmtDelta(prodRet.recall_at_10, baseRet.recall_at_10))}
+              {t.kpiRecallHint()}
             </span>
           </div>
 
@@ -893,7 +922,7 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
           </div>
 
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            {/* Card 1: Retrieval on the same corpus vs the external DINUM baseline */}
+            {/* Card 1: Production hybrid retrieval on the golden_v2 set */}
             <div className="flex flex-col gap-4 rounded-2xl border border-slate-300 bg-white p-5 shadow-xs dark:border-zinc-800 dark:bg-zinc-900/70">
               <h3 className="text-sm font-semibold text-slate-950 dark:text-zinc-50">
                 {t.retrievalCardTitle}
@@ -980,6 +1009,22 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
                 />
               </div>
 
+              {prodAgent.by_category && (
+                <div className="flex flex-col gap-1 border-t border-slate-200 pt-3 text-[11px] text-slate-700 dark:border-zinc-800/80 dark:text-zinc-400">
+                  <span className="font-semibold text-slate-900 dark:text-zinc-100">
+                    {t.sliceTitle}
+                  </span>
+                  {Object.entries(prodAgent.by_category).map(([cat, s]) => (
+                    <span key={cat}>
+                      {cat} ({s.items}) — {t.sliceBehaviour}: {pct(s.behaviour_accuracy ?? null)}
+                      {s.faithfulness != null
+                        ? ` · ${t.sliceFaithfulness}: ${pct(s.faithfulness)}`
+                        : ""}
+                    </span>
+                  ))}
+                </div>
+              )}
+
               <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-slate-200 pt-3 text-[11px] text-slate-700 dark:border-zinc-800/80 dark:text-zinc-400">
                 <span>{t.footerRules(prodAgent.items_citing_rules, prodAgent.items_judged)}</span>
                 <span>{t.footerGate(pct(prodAgent.removed_sentence_rate))}</span>
@@ -1046,6 +1091,7 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
             {t.methodTitle}
           </h2>
           <ul className="flex list-disc flex-col gap-1.5 pl-4">
+            <li>{t.methodCorpusItem(methodChunksLabel, verifiedRules, v1VerifiedItems)}</li>
             {t.methodItems.map((item) => (
               <li key={item}>{item}</li>
             ))}

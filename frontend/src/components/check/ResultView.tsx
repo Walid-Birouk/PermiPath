@@ -222,6 +222,35 @@ export function ResultView({ response, lang, onReset }: ResultViewProps) {
         </div>
       )}
 
+      {/* Regime / unindexed bilateral agreement caveats */}
+      {response.caveats && response.caveats.length > 0 && (
+        <div
+          role="alert"
+          className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50/70 p-4 dark:border-amber-500/30 dark:bg-amber-500/10"
+        >
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="mt-0.5 h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400"
+            aria-hidden="true"
+          >
+            <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" />
+            <path d="M12 9v4" />
+            <path d="M12 17h.01" />
+          </svg>
+          <ul className="flex flex-col gap-1 text-sm leading-relaxed text-amber-800 dark:text-amber-200">
+            {response.caveats.map((caveat, idx) => (
+              <li key={idx}>{caveat}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       <DeterministicChecks response={response} copy={copy} lang={lang} />
 
       {/* Grounded summary + citations */}

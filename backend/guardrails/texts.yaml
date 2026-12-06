@@ -12,12 +12,10 @@ notices:
   not_legal_advice:
     fr: >-
       Information générale, pas un conseil juridique. Pour une analyse de votre situation,
-      adressez-vous à un avocat, à une association d'aide aux étudiants étrangers ou au service
-      des relations internationales de votre établissement.
+      adressez-vous à un avocat ou à une association d'aide aux étrangers.
     en: >-
       General information, not legal advice. For an assessment of your situation, contact a
-      lawyer, an association that helps international students, or your school's international
-      office.
+      lawyer or an association that helps foreign nationals.
   personal:
     fr: >-
       Votre question porte sur une situation personnelle : la réponse ci-dessus présente la règle
@@ -43,22 +41,24 @@ notices:
 responses:
   refuse:
     fr: >-
-      Cette question ({topic}) sort du champ de PermiPath, qui couvre le parcours des étudiants
-      étrangers, du premier titre étudiant jusqu'au changement de statut vers un titre salarié.
-      Consultez Service-Public.fr ou une association spécialisée.
+      Cette question ({topic}) sort du champ de PermiPath, qui couvre les titres de séjour et
+      l'autorisation de travail des ressortissants étrangers en France : droit commun (CESEDA) et
+      accords bilatéraux (Algérie, Tunisie, Maroc). Consultez Service-Public.fr ou une
+      association spécialisée.
     en: >-
-      This question ({topic}) is outside PermiPath's scope, which covers the journey of
-      international students from the first student permit to the change of status to an
-      employee permit. See Service-Public.fr or a specialised association.
+      This question ({topic}) is outside PermiPath's scope, which covers residence permits and
+      work authorisation for foreign nationals in France: general rules (CESEDA) and the
+      bilateral agreements (Algeria, Tunisia, Morocco). See Service-Public.fr or a specialised
+      association.
   handoff:
     fr: >-
       Votre situation ({topic}) demande une analyse personnelle et peut être urgente : des délais
-      de recours courts peuvent s'appliquer. Contactez rapidement un avocat, une association
-      d'aide aux étrangers ou le service des relations internationales de votre établissement.
+      de recours courts peuvent s'appliquer. Contactez rapidement un avocat ou une association
+      d'aide aux étrangers.
     en: >-
       Your situation ({topic}) needs a personal assessment and may be urgent: short appeal
-      deadlines can apply. Contact a lawyer, an association that helps foreign nationals, or your
-      school's international office without delay.
+      deadlines can apply. Contact a lawyer or an association that helps foreign nationals
+      without delay.
   abstain:
     fr: >-
       Je n'ai pas trouvé de source officielle qui réponde directement à cette question. La page

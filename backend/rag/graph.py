@@ -21,6 +21,7 @@ fakes. `eligibility` looks up verified rows of the rules table (build step 5); t
 them like sources. Every response carries the "not legal advice" notice.
 """
 
+import logging
 import re
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -37,7 +38,7 @@ from app.locations import (
     resolve_location_text,
 )
 from guardrails import texts
-from guardrails.nationality import detect_nationality, detect_regime
+from guardrails.nationality import detect_nationality, detect_regime, detect_unindexed_iso
 from guardrails.pii import scrub_pii
 from guardrails.scope import ScopeDecision, classify
 from ingestion.annuaire.client import LocalOffice
@@ -47,9 +48,9 @@ from rag.citations import AnswerSentence, CheckedAnswer, check
 from rag.extract import IntentExtractor
 from rag.faithfulness import citable_texts
 from rag.local_office import LocalOfficeLookup, office_to_dict
-from rag.precedence import regime_for_iso
+from rag.precedence import get_regime, regime_for_iso
 from rag.retrieval import RetrievedChunk
-from rag.rules import RuleRow
+from rag.rules import RuleRow, RulesLookup, scoped_lookup
 from rag.search import Retriever, SearchResult, search
 from rag.tracing import NOOP, Tracer, text
 from tools.employer import EmployerLookupInput
@@ -60,6 +61,8 @@ from tools.tension import JobTensionInput, _normalize_label
 Kind = Literal["answer", "refuse", "handoff", "abstain"]
 Nationality = Literal["algerian", "tunisian", "moroccan", "other", "unknown"]
 MissingContext = Literal["nationality", "permit_type", "city"]
+
+log = logging.getLogger(__name__)
 
 # Fixed display order: the most decisive variable first (prompt priority: permit type,
 # then nationality, then city).
@@ -249,10 +252,6 @@ def _group_blocks(
     return blocks
 
 
-class RulesLookup(Protocol):
-    def lookup(self, question: str, algerian: bool) -> list[RuleRow]: ...
-
-
 class SalaryToolProto(Protocol):
     def execute(self, params: SalaryThresholdInput) -> ToolOutput | None: ...
 
@@ -285,6 +284,9 @@ class Deps:
 
     location_searcher: LocationSearcher | None = None
     """Optional API Géo searcher used to resolve extracted location mentions deterministically."""
+    fallback_answerer: Answerer | None = None
+    """Optional fallback answerer used when the primary one raises (D-033); built only when
+    `FALLBACK_ANSWER_MODEL` is set, so production behaviour is unchanged."""
 
 
 def _notices(state: AskState, *names: str) -> list[str]:
@@ -403,6 +405,41 @@ def _office_tool_output(office: LocalOffice) -> ToolOutput:
     )
 
 
+def _invoke_answerer(
+    answerer: Answerer,
+    state: AskState,
+    found: SearchResult,
+    history: Sequence[tuple[str, str]],
+    tool_facts: Sequence[ToolFact],
+) -> DraftAnswer:
+    if tool_facts:
+        return answerer.answer(
+            state["question"],
+            state["lang"],
+            found.chunks,
+            found.decision,
+            state.get("rules", []),
+            history,
+            tool_facts,
+        )
+    if history:
+        return answerer.answer(
+            state["question"],
+            state["lang"],
+            found.chunks,
+            found.decision,
+            state.get("rules", []),
+            history,
+        )
+    return answerer.answer(
+        state["question"],
+        state["lang"],
+        found.chunks,
+        found.decision,
+        state.get("rules", []),
+    )
+
+
 def build_graph(deps: Deps) -> Any:
     tracer = deps.tracer
 
@@ -469,6 +506,11 @@ def build_graph(deps: Deps) -> Any:
                 nat_label = _REGIME_NATIONALITY.get(regime.id)
                 if nat_label is not None:
                     updates["nationality"] = nat_label
+                else:
+                    # EU/EEA/Swiss: the free-movement regime resolves but has no treaty
+                    # nationality label; the nationality is known, so the Algerian
+                    # disclaimer must not fire.
+                    updates["nationality"] = "other"
             else:
                 # Known nationality outside the three treaty regimes: not "unknown" anymore,
                 # so the Algerian disclaimer must not fire.
@@ -528,16 +570,31 @@ def build_graph(deps: Deps) -> Any:
     def clarify(state: AskState) -> AskState:
         given = state.get("nationality", "unknown")
         regime_id = state.get("regime_id")
+        nationality_code = state.get("nationality_code")
         if not regime_id:
             regime_id = _NATIONALITY_REGIME.get(given) or detect_regime(
-                state["question"], state.get("nationality_code")
+                state["question"], nationality_code
             )
+        if (
+            regime_id == "general"
+            and not nationality_code
+            and (detected_iso := detect_unindexed_iso(state["question"]))
+        ):
+            nationality_code = detected_iso
         if given == "unknown":
             if regime_id in _REGIME_NATIONALITY:
                 given = _REGIME_NATIONALITY[regime_id]
+            elif regime_id == "eu_eea_swiss":
+                # Text-detected EU/EEA/Swiss citizen: nationality known, free-movement
+                # regime — not "unknown", so no Algerian disclaimer or intake flag.
+                given = "other"
             elif detect_nationality(state["question"]) == "algerian":
                 given = "algerian"
+            elif nationality_code:
+                given = "other"
         updates: AskState = {"nationality": given, "regime_id": regime_id}
+        if nationality_code and not state.get("nationality_code"):
+            updates["nationality_code"] = nationality_code
         if not state.get("permit_type"):
             history = state.get("history") or ()
             prev_q = history[-1][0] if history else ""
@@ -607,6 +664,7 @@ def build_graph(deps: Deps) -> Any:
             "tool_cards": [],
             "sources": sources,
             "governing": found.decision.governing,
+            "regime_id": found.decision.regime_id,
             "notices": _notices(state, *extra),
             "reason": "vague_renewal",
         }
@@ -616,11 +674,15 @@ def build_graph(deps: Deps) -> Any:
         if deps.rules is None:
             return {"rules": []}
         query = _retrieval_query(state["question"], state.get("history") or ())
+        # Regime-aware scoping (D-032): the rules table holds tunisian / moroccan / eu_eea
+        # rows alongside the algerian and general ones. `scoped_lookup` falls back to the
+        # legacy two-argument call for a tool (or test fake) that ignores the scope.
+        scope = get_regime(state.get("regime_id") or "general").nationality_scope
         with tracer.observe("lookup-rules", "tool", input=text(tracer, query)) as obs:
-            rows = deps.rules.lookup(query, state["nationality"] == "algerian")
+            rows = scoped_lookup(deps.rules, query, state["nationality"] == "algerian", scope)
             obs.update(
                 output=text(tracer, [{"id": r.id, "value": r.value} for r in rows]),
-                metadata={"rule_ids": [r.id for r in rows]},
+                metadata={"rule_ids": [r.id for r in rows], "nationality_scope": scope},
             )
         return {"rules": rows}
 
@@ -701,6 +763,7 @@ def build_graph(deps: Deps) -> Any:
                     state["on"],
                     regime_id=state.get("regime_id"),
                     domains=state.get("domains"),
+                    nationality_iso=state.get("nationality_code"),
                 )
                 obs.update(
                     output=text(
@@ -720,6 +783,7 @@ def build_graph(deps: Deps) -> Any:
                         "governing": found.decision.governing,
                         "regime_id": found.decision.regime_id,
                         "topic": found.decision.topic,
+                        "unindexed_agreement": found.decision.unindexed_agreement is not None,
                         "embedding_tokens": found.embedding_tokens,
                     },
                 )
@@ -757,33 +821,14 @@ def build_graph(deps: Deps) -> Any:
         history = state.get("history") or []
         tool_facts = _collect_tool_facts(state.get("tool_outputs", []))
         with tracer.observe("generate-answer", "generation") as obs:
-            if tool_facts:
-                draft = deps.answerer.answer(
-                    state["question"],
-                    state["lang"],
-                    found.chunks,
-                    found.decision,
-                    state.get("rules", []),
-                    history,
-                    tool_facts,
-                )
-            elif history:
-                draft = deps.answerer.answer(
-                    state["question"],
-                    state["lang"],
-                    found.chunks,
-                    found.decision,
-                    state.get("rules", []),
-                    history,
-                )
-            else:
-                draft = deps.answerer.answer(
-                    state["question"],
-                    state["lang"],
-                    found.chunks,
-                    found.decision,
-                    state.get("rules", []),
-                )
+            try:
+                draft = _invoke_answerer(deps.answerer, state, found, history, tool_facts)
+            except Exception:
+                if deps.fallback_answerer is None:
+                    raise
+                log.warning("primary answerer failed; using fallback answerer")
+                draft = _invoke_answerer(deps.fallback_answerer, state, found, history, tool_facts)
+                obs.update(metadata={"fallback_answerer": True})
             obs.update(
                 model=draft.model or None,
                 input=text(tracer, [{"role": "user", "content": draft.prompt}]),
@@ -904,7 +949,12 @@ def build_graph(deps: Deps) -> Any:
             sentences.append(item)
             block_inputs.append((sentence.section, sentence.style, item))
         extra = []
-        if found.decision.governing == "agreement":
+        # Only the Algerian agreement carries the notice (`notice_key` in regimes.yaml):
+        # Tunisian and Moroccan agreements govern partially, without that wording.
+        if (
+            found.decision.governing == "agreement"
+            and get_regime(found.decision.regime_id).notice_key == "algerian_agreement"
+        ):
             extra.append("agreement_governs")
         if state["nationality"] == "unknown":
             extra.append("algerian_rules_differ")
@@ -942,6 +992,7 @@ def build_graph(deps: Deps) -> Any:
                 ],
                 "sources": sources,
                 "governing": found.decision.governing,
+                "regime_id": found.decision.regime_id,
                 "notices": _notices(state, *extra),
             }
         }
@@ -1018,6 +1069,7 @@ def _fixed(state: AskState, kind: Kind, topic: str | None) -> dict[str, Any]:
         "tool_cards": [],
         "sources": [],
         "governing": None,
+        "regime_id": None,
         "notices": _notices(state),
         "reason": topic,
     }

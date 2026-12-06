@@ -13,9 +13,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "PermiPath — French Student Residence Permits",
+  title: "PermiPath — French Residence Permits & Work Authorisation",
   description:
-    "Official-source answers about French student residence permits, cited at article level.",
+    "Official-source answers on French residence permits and work authorisations, cited at article level.",
 };
 
 const THEME_INIT_SCRIPT = `(function(){try{var s=localStorage.getItem('permipath-theme');var d=s==='dark'||(s!=='light'&&window.matchMedia('(prefers-color-scheme: dark)').matches);if(d){document.documentElement.classList.add('dark');}else{document.documentElement.classList.remove('dark');}}catch(e){}})();`;

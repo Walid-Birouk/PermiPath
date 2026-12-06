@@ -99,11 +99,40 @@ PRECEDENCE_INSTRUCTIONS = {
         "agreement regime. General procedure sources apply alongside the applicable bilateral "
         "agreement."
     ),
+    "eu_free_movement": (
+        "The question is about an EU/EEA/Swiss citizen. EU free-movement rules govern "
+        "residence and work rights: base the answer on the EU/EEA free-movement sources and "
+        "state that the CESEDA permits for non-EU nationals do not apply to them. Name only "
+        "the sources you cite."
+    ),
+    "eu_procedure": (
+        "The question is about an EU/EEA/Swiss citizen and about procedure (where, how, "
+        "documents, fees). General procedure sources apply; residence and work rights are "
+        "set by EU free-movement rules, not by the CESEDA permits for non-EU nationals. "
+        "Name only the sources you cite."
+    ),
+    "unindexed_agreement": (
+        "The question is about a national of a country with which France has a bilateral "
+        "residence/work agreement that is not indexed in the provided sources. State in one "
+        "sentence, citing nothing from it, that a bilateral agreement exists between France "
+        "and that country and is not part of PermiPath's indexed sources, so the answer "
+        "applies the general CESEDA rules of the cited sources without checking the "
+        "agreement. Never state, summarise or invent any clause, condition, figure or "
+        "deadline of the unindexed agreement."
+    ),
     "general": "",
 }
 
 
 def _precedence_instruction(decision: PrecedenceDecision) -> str:
+    if decision.regime_id == "eu_eea_swiss":
+        if decision.topic == "procedure":
+            return PRECEDENCE_INSTRUCTIONS["eu_procedure"]
+        return PRECEDENCE_INSTRUCTIONS["eu_free_movement"]
+    if decision.unindexed_agreement:
+        # General CESEDA regime + a non-indexed Franco-bilateral agreement (D-033): the
+        # caveat is the precedence instruction; the cited sources still govern.
+        return PRECEDENCE_INSTRUCTIONS["unindexed_agreement"]
     if decision.topic == "procedure":
         if decision.regime_id == "algerian_1968":
             return PRECEDENCE_INSTRUCTIONS["algerian_procedure"]

@@ -135,6 +135,7 @@ export interface AskResponse {
   sources: SourceItem[];
   notices: string[];
   governing: "agreement" | "general" | null;
+  regime_id?: string | null;
   reason: string | null;
   abstain_reason: string | null;
 }
@@ -146,41 +147,20 @@ export interface StarterExample {
   stage?: JourneyStage;
 }
 
-export interface GuideItem {
-  id: string;
-  title: string;
-  blurb: string;
-  needs: string[];
-  starters: string[];
-  stage?: JourneyStage;
-}
-
 export interface SidebarSections {
-  journey: string;
-  checks: string;
-  scope: string;
   history: string;
   historyCount: (count: number) => string;
-  needsLabel: string;
-  askLabel: string;
 }
 
 export interface Copy {
   heroTitle: string;
   tagline: string;
-  trustPoints: [string, string, string];
   newThread: string;
   sessionThreads: string;
   sessionPrivacyHint: string;
   emptyThreads: string;
-  scopeHeading: string;
-  scopeItems: string[];
-  infoHeading: string;
-  infoItems: string[];
   sections: SidebarSections;
   contextHeading: string;
-  journeyItems: GuideItem[];
-  checkItems: GuideItem[];
   deleteThread: string;
   questionPlaceholder: string;
   followUpPlaceholder: string;
@@ -223,6 +203,7 @@ export interface Copy {
   examples: StarterExample[];
   kindLabels: Record<AskResponse["kind"], string>;
   governingAgreement: string;
+  governingAgreements: Record<string, string>;
   sourcesHeading: string;
   answerHeading: string;
   relatedHeading: string;
@@ -253,149 +234,17 @@ export const COPY: Record<Lang, Copy> = {
   fr: {
     heroTitle: "Par quoi commencez-vous ?",
     tagline:
-      "Réponses sourcées sur les titres de séjour étudiant, citées à l’article.",
-    trustPoints: [
-      "Sources officielles uniquement",
-      "Citations vérifiées à l’article",
-      "Historique local · stocké uniquement dans votre navigateur",
-    ],
+      "Réponses sourcées sur les titres de séjour et l’autorisation de travail en France, citées à l’article.",
     newThread: "Nouveau fil",
     sessionThreads: "Fils de la session",
     sessionPrivacyHint:
       "Historique stocké localement dans votre navigateur · rien n'est envoyé au serveur",
     emptyThreads: "Vos conversations de cette session apparaîtront ici.",
-    scopeHeading: "Périmètre couvert",
-    scopeItems: [
-      "Arrivée : visa long séjour / VLS-TS étudiant",
-      "Renouvellement : documents, récépissé, carte pluriannuelle",
-      "Travail étudiant : plafond d'heures, autorisation de travail",
-      "Fin d'études : carte recherche d'emploi / création d'entreprise (RECE)",
-      "Changement de statut : passeport talent, seuils de salaire",
-      "Installation : préfecture compétente, démarches locales",
-      "Métiers en tension : liste officielle par région (arrêté du 21 mai 2025)",
-    ],
-    infoHeading: "Informations utiles à partager",
-    infoItems: [
-      "Nationalité (accords bilatéraux : Algérie, Tunisie, Maroc…)",
-      "Ville ou code postal (région, préfecture)",
-      "Salaire brut et période (seuils SMIC / RECE / talent)",
-      "Employeur (SIREN, SIRET ou nom : statut JEI, IDCC)",
-      "Métier recherché (métier en tension dans votre région)",
-    ],
     sections: {
-      journey: "Mon parcours",
-      checks: "Vérifications rapides",
-      scope: "Périmètre & infos utiles",
       history: "Historique",
       historyCount: (count) => `${count} fil${count > 1 ? "s" : ""}`,
-      needsLabel: "Infos utiles",
-      askLabel: "Discuter",
     },
     contextHeading: "Contexte",
-    journeyItems: [
-      {
-        id: "arriving",
-        stage: "arriving",
-        title: "Arriver en France",
-        blurb: "Visa long séjour, VLS-TS étudiant, première carte de séjour.",
-        needs: ["Nationalité", "Ville d'arrivée"],
-        starters: [
-          "Quels documents faut-il pour un visa long séjour étudiant (VLS-TS) ?",
-          "Faut-il un visa ou une carte de séjour pour étudier en France plus de 3 mois ?",
-        ],
-      },
-      {
-        id: "renewing",
-        stage: "renewing",
-        title: "Renouveler mon titre",
-        blurb: "Documents, récépissé, attestation, carte pluriannuelle.",
-        needs: ["Nationalité", "Ville", "Titre actuel"],
-        starters: [
-          "Quels documents faut-il pour renouveler une carte de séjour étudiant ?",
-          "Que faire si ma demande de renouvellement est encore en cours ?",
-        ],
-      },
-      {
-        id: "working",
-        stage: "working",
-        title: "Travailler pendant mes études",
-        blurb: "Plafond d'heures, autorisation de travail, stage.",
-        needs: ["Nationalité", "Salaire", "Ville"],
-        starters: [
-          "Un étudiant étranger non européen peut-il travailler en France ?",
-          "Quel est le plafond d'heures de travail pour un étudiant étranger ?",
-        ],
-      },
-      {
-        id: "finishing",
-        stage: "finishing",
-        title: "Après mon diplôme (RECE)",
-        blurb: "Carte recherche d'emploi ou création d'entreprise après les études.",
-        needs: ["Niveau de diplôme", "Offre ou projet", "Ville"],
-        starters: [
-          "Comment obtenir la carte recherche d'emploi après un master ?",
-          "Quels diplômes donnent droit à la carte RECE ?",
-        ],
-      },
-      {
-        id: "job_offer",
-        stage: "job_offer",
-        title: "Changer de statut",
-        blurb: "Passeport talent, seuils de salaire, salarié qualifié.",
-        needs: ["Salaire", "Métier", "Employeur"],
-        starters: [
-          "Quelles conditions pour passer au passeport talent salarié qualifié ?",
-          "Une offre à 42 000 €/an suffit-elle pour le passeport talent ?",
-        ],
-      },
-      {
-        id: "settling",
-        stage: "settling",
-        title: "M'installer & démarches",
-        blurb: "Préfecture compétente, démarches locales, 10 ans.",
-        needs: ["Ville ou code postal"],
-        starters: [
-          "Quelle est ma préfecture compétente et ses horaires ?",
-          "Quelles démarches faire à mon arrivée en France ?",
-        ],
-      },
-    ],
-    checkItems: [
-      {
-        id: "tension",
-        title: "Métier en tension",
-        blurb: "Liste officielle des métiers en tension par région (arrêté du 21 mai 2025).",
-        needs: ["Métier", "Région"],
-        starters: [
-          "Le métier de développeur est-il en tension en Île-de-France ?",
-          "Quels sont les métiers en tension dans ma région ?",
-        ],
-      },
-      {
-        id: "salary",
-        title: "Salaire & seuils",
-        blurb: "SMIC, seuils RECE, passeport talent, carte bleue européenne.",
-        needs: ["Montant brut", "Période", "Cadre ?"],
-        starters: [
-          "Un salaire de 42 000 €/an atteint-il le seuil passeport talent ?",
-          "Le SMIC suffit-il pour une autorisation de travail ?",
-        ],
-      },
-      {
-        id: "employer",
-        title: "Vérifier un employeur",
-        blurb: "Statut actif, JEI, IDCC via l'annuaire officiel des entreprises.",
-        needs: ["SIREN, SIRET ou nom"],
-        starters: ["L'entreprise SIREN 123456789 est-elle active et JEI ?"],
-      },
-      {
-        id: "prefecture",
-        title: "Ma préfecture",
-        blurb: "Adresse, horaires et lien de rendez-vous de votre préfecture.",
-        needs: ["Ville ou code postal"],
-        starters: ["Quelles sont les démarches en préfecture pour mon titre de séjour ?"],
-      },
-    ],
     deleteThread: "Supprimer ce fil",
     questionPlaceholder: "Posez une question sur votre titre de séjour...",
     followUpPlaceholder: "Poser une question de suivi…",
@@ -421,7 +270,7 @@ export const COPY: Record<Lang, Copy> = {
     stageLabel: "Étape",
     stageAny: "Toutes étapes",
     stages: {
-      arriving: "Arrivée (VLS-TS)",
+      arriving: "Arrivée & premier titre",
       renewing: "Renouvellement",
       working: "Travailler",
       finishing: "Fin d’études (RECE)",
@@ -446,29 +295,37 @@ export const COPY: Record<Lang, Copy> = {
     examplesLabel: "Exemples pour démarrer",
     examples: [
       {
-        category: "Renouvellement",
+        category: "Travail & talent",
         question:
-          "Je suis étudiant marocain à Lyon, quels documents faut-il pour renouveler ma carte de séjour ?",
-        stage: "renewing",
+          "J'ai une promesse d'embauche à Lyon : comment passer d'un titre étudiant au statut salarié ?",
+        stage: "job_offer",
       },
       {
-        category: "Travail étudiant",
+        category: "Vie privée et familiale",
         question:
-          "Étudiant algérien à Paris avec un salaire de 2 500 €/mois : puis-je travailler pendant mes études ?",
-        nationality: "algerian",
-        stage: "working",
+          "Quelles conditions pour la carte de séjour « vie privée et familiale » en tant que conjoint de Français ?",
+      },
+      {
+        category: "Naturalisation",
+        question: "Quelles conditions pour demander la naturalisation par décret ?",
+        stage: "settling",
+      },
+      {
+        category: "Résident longue durée",
+        question: "Quelles conditions pour la carte de résident longue durée-UE ?",
+        stage: "settling",
       },
       {
         category: "Après le diplôme",
         question:
-          "J’ai un master d’informatique et une offre à 42k à Bordeaux : la carte RECE s’applique-t-elle ?",
+          "Comment obtenir la carte recherche d'emploi ou création d'entreprise (RECE) après un master ?",
         stage: "finishing",
       },
       {
-        category: "Métier en tension",
+        category: "Accord bilatéral",
         question:
-          "Je cherche un poste de développeur en Île-de-France : ce métier est-il en tension dans ma région ?",
-        stage: "job_offer",
+          "Ressortissant algérien : quelles règles de l'accord de 1968 s'appliquent à mon certificat de résidence ?",
+        nationality: "algerian",
       },
     ],
     kindLabels: {
@@ -478,6 +335,11 @@ export const COPY: Record<Lang, Copy> = {
       abstain: "Aucune source officielle trouvée",
     },
     governingAgreement: "Accord franco-algérien du 27 décembre 1968",
+    governingAgreements: {
+      algerian_1968: "Accord franco-algérien du 27 décembre 1968",
+      tunisian_1988: "Accord franco-tunisien du 17 mars 1988",
+      moroccan_1987: "Accord franco-marocain du 9 octobre 1987",
+    },
     sourcesHeading: "Sources",
     answerHeading: "Réponse",
     relatedHeading: "Questions de suivi",
@@ -591,148 +453,16 @@ export const COPY: Record<Lang, Copy> = {
   en: {
     heroTitle: "Where should we start?",
     tagline:
-      "Sourced answers on French student residence permits, cited at article level.",
-    trustPoints: [
-      "Official sources only",
-      "Article-level citations",
-      "Local history · stored only in your browser",
-    ],
+      "Sourced answers on French residence permits and work authorisation, cited at article level.",
     newThread: "New thread",
     sessionThreads: "Session threads",
     sessionPrivacyHint: "History stored locally in your browser · nothing sent to the server",
     emptyThreads: "Your threads from this session will appear here.",
-    scopeHeading: "What we cover",
-    scopeItems: [
-      "Arrival: long-stay visa / student VLS-TS",
-      "Renewal: documents, receipt, multi-year card",
-      "Student work: hour cap, work authorisation",
-      "After graduation: job-search / business-creation permit (RECE)",
-      "Status change: talent passport, salary thresholds",
-      "Settling in: competent prefecture, local steps",
-      "Shortage occupations: official list by region (Order of 21 May 2025)",
-    ],
-    infoHeading: "Useful details to share",
-    infoItems: [
-      "Nationality (bilateral agreements: Algeria, Tunisia, Morocco…)",
-      "City or postal code (region, prefecture)",
-      "Gross salary and period (SMIC / RECE / talent thresholds)",
-      "Employer (SIREN, SIRET or name: JEI status, IDCC)",
-      "Job you're targeting (shortage occupation in your region)",
-    ],
     sections: {
-      journey: "My journey",
-      checks: "Quick checks",
-      scope: "Scope & useful details",
       history: "History",
       historyCount: (count) => `${count} thread${count > 1 ? "s" : ""}`,
-      needsLabel: "Useful details",
-      askLabel: "Discuss",
     },
     contextHeading: "Context",
-    journeyItems: [
-      {
-        id: "arriving",
-        stage: "arriving",
-        title: "Arriving in France",
-        blurb: "Long-stay visa, student VLS-TS, first residence permit.",
-        needs: ["Nationality", "City of arrival"],
-        starters: [
-          "What documents are needed for a student long-stay visa (VLS-TS)?",
-          "Do I need a visa or a residence permit to study in France for over 3 months?",
-        ],
-      },
-      {
-        id: "renewing",
-        stage: "renewing",
-        title: "Renewing my permit",
-        blurb: "Documents, receipt, certificate, multi-year card.",
-        needs: ["Nationality", "City", "Current permit"],
-        starters: [
-          "What documents are required to renew a student residence permit?",
-          "What should I do while my renewal application is still pending?",
-        ],
-      },
-      {
-        id: "working",
-        stage: "working",
-        title: "Working while studying",
-        blurb: "Hour cap, work authorisation, internship.",
-        needs: ["Nationality", "Salary", "City"],
-        starters: [
-          "Can a non-EU international student work in France?",
-          "What is the work-hour cap for an international student?",
-        ],
-      },
-      {
-        id: "finishing",
-        stage: "finishing",
-        title: "After graduation (RECE)",
-        blurb: "Job-search or business-creation permit after studies.",
-        needs: ["Diploma level", "Offer or project", "City"],
-        starters: [
-          "How do I get the job-search permit after a master's degree?",
-          "Which diplomas qualify for the RECE permit?",
-        ],
-      },
-      {
-        id: "job_offer",
-        stage: "job_offer",
-        title: "Changing status",
-        blurb: "Talent passport, salary thresholds, qualified employee.",
-        needs: ["Salary", "Job", "Employer"],
-        starters: [
-          "What are the conditions for the qualified-employee talent passport?",
-          "Is a €42,000/year offer enough for the talent passport?",
-        ],
-      },
-      {
-        id: "settling",
-        stage: "settling",
-        title: "Settling in & procedures",
-        blurb: "Competent prefecture, local steps, 10-year card.",
-        needs: ["City or postal code"],
-        starters: [
-          "Which prefecture is competent for me, and what are its opening hours?",
-          "What steps should I take when arriving in France?",
-        ],
-      },
-    ],
-    checkItems: [
-      {
-        id: "tension",
-        title: "Shortage occupation",
-        blurb: "Official list of shortage occupations by region (Order of 21 May 2025).",
-        needs: ["Job", "Region"],
-        starters: [
-          "Is a developer job in shortage in Île-de-France?",
-          "Which jobs are in shortage in my region?",
-        ],
-      },
-      {
-        id: "salary",
-        title: "Salary & thresholds",
-        blurb: "SMIC, RECE thresholds, talent passport, EU blue card.",
-        needs: ["Gross amount", "Period", "Executive?"],
-        starters: [
-          "Does a €42,000/year salary meet the talent passport threshold?",
-          "Is the SMIC enough for a work authorisation?",
-        ],
-      },
-      {
-        id: "employer",
-        title: "Check an employer",
-        blurb: "Active status, JEI, IDCC via the official company directory.",
-        needs: ["SIREN, SIRET or name"],
-        starters: ["Is company SIREN 123456789 active and JEI?"],
-      },
-      {
-        id: "prefecture",
-        title: "My prefecture",
-        blurb: "Address, opening hours and booking link of your prefecture.",
-        needs: ["City or postal code"],
-        starters: ["What steps does the prefecture require for my residence permit?"],
-      },
-    ],
     deleteThread: "Delete thread",
     questionPlaceholder: "Ask about your French residence permit...",
     followUpPlaceholder: "Ask a follow-up question…",
@@ -758,7 +488,7 @@ export const COPY: Record<Lang, Copy> = {
     stageLabel: "Stage",
     stageAny: "All stages",
     stages: {
-      arriving: "Arriving (VLS-TS)",
+      arriving: "Arrival & first permit",
       renewing: "Renewing",
       working: "Working",
       finishing: "Finishing (RECE)",
@@ -783,29 +513,37 @@ export const COPY: Record<Lang, Copy> = {
     examplesLabel: "Try asking",
     examples: [
       {
-        category: "Renewal",
+        category: "Work & talent",
         question:
-          "I'm a Moroccan student in Lyon — which documents do I need to renew my residence permit?",
-        stage: "renewing",
+          "I have a job offer in Lyon — how do I switch from a student permit to salaried status?",
+        stage: "job_offer",
       },
       {
-        category: "Student work",
+        category: "Private & family life",
         question:
-          "I'm an Algerian student in Paris earning €2,500/month — can I work while studying?",
-        nationality: "algerian",
-        stage: "working",
+          "What are the conditions for a private and family life permit as the spouse of a French national?",
+      },
+      {
+        category: "Naturalisation",
+        question: "What are the conditions for naturalisation by decree?",
+        stage: "settling",
+      },
+      {
+        category: "Long-term residence",
+        question: "What are the conditions for the EU long-term resident card?",
+        stage: "settling",
       },
       {
         category: "After graduation",
         question:
-          "I have a master's in computer science and a €42k offer in Bordeaux — does the RECE permit apply?",
+          "How do I get the job-search / business-creation (RECE) permit after a master's degree?",
         stage: "finishing",
       },
       {
-        category: "Shortage jobs",
+        category: "Bilateral agreement",
         question:
-          "I'm looking for a developer job in Île-de-France — is this occupation in shortage in my region?",
-        stage: "job_offer",
+          "As an Algerian national, which rules of the 1968 Agreement apply to my residence certificate?",
+        nationality: "algerian",
       },
     ],
     kindLabels: {
@@ -815,6 +553,11 @@ export const COPY: Record<Lang, Copy> = {
       abstain: "No official source found",
     },
     governingAgreement: "Franco-Algerian Agreement of 27 December 1968",
+    governingAgreements: {
+      algerian_1968: "Franco-Algerian Agreement of 27 December 1968",
+      tunisian_1988: "Franco-Tunisian Agreement of 17 March 1988",
+      moroccan_1987: "Franco-Moroccan Agreement of 9 October 1987",
+    },
     sourcesHeading: "Sources",
     answerHeading: "Answer",
     relatedHeading: "Related",
