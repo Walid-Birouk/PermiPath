@@ -197,6 +197,14 @@ def _employer_check(request: EligibilityRequest, out: ToolOutput | None) -> Chec
         return CheckOut(name="employer", status="skipped", data={})
     if out is None:
         return CheckOut(name="employer", status="unavailable", data={})
+    if out.card.get("found") is False:
+        # Valid HTTP 200 with no SIRENE match: a distinct outcome from an outage
+        # (`unavailable`) — the SIREN is simply not in the registry.
+        return CheckOut(
+            name="employer",
+            status="not_listed",
+            data={k: v for k, v in out.card.items() if v is not None},
+        )
     is_active = bool(out.card.get("is_active"))
     return CheckOut(name="employer", status="pass" if is_active else "fail", data=dict(out.card))
 
@@ -497,7 +505,13 @@ def run_check(deps: EligibilityDeps, request: EligibilityRequest, on: date) -> C
         if deps.rules is not None
         else []
     )
-    tool_outputs = [o for o in (salary_out, employer_out, tension_out) if o is not None]
+    # A `not_listed` employer carries no citable fact: keep it out of the summary's
+    # tool outputs so it cannot inject an empty citation or card into the answer.
+    tool_outputs = [
+        o
+        for o in (salary_out, employer_out, tension_out)
+        if o is not None and o.card.get("found", True)
+    ]
     tool_facts = [f for o in tool_outputs for f in o.facts]
     try:
         draft = deps.answerer.answer(

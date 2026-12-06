@@ -277,11 +277,22 @@ function EmployerCard({ copy, check }: { copy: CheckCopy; check: CheckOut }) {
   const sourceUrl = checkDataString(check, "source_url");
 
   // Skipped (no SIREN in the request): one clean neutral line — no "?", no red
-  // "Non renseigné", no empty IDCC rows.
-  if (check.status === "skipped") {
+  // "Non renseigné", no empty IDCC rows. Unavailable (API outage) and not_listed
+  // (SIRENE miss, HTTP 200) get the same single neutral line, like LocalOfficeCard.
+  if (
+    check.status === "skipped" ||
+    check.status === "unavailable" ||
+    check.status === "not_listed"
+  ) {
     return (
       <CardShell title={copy.checkTitles.employer} status={check.status} copy={copy}>
-        <EmptyStateNote>{copy.employerSkippedNote}</EmptyStateNote>
+        <EmptyStateNote>
+          {check.status === "skipped"
+            ? copy.employerSkippedNote
+            : check.status === "unavailable"
+              ? copy.unavailableNote
+              : copy.employerNotListedNote}
+        </EmptyStateNote>
       </CardShell>
     );
   }

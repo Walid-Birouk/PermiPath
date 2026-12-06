@@ -22,8 +22,10 @@ from ingestion.rules import RULES_PATH, RulesFile, check_rules, indexed_sources,
 from tools.runtime import ToolError
 from tools.salary import PublicodesClient
 
-DEFAULT_SMIC_BASELINE_EUR = 1867.02
-"""Expected monthly gross SMIC (EUR) for 35h/week until the next official revalorisation."""
+# Live URSSAF Mon-Entreprise Publicodes value verified 2026-12-06 (consistent with
+# `rece-salary` = 2 846,02 EUR): monthly gross SMIC for 35h/week until the next
+# official revalorisation.
+DEFAULT_SMIC_BASELINE_EUR = 1897.35
 
 SMIC_TOLERANCE_EUR = 0.50
 SMIC_AFFECTED_TOPICS = frozenset({"salary_threshold", "internship", "resources"})
@@ -105,10 +107,13 @@ def detect_rule_drift(
             )
 
     # 2. Check recent changelog mutations on any source referenced by rules.yaml.
+    #    Only `pending` entries count: a reviewed/dismissed change was already triaged
+    #    by a human, so re-alerting on it would be noise.
     rows = session.scalars(
         select(ChangelogEntry)
         .where(ChangelogEntry.detected_at >= since)
         .where(ChangelogEntry.change_type.in_(("modified", "removed")))
+        .where(ChangelogEntry.status == "pending")
         .order_by(ChangelogEntry.detected_at.desc())
     ).all()
     for row in rows:

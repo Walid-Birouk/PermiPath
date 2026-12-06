@@ -152,14 +152,37 @@ class FakeEmployerTool:
     is_active: bool = True
     is_jei: bool = False
     found: bool = True
+    """False: valid HTTP 200 with no SIRENE match (`not_listed`)."""
+    unavailable: bool = False
+    """True: tool/outage failure returning `None` (`unavailable`)."""
     seen: list[Any] = field(default_factory=list)
 
     def execute(self, params: Any) -> ToolOutput | None:
         self.seen.append(params)
-        if not self.found:
+        if self.unavailable:
             return None
+        if not self.found:
+            card: dict[str, Any] = {
+                "tool": "lookup_employer",
+                "found": False,
+                "query": params.query,
+                "source_name": EMPLOYER_SOURCE_NAME,
+                "source_url": EMPLOYER_SOURCE_URL,
+                "fetched_at": FETCHED_AT,
+            }
+            if len(params.query) == 9 and params.query.isdigit():
+                card["siren"] = params.query
+            return ToolOutput(
+                tool_name="lookup_employer",
+                card=card,
+                facts=(),
+                source_name=EMPLOYER_SOURCE_NAME,
+                source_url=EMPLOYER_SOURCE_URL,
+                fetched_at=FETCHED_AT,
+            )
         card = {
             "tool": "lookup_employer",
+            "found": True,
             "siren": params.query,
             "nom_complet": "Entreprise fictive",
             "is_active": self.is_active,
@@ -648,7 +671,34 @@ def test_with_siren_active_employer_passes(client: TestClient) -> None:
 def test_inactive_employer_is_ineligible(client: TestClient) -> None:
     swap_engine(client, make_deps(employer=FakeEmployerTool(is_active=False)))
     body = client.post("/eligibility/check", json=payload(employer_siren="123456789")).json()
+    check = next(c for c in body["checks"] if c["name"] == "employer")
+    assert check["status"] == "fail"
     assert body["verdict"] == "ineligible"
+
+
+def test_unknown_siren_is_not_listed_never_ineligible(client: TestClient) -> None:
+    """A SIRENE miss (HTTP 200, no record) is `not_listed`, distinct from an outage
+    (`unavailable`): it is not a failed check and injects no card or citation."""
+    swap_engine(client, make_deps(employer=FakeEmployerTool(found=False)))
+    body = client.post("/eligibility/check", json=payload(employer_siren="123456789")).json()
+    check = next(c for c in body["checks"] if c["name"] == "employer")
+    assert check["status"] == "not_listed"
+    assert check["data"]["found"] is False
+    assert check["data"]["siren"] == "123456789"
+    # A missing registry entry is neutral evidence, not a disqualification.
+    assert body["verdict"] != "ineligible"
+    # The empty lookup must not leak a card or citation into the summary.
+    assert all(c["ref"] != "tool:lookup_employer" for c in body["citations"])
+    assert "Entreprise fictive" not in body["summary"]
+
+
+def test_employer_outage_degrades_to_unavailable(client: TestClient) -> None:
+    swap_engine(client, make_deps(employer=FakeEmployerTool(unavailable=True)))
+    body = client.post("/eligibility/check", json=payload(employer_siren="123456789")).json()
+    check = next(c for c in body["checks"] if c["name"] == "employer")
+    assert check["status"] == "unavailable"
+    assert check["data"] == {}
+    assert body["verdict"] != "ineligible"
 
 
 def test_without_siren_the_employer_check_is_skipped(client: TestClient) -> None:

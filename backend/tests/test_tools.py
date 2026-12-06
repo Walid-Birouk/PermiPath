@@ -198,12 +198,76 @@ def test_employer_tool_projects_allowlisted_fields_and_strips_injection() -> Non
     # 14-digit SIRET with spaces normalises to canonical 9-digit SIREN.
     out = tool.execute(EmployerLookupInput(query="123 456 789 00012"))
     assert out is not None
+    assert out.card["found"] is True
     assert out.card["siren"] == "123456789"
     assert out.card["is_active"] is True
     assert out.card["is_jei"] is True
     assert out.card["idcc_list"] == ["1486"]
     assert "<system>" not in out.card["nom_complet"]
     assert out.source_url == "https://annuaire-entreprises.data.gouv.fr/entreprise/123456789"
+    assert len(out.facts) == 1
+
+
+def test_employer_tool_empty_results_is_a_cached_negative_lookup() -> None:
+    """HTTP 200 with `results: []` is a valid negative lookup (`found=False`), not an
+    outage: it returns a card-less ToolOutput and is cached like any other result."""
+    calls: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        calls.append(request)
+        return httpx2.Response(200, json={"results": []})
+
+    http = httpx2.Client(
+        base_url="https://recherche-entreprises.api.gouv.fr",
+        transport=httpx2.MockTransport(handler),
+    )
+    tool = EmployerLookupTool(client=EntreprisesClient(http=http), now_fn=lambda: NOW)
+    out = tool.execute(EmployerLookupInput(query="123456789"))
+    assert out is not None
+    assert out.card["found"] is False
+    assert out.card["query"] == "123456789"
+    assert out.card["siren"] == "123456789"
+    assert out.card["source_url"] == "https://recherche-entreprises.api.gouv.fr"
+    assert out.facts == ()
+    # The negative result is cached: a second lookup must not hit the API again.
+    out2 = tool.execute(EmployerLookupInput(query="123456789"))
+    assert out2 is not None
+    assert out2.card["found"] is False
+    assert len(calls) == 1
+
+
+def test_employer_tool_negative_lookup_without_siren_omits_it() -> None:
+    http = httpx2.Client(
+        base_url="https://recherche-entreprises.api.gouv.fr",
+        transport=httpx2.MockTransport(lambda _: httpx2.Response(200, json={"results": []})),
+    )
+    tool = EmployerLookupTool(client=EntreprisesClient(http=http), now_fn=lambda: NOW)
+    out = tool.execute(EmployerLookupInput(query="Société inexistante"))
+    assert out is not None
+    assert out.card["found"] is False
+    assert "siren" not in out.card
+    assert out.facts == ()
+
+
+def test_employer_tool_degrades_to_none_on_http_500_and_timeout() -> None:
+    """HTTP/transport errors raise `ToolError` inside the executor and degrade to `None`
+    (status `unavailable` downstream), never to `found=False`."""
+    http_500 = httpx2.Client(
+        base_url="https://recherche-entreprises.api.gouv.fr",
+        transport=httpx2.MockTransport(lambda _: httpx2.Response(500)),
+    )
+    tool = EmployerLookupTool(client=EntreprisesClient(http=http_500), now_fn=lambda: NOW)
+    assert tool.execute(EmployerLookupInput(query="123456789")) is None
+
+    def timeout(_: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ReadTimeout("timed out")
+
+    http_timeout = httpx2.Client(
+        base_url="https://recherche-entreprises.api.gouv.fr",
+        transport=httpx2.MockTransport(timeout),
+    )
+    tool2 = EmployerLookupTool(client=EntreprisesClient(http=http_timeout), now_fn=lambda: NOW)
+    assert tool2.execute(EmployerLookupInput(query="123456789")) is None
 
 
 def test_tension_tool_and_csv_parser(tmp_path: Path) -> None:
