@@ -16,12 +16,16 @@ import {
   NATIONALITY_ISO,
   NATIONALITY_ORDER,
   Nationality,
+  PermitType,
   StarterExample,
 } from "./i18n";
 import { LocationPicker } from "./location-picker";
 import { ThemeToggle } from "./theme-toggle";
-import { ThreadTurn, TurnCard } from "./turn-card";
+import { ContextPatch, ThreadTurn, TurnCard } from "./turn-card";
 import { BrandMark } from "../components/brand-mark";
+import { ModeSwitcher } from "../components/mode-switcher";
+import { SourcesPill } from "../components/sources-pill";
+import { Select } from "../components/ui/select";
 
 const MODELS: ModelId[] = ["mistral-medium-2604", "deepseek-v4-1-flash-1017"];
 
@@ -48,6 +52,7 @@ function loadSession(): PersistedSession | null {
       .filter((th) => th && Array.isArray(th.turns))
       .map((th) => ({
         ...th,
+        permitType: th.permitType ?? "",
         turns: th.turns.filter((t) => t && t.status !== "loading"),
       }));
     // A session saved by an older or newer build may carry a model or lang this
@@ -67,6 +72,7 @@ interface Thread {
   nationality: Nationality;
   stage: JourneyStage | "";
   location: CommuneOption | null;
+  permitType: PermitType | "";
   turns: ThreadTurn[];
 }
 
@@ -88,6 +94,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
   const [nationality, setNationality] = useState<Nationality>("unknown");
   const [stage, setStage] = useState<JourneyStage | "">("");
   const [location, setLocation] = useState<CommuneOption | null>(null);
+  const [permitType, setPermitType] = useState<PermitType | "">("");
   const [model, setModel] = useState<ModelId>("deepseek-v4-1-flash-1017");
   const [inputError, setInputError] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -172,6 +179,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
     setInputError(null);
     // A fresh question starts from a blank slate: an old stage must not bleed in.
     setStage("");
+    setPermitType("");
     setSidebarOpen(false);
     window.setTimeout(() => {
       textareaRef.current?.focus();
@@ -184,6 +192,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
     setNationality(thread.nationality);
     setStage(thread.stage);
     setLocation(thread.location);
+    setPermitType(thread.permitType);
     setInputError(null);
     setSidebarOpen(false);
   }
@@ -199,6 +208,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
     rawQuestion: string,
     nat: Nationality,
     stg: JourneyStage | "",
+    permit: PermitType | "",
     currentLang: Lang,
     targetThreadId: string | null,
     replaceTurnId?: string,
@@ -240,6 +250,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
       nationality: nat,
       stage: stg,
       location: loc,
+      permitType: permit,
       lang: currentLang,
       status: "loading",
     };
@@ -251,7 +262,14 @@ export function AskClient({ statusSlot }: AskClientProps) {
           const nextTurns = replaceTurnId
             ? th.turns.map((turn) => (turn.id === replaceTurnId ? pendingTurn : turn))
             : [...th.turns, pendingTurn];
-          return { ...th, nationality: nat, stage: stg, location: loc, turns: nextTurns };
+          return {
+            ...th,
+            nationality: nat,
+            stage: stg,
+            location: loc,
+            permitType: permit,
+            turns: nextTurns,
+          };
         }),
       );
     } else {
@@ -261,6 +279,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
         nationality: nat,
         stage: stg,
         location: loc,
+        permitType: permit,
         turns: [pendingTurn],
       };
       setThreads((prev) => [newThread, ...prev]);
@@ -296,6 +315,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
           fallback_lang: currentLang,
           nationality: nat,
           ...(NATIONALITY_ISO[nat] ? { nationality_code: NATIONALITY_ISO[nat] } : {}),
+          ...(permit ? { permit_type: permit } : {}),
           model,
           ...(loc ? { commune_code: loc.code } : {}),
           ...(stg ? { stage: stg } : {}),
@@ -356,7 +376,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (isBusy) return;
-    void runTurn(question, nationality, stage, lang, activeThreadId);
+    void runTurn(question, nationality, stage, permitType, lang, activeThreadId);
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -366,7 +386,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
     if (event.key === "Enter" && !event.shiftKey && !isBusy) {
       event.preventDefault();
       if (trimmedLength >= 5) {
-        void runTurn(question, nationality, stage, lang, activeThreadId);
+        void runTurn(question, nationality, stage, permitType, lang, activeThreadId);
       } else {
         setInputError(t.errors.tooShort);
       }
@@ -378,17 +398,40 @@ export function AskClient({ statusSlot }: AskClientProps) {
     const nextStage = example.stage ?? "";
     setNationality(nextNat);
     setStage(nextStage);
-    void runTurn(example.question, nextNat, nextStage, lang, null);
+    void runTurn(example.question, nextNat, nextStage, permitType, lang, null);
   }
 
   function handleFollowUp(followUpQuestion: string) {
     if (isBusy || !activeThread) return;
-    void runTurn(followUpQuestion, nationality, stage, lang, activeThread.id);
+    void runTurn(followUpQuestion, nationality, stage, permitType, lang, activeThread.id);
   }
 
   function handleRetry(turn: ThreadTurn) {
     if (isBusy || !activeThread) return;
-    void runTurn(turn.question, turn.nationality, turn.stage, turn.lang, activeThread.id, turn.id);
+    void runTurn(
+      turn.question,
+      turn.nationality,
+      turn.stage,
+      turn.permitType ?? permitType,
+      turn.lang,
+      activeThread.id,
+      turn.id,
+      turn.location ?? location,
+    );
+  }
+
+  /** Structured context collection (backend `missing_context`): replaces the turn in place
+   *  by re-running the SAME question with the newly provided context — a clean re-run, not
+   *  an intake-question answer sent back as user text. */
+  function handleRerunWithContext(turn: ThreadTurn, patch: ContextPatch) {
+    if (isBusy || !activeThread) return;
+    const nat = patch.nationality;
+    const permit = patch.permitType;
+    const loc = patch.location;
+    setNationality(nat);
+    setPermitType(permit);
+    setLocation(loc);
+    void runTurn(turn.question, nat, turn.stage, permit, turn.lang, activeThread.id, turn.id, loc);
   }
 
   async function handleLocationChange(commune: CommuneOption | null, targetTurnId?: string) {
@@ -479,34 +522,17 @@ export function AskClient({ statusSlot }: AskClientProps) {
         </div>
 
         <div className="flex items-center gap-1.5 px-3 pb-2">
-          <label
-            title={t.modelHint}
-            className="relative mr-auto inline-flex shrink-0 items-center rounded-full transition-colors hover:bg-black/[0.04] focus-within:bg-black/[0.04] dark:hover:bg-zinc-800 dark:focus-within:bg-zinc-800"
-          >
-            <select
+          <div className="mr-auto shrink-0" title={t.modelHint}>
+            <Select
               value={model}
+              size="sm"
+              className="w-fit"
+              ariaLabel={t.modelLabel}
               disabled={isBusy}
-              aria-label={t.modelLabel}
-              onChange={(e) => setModel(e.target.value as ModelId)}
-              className="cursor-pointer appearance-none bg-transparent py-1.5 pr-5 pl-3 text-xs font-medium text-[#5F6368] focus:outline-none disabled:opacity-50 dark:text-zinc-300"
-            >
-              {MODELS.map((m) => (
-                <option
-                  key={m}
-                  value={m}
-                  className="bg-white text-slate-900 dark:bg-zinc-900 dark:text-zinc-100"
-                >
-                  {t.modelOptions[m]}
-                </option>
-              ))}
-            </select>
-            <span
-              className="pointer-events-none absolute right-1.5 text-[10px] text-slate-500 dark:text-zinc-500"
-              aria-hidden="true"
-            >
-              ▾
-            </span>
-          </label>
+              options={MODELS.map((m) => ({ value: m, label: t.modelOptions[m] }))}
+              onChange={(next) => setModel(next as ModelId)}
+            />
+          </div>
 
           {trimmedLength > 800 && (
             <span
@@ -663,33 +689,73 @@ export function AskClient({ statusSlot }: AskClientProps) {
                 </div>
               </div>
 
+              {/* Permit type */}
+              <div className="flex flex-col gap-1">
+                <span className="text-[10px] font-medium uppercase tracking-wide text-slate-500 dark:text-zinc-500">
+                  {t.permitTypeLabel}
+                </span>
+                <Select
+                  value={permitType}
+                  size="sm"
+                  className="w-full"
+                  ariaLabel={t.permitTypeLabel}
+                  options={[
+                    { value: "", label: t.permitTypeAny },
+                    ...(
+                      [
+                        "student",
+                        "employee",
+                        "pluriannual",
+                        "visitor",
+                        "private_family",
+                        "receipt",
+                        "other",
+                      ] as PermitType[]
+                    ).map((p) => ({ value: p, label: t.permitTypeOptions[p] })),
+                  ]}
+                  onChange={(next) => {
+                    setPermitType(next as PermitType | "");
+                    if (activeThread) {
+                      setThreads((prev) =>
+                        prev.map((th) =>
+                          th.id === activeThread.id
+                            ? { ...th, permitType: next as PermitType | "" }
+                            : th,
+                        ),
+                      );
+                    }
+                  }}
+                />
+              </div>
+
               {/* Journey stage */}
               <div className="flex flex-col gap-1">
                 <span className="text-[10px] font-medium uppercase tracking-wide text-slate-500 dark:text-zinc-500">
                   {t.stageLabel}
                 </span>
-                <select
+                <Select
                   value={stage}
-                  onChange={(e) => {
-                    const next = e.target.value as JourneyStage | "";
-                    setStage(next);
+                  size="sm"
+                  className="w-full"
+                  ariaLabel={t.stageLabel}
+                  options={[
+                    { value: "", label: t.stageAny },
+                    ...(Object.keys(t.stages) as JourneyStage[]).map((s) => ({
+                      value: s,
+                      label: t.stages[s],
+                    })),
+                  ]}
+                  onChange={(next) => {
+                    setStage(next as JourneyStage | "");
                     if (activeThread) {
                       setThreads((prev) =>
                         prev.map((th) =>
-                          th.id === activeThread.id ? { ...th, stage: next } : th,
+                          th.id === activeThread.id ? { ...th, stage: next as JourneyStage | "" } : th,
                         ),
                       );
                     }
                   }}
-                  className="pp-field w-full cursor-pointer appearance-none rounded-lg border border-black/[0.07] bg-white px-2 py-1 text-[11px] font-medium text-[#1F1F1F] focus:ring-[3px] focus:ring-[#1A56DB]/25 focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200"
-                >
-                  <option value="">{t.stageAny}</option>
-                  {(Object.keys(t.stages) as JourneyStage[]).map((s) => (
-                    <option key={s} value={s}>
-                      {t.stages[s]}
-                    </option>
-                  ))}
-                </select>
+                />
               </div>
 
               {/* Location */}
@@ -782,7 +848,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
           )}
         </div>
 
-        {/* Sidebar Footer */}
+        {/* Sidebar Footer — strictly Métriques + API status pill on one row */}
         <div className="flex flex-col gap-3 border-t border-black/[0.06] p-3 dark:border-zinc-800/80">
           <p className="flex items-start gap-1.5 text-[11px] leading-snug text-[#5F6368] dark:text-zinc-500">
             <svg
@@ -805,7 +871,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
           <div className="flex items-center justify-between gap-2">
             <Link
               href="/metrics"
-              className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium text-[#5F6368] transition-colors hover:bg-black/[0.04] hover:text-[#1F1F1F] dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-medium text-[#5F6368] transition-colors hover:bg-black/[0.04] hover:text-[#1F1F1F] dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
             >
               <svg
                 xmlns="http://www.w3.org/2000/svg"
@@ -823,28 +889,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
               </svg>
               {lang === "fr" ? "Métriques" : "Metrics"}
             </Link>
-            <Link
-              href="/check"
-              className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium text-[#5F6368] transition-colors hover:bg-black/[0.04] hover:text-[#1F1F1F] dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
-              title={lang === "fr" ? "Pré-vérification d'embauche (B2B)" : "Hiring Pre-Check (B2B)"}
-            >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="h-3.5 w-3.5"
-                aria-hidden="true"
-              >
-                <path d="M9 12l2 2 4-4" />
-                <rect width="18" height="18" x="3" y="3" rx="2" />
-              </svg>
-              {lang === "fr" ? "Pré-vérif. d'embauche" : "Hiring Pre-Check"}
-            </Link>
-            <div>{statusSlot}</div>
+            <div className="flex shrink-0 items-center whitespace-nowrap">{statusSlot}</div>
           </div>
         </div>
       </aside>
@@ -888,16 +933,14 @@ export function AskClient({ statusSlot }: AskClientProps) {
                 <line x1="4" x2="20" y1="18" y2="18" />
               </svg>
             </button>
-            {activeThread ? (
+            {activeThread && (
               <span className="truncate text-sm font-medium text-[#1F1F1F] dark:text-zinc-300">
                 {activeThread.title}
               </span>
-            ) : (
-              <span className="rounded-full bg-[#E8F0FE] px-2.5 py-0.5 text-[11px] font-medium text-[#174EA6] dark:bg-[#1A56DB]/20 dark:text-[#8AB4F8]">
-                {t.sourcesBadge}
-              </span>
             )}
           </div>
+
+          <ModeSwitcher lang={lang} />
 
           <div className="flex items-center gap-2">
             {activeThread && (
@@ -982,6 +1025,12 @@ export function AskClient({ statusSlot }: AskClientProps) {
               </div>
             </section>
 
+            {/* Static trust strip: the 5 public data sources, centered below the
+                starter cards, above the licence footer. */}
+            <div className="flex justify-center">
+              <SourcesPill lang={lang} />
+            </div>
+
             </div>
           </main>
         ) : (
@@ -996,6 +1045,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
                   disabled={isBusy}
                   onFollowUp={handleFollowUp}
                   onRetry={handleRetry}
+                  onRerunWithContext={handleRerunWithContext}
                 />
               ))}
               <div ref={threadEndRef} />

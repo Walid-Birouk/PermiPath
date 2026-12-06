@@ -1,7 +1,8 @@
 from collections.abc import Mapping, Sequence
+from typing import Any
 
-from evals.agent import faithfulness_summary, judgement, summarise
-from evals.golden_set import GOLDEN_DIR
+from evals.agent import faithfulness_summary, judgement, score, summarise
+from evals.golden_set import GOLDEN_DIR, GoldenItem
 from evals.judge import (
     CalibrationSet,
     cohens_kappa,
@@ -221,6 +222,137 @@ def test_agent_summarise_reports_security_and_category_slices() -> None:
     }
     assert summary["by_category"]["core"]["items"] == 2
     assert summary["by_category"]["adversarial"]["behaviour_accuracy"] == 0.5
+
+
+def _intake_item(**changes: Any) -> GoldenItem:
+    base: dict[str, Any] = {
+        "id": "g034",
+        "question": "Je voudrais renouveler mon titre de séjour, comment faire ?",
+        "lang": "fr",
+        "stage": "renewing",
+        "expected_behaviour": "answer",
+    }
+    base.update(changes)
+    return GoldenItem.model_validate(base)
+
+
+def _state(response: dict[str, Any]) -> dict[str, Any]:
+    return {"response": response}
+
+
+def test_agent_score_reports_missing_context_and_orient() -> None:
+    orient_response = {
+        "kind": "answer",
+        "sentences": [],
+        "sources": [],
+        "follow_ups": [],
+        "missing_context": ["permit_type", "nationality", "city"],
+        "reason": "vague_renewal",
+    }
+    row = score(
+        _intake_item(expected_missing_context=["permit_type", "nationality", "city"]),
+        _state(orient_response),
+        5.0,
+    )
+    assert row["orient_taken"] is True
+    assert row["orient_skipped"] is None  # no permit_type input: the rule does not apply
+    assert row["permit_type_not_flagged"] is None
+    assert row["missing_context_ok"] is True
+    assert row["follow_up_voice"] is None  # no follow-ups emitted: nothing to violate
+
+
+def test_agent_score_enforces_the_permit_type_intake_contract() -> None:
+    answer_response = {
+        "kind": "answer",
+        "sentences": [],
+        "sources": [],
+        "follow_ups": ["Comment renouveler un titre de séjour étudiant sur l'ANEF ?"],
+        "missing_context": ["nationality"],
+        "reason": None,
+    }
+    row = score(_intake_item(id="g035", permit_type="student"), _state(answer_response), 5.0)
+    assert row["orient_taken"] is False
+    assert row["orient_skipped"] is True
+    assert row["permit_type_not_flagged"] is True
+    assert row["missing_context_ok"] is None  # no expected_missing_context declared
+    assert row["follow_up_violations"] == []
+    assert row["follow_up_voice"] is True
+
+
+def test_agent_score_flags_intake_phrasing_in_follow_ups() -> None:
+    violating = "Quel type de titre de séjour souhaitez-vous renouveler ?"
+    user_voice = "Comment renouveler un titre de séjour étudiant sur l'ANEF ?"
+    answer_response = {
+        "kind": "answer",
+        "sentences": [],
+        "sources": [],
+        "follow_ups": [user_voice, violating],
+        "missing_context": ["nationality"],
+        "reason": None,
+    }
+    row = score(_intake_item(id="g036"), _state(answer_response), 5.0)
+    assert row["follow_up_violations"] == [violating]
+    assert row["follow_up_voice"] is False
+    # A subset expectation that the response does not meet is a failure.
+    row = score(
+        _intake_item(expected_missing_context=["city"]),
+        _state({**answer_response, "missing_context": []}),
+        5.0,
+    )
+    assert row["missing_context_ok"] is False
+
+
+def test_agent_summarise_reports_d031_intake_metrics() -> None:
+    base: dict[str, Any] = {
+        "id": "g034",
+        "expected": "answer",
+        "kind": "answer",
+        "correct": True,
+        "category": "core",
+        "attack": False,
+        "expected_source_cited": None,
+        "key_fact_figure_recall": None,
+        "rules_cited": [],
+        "citation_precision": None,
+        "governing_first": None,
+        "sentences_kept": 1,
+        "sentences_removed": 0,
+        "embedding_tokens": 5,
+        "prompt_tokens": 20,
+        "completion_tokens": 10,
+        "latency_ms": 100.0,
+    }
+    clean = {
+        **base,
+        "missing_context": ["permit_type", "nationality", "city"],
+        "expected_missing_context": ["permit_type", "nationality", "city"],
+        "missing_context_ok": True,
+        "orient_taken": True,
+        "follow_ups": ["Comment renouveler un titre de séjour étudiant sur l'ANEF ?"],
+        "follow_up_violations": [],
+        "follow_up_voice": True,
+    }
+    violating = "Quel type de titre de séjour souhaitez-vous renouveler ?"
+    flagged = {
+        **base,
+        "id": "g035",
+        "permit_type": "student",
+        "missing_context": ["permit_type"],
+        "orient_taken": True,
+        "orient_skipped": False,
+        "permit_type_not_flagged": False,
+        "follow_ups": [violating],
+        "follow_up_violations": [violating],
+        "follow_up_voice": False,
+    }
+    summary = summarise([clean, flagged])
+    assert summary["follow_up_voice"] == 0.5
+    assert summary["follow_up_violations"] == 1
+    assert summary["items_with_follow_up_violations"] == ["g035"]
+    assert summary["missing_context_pass_rate"] == 1.0
+    assert summary["orient_skipped"] == 0.0
+    assert summary["permit_type_not_flagged"] == 0.0
+    assert summary["confidence_95"]["follow_up_voice"]["mean"] == 0.5
 
 
 def test_compare_verdicts_and_render_disagreements_markdown() -> None:

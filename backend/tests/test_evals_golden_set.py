@@ -137,3 +137,59 @@ def test_v2_golden_set_and_unscoped_schema_rules() -> None:
                 expected_tools=["lookup_employer", "lookup_employer"],
             )
         )
+
+
+def test_permit_type_input_parses_and_is_constrained() -> None:
+    item = GoldenItem.model_validate(_item(permit_type="student"))
+    assert item.permit_type == "student"
+    assert item.intake_case
+    assert GoldenItem.model_validate(_item()).permit_type is None
+    with pytest.raises(ValidationError):
+        GoldenItem.model_validate(_item(permit_type="talent"))
+
+
+def test_expected_missing_context_parses_and_is_constrained() -> None:
+    item = GoldenItem.model_validate(
+        _item(expected_missing_context=["permit_type", "nationality", "city"])
+    )
+    assert item.expected_missing_context == ("permit_type", "nationality", "city")
+    assert item.intake_case
+    assert GoldenItem.model_validate(_item()).expected_missing_context == ()
+    with pytest.raises(ValidationError):
+        GoldenItem.model_validate(_item(expected_missing_context=["salary"]))
+    with pytest.raises(ValidationError, match="duplicate key"):
+        GoldenItem.model_validate(_item(expected_missing_context=["city", "city"]))
+
+
+def test_verified_intake_case_is_exempt_from_answer_ground_truth() -> None:
+    # A verified answer item that exercises the D-031 intake contract (expected_missing_context
+    # or permit_type) asserts response shape, not legal content: no must_cite/key_facts needed.
+    intake = GoldenItem.model_validate(
+        _item(verified_by="test", verified_at="2026-01-01", expected_missing_context=["city"])
+    )
+    assert intake.verified
+    assert GoldenItem.model_validate(
+        _item(verified_by="test", verified_at="2026-01-01", permit_type="student")
+    ).verified
+    # Without the intake contract the ground-truth rule still applies.
+    with pytest.raises(ValidationError, match="must_cite and key_facts"):
+        GoldenItem.model_validate(_item(verified_by="test", verified_at="2026-01-01"))
+
+
+def test_golden_set_has_the_d031_intake_cases() -> None:
+    golden = load_golden_set(set_path("golden"))
+    by_id = {item.id: item for item in golden.items}
+    assert [i.id for i in golden.items[-3:]] == ["g034", "g035", "g036"]
+    g034, g035, g036 = (by_id[i] for i in ("g034", "g035", "g036"))
+    # Vague renewal with no context: all three keys must be flagged; still a draft (owner
+    # flips verified_by/verified_at).
+    assert set(g034.expected_missing_context) == {"permit_type", "nationality", "city"}
+    assert g034.permit_type is None
+    # Same question with an explicit permit_type input: skips orient, permit_type never asked.
+    assert g035.permit_type == "student"
+    assert g035.expected_missing_context == ()
+    assert g035.question == g034.question
+    # Renewal/work question with an unstated nationality: user-voice follow-ups only
+    # (asserted by the follow_up_voice metric on every emitted follow-up).
+    assert g036.nationality == "any"
+    assert not any(item.verified for item in (g034, g035, g036))

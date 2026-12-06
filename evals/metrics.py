@@ -1,4 +1,5 @@
-"""Retrieval metrics over a ranked list of retrieved chunks, at source level.
+"""Deterministic eval metrics: retrieval metrics over a ranked list of retrieved chunks, at
+source level, and the user-voice check on answer follow-ups (D-031).
 
 A source is cited when any of its chunks is retrieved, so chunk hits are first reduced to the
 ordered list of distinct sources. Ranks are 1-based. A metric that does not apply to an item
@@ -7,9 +8,40 @@ ordered list of distinct sources. Ranks are 1-based. A metric that does not appl
 
 import math
 import random
+import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from statistics import mean
+
+# D-031 §2: `follow_ups` are user voice — self-contained search queries a user could click.
+# Assistant-to-user intake/clarification phrasing is forbidden there (context collection
+# happens in the answer prose or through `missing_context`), so these patterns flag a
+# follow-up that reads as the assistant interviewing the user.
+INTAKE_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
+    re.compile(pattern, re.IGNORECASE)
+    for pattern in (
+        r"quel type de titre",
+        r"de quelle nationalit[ée]",
+        r"quelle est votre",
+        r"souhaitez[- ]vous",
+        r"pouvez[- ]vous pr[ée]ciser",
+        r"dans quelle ville",
+        r"what type of permit",
+        r"what is your nationality",
+        r"which city do you",
+        r"could you specify",
+    )
+)
+
+
+def intake_phrasing(follow_up: str) -> bool:
+    """True when a follow-up uses assistant-to-user intake/clarification phrasing (FR/EN)."""
+    return any(pattern.search(follow_up) for pattern in INTAKE_PATTERNS)
+
+
+def follow_up_voice_violations(follow_ups: Sequence[str]) -> list[str]:
+    """The follow-ups that break the user-voice rule (D-031 §2), in order."""
+    return [follow_up for follow_up in follow_ups if intake_phrasing(follow_up)]
 
 
 @dataclass(frozen=True)

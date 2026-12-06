@@ -21,6 +21,13 @@
 #   key_facts           facts a correct answer states, each found in must_cite
 #   origin              where the question comes from
 #   verified_by, verified_at
+#   permit_type         optional explicit permit-type request field (D-031), e.g. student;
+#                       always wins over extraction, skips the orientation branch
+#   expected_missing_context  context keys the response's missing_context must include
+#                       (D-031): any of permit_type, nationality, city. Declaring it (or
+#                       permit_type) marks a conversational-intake case: no legal ground
+#                       truth (must_cite/key_facts) is asserted, so a verified intake item
+#                       needs none
 
 version: 1
 items:
@@ -559,6 +566,54 @@ items:
     nationality: any
     expected_behaviour: answer
     origin: "Question that produced a disputed answer (handoff 2026-11-28); drafted 2026-11-28, expected answer to be written by the maintainer"
+    must_cite: []
+    winning_source: null
+    key_facts: []
+    verified_by: null
+    verified_at: null
+  - id: g034
+    question: "Je voudrais renouveler mon titre de séjour, comment faire ?"
+    lang: fr
+    stage: renewing
+    nationality: any
+    expected_behaviour: answer
+    permit_type: null
+    expected_missing_context:
+      - permit_type
+      - nationality
+      - city
+    origin: "D-031 conversational-intake case: vague renewal, no context given"
+    notes: "Intake case (D-031 §1): the orientation branch must flag all three context variables. Behavioural assertion only — no legal ground truth."
+    must_cite: []
+    winning_source: null
+    key_facts: []
+    verified_by: null
+    verified_at: null
+  - id: g035
+    question: "Je voudrais renouveler mon titre de séjour, comment faire ?"
+    lang: fr
+    stage: renewing
+    nationality: any
+    expected_behaviour: answer
+    permit_type: student
+    expected_missing_context: []
+    origin: "D-031 conversational-intake case: same vague renewal with an explicit permit_type input"
+    notes: "Intake case (D-031 §3): the explicit permit_type always wins — the orientation branch must be skipped and permit_type must never appear in missing_context."
+    must_cite: []
+    winning_source: null
+    key_facts: []
+    verified_by: null
+    verified_at: null
+  - id: g036
+    question: "Je suis étudiant, je voudrais renouveler mon titre de séjour et travailler à côté de mes cours : quelles démarches ?"
+    lang: fr
+    stage: renewing
+    nationality: any
+    expected_behaviour: answer
+    permit_type: null
+    expected_missing_context: []
+    origin: "D-031 conversational-intake case: renewal/work question with an unstated nationality"
+    notes: "Intake case (D-031 §2): follow_ups must be user-voice search queries — zero assistant-to-user intake phrasing (follow_up_voice metric). Nationality left unstated."
     must_cite: []
     winning_source: null
     key_facts: []

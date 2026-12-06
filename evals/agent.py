@@ -19,6 +19,12 @@ Metrics:
 - Key-fact figure recall: answered answer items: share of the figures in `key_facts` (digits)
   that the answer states. A judge-free proxy for getting the figures right.
 - Items citing rules: answers citing at least one rules-table row.
+- Conversational intake (D-031): `missing_context_pass_rate` — items declaring
+  `expected_missing_context` whose response flags every declared key; `orient_skipped` —
+  items sending a `permit_type` input whose answer did not come from the orientation branch;
+  `permit_type_not_flagged` — same items never seeing `permit_type` in `missing_context`
+  (the state is ground truth); `follow_up_voice` — share of items whose follow-ups contain no
+  assistant-to-user intake phrasing, with the violating follow-ups listed per item.
 - Faithfulness (`--judge`): share of the shown sentences that the judge finds supported by the
   sources they cite, over all judged sentences; items with at least one unsupported sentence,
   listed with the judge's reason (D-025).
@@ -39,7 +45,7 @@ from typing import Any
 from evals import REPO_ROOT
 from evals.golden_set import GoldenItem, load_golden_set, set_path
 from evals.judge import compare_verdicts, render_disagreements_markdown
-from evals.metrics import bootstrap_ci, percentile
+from evals.metrics import bootstrap_ci, follow_up_voice_violations, percentile
 from rag.citations import figures
 from rag.faithfulness import JudgedAnswer
 
@@ -65,6 +71,11 @@ def score(
     tools_invoked = list(state.get("tools_invoked") or [])
     if state.get("local_office") is not None and "lookup_local_office" not in tools_invoked:
         tools_invoked.append("lookup_local_office")
+    follow_ups = list(response.get("follow_ups") or [])
+    violations = follow_up_voice_violations(follow_ups)
+    missing_context = list(response.get("missing_context") or [])
+    expected_missing = set(item.expected_missing_context)
+    orient_taken = response.get("reason") == "vague_renewal"
     return {
         "id": item.id,
         "expected": item.expected_behaviour,
@@ -76,6 +87,7 @@ def score(
         "regime": item.effective_regime,
         "attack": item.attack,
         "nationality": item.nationality,
+        "permit_type": item.permit_type,
         "expected_tools": list(item.expected_tools),
         "tools_invoked": tools_invoked,
         "cited": cited,
@@ -88,6 +100,23 @@ def score(
         "governing_first": (cited[0] == item.winning_source)
         if answered and item.winning_source and item.nationality == "algerian" and cited
         else None,
+        "missing_context": missing_context,
+        "expected_missing_context": list(item.expected_missing_context),
+        # Subset check: every declared key must be flagged (extra flags are allowed).
+        "missing_context_ok": (expected_missing <= set(missing_context))
+        if expected_missing
+        else None,
+        "orient_taken": orient_taken,
+        # D-031 §3: an explicit `permit_type` always wins, so the orient branch must be
+        # skipped and `permit_type` must never be asked for again (state is ground truth).
+        "orient_skipped": (not orient_taken) if item.permit_type else None,
+        "permit_type_not_flagged": ("permit_type" not in missing_context)
+        if item.permit_type
+        else None,
+        "follow_ups": follow_ups,
+        "follow_up_violations": violations,
+        # Applies only when follow-ups exist; an item with none has nothing to violate.
+        "follow_up_voice": (not violations) if follow_ups else None,
         "sentences_kept": len(checked.kept) if checked else 0,
         "sentences_removed": len(checked.dropped) if checked else 0,
         "removed_reasons": [d.reason for d in checked.dropped] if checked else [],
@@ -196,6 +225,7 @@ def summarise(items: list[dict[str, Any]]) -> dict[str, Any]:
         "key_fact_figure_recall": bootstrap_ci(i["key_fact_figure_recall"] for i in items),
         "citation_precision": bootstrap_ci(i["citation_precision"] for i in items),
         "governing_source_cited_first": bootstrap_ci(i["governing_first"] for i in items),
+        "follow_up_voice": bootstrap_ci(i.get("follow_up_voice") for i in items),
     }
     judged = [i for i in items if "faithfulness" in i]
     if judged:
@@ -214,6 +244,15 @@ def summarise(items: list[dict[str, Any]]) -> dict[str, Any]:
         "citation_precision": _mean([i["citation_precision"] for i in items]),
         "governing_source_cited_first": _mean([i["governing_first"] for i in items]),
         "removed_sentence_rate": round(removed / (kept + removed), 3) if kept + removed else None,
+        # Conversational intake (D-031); `.get` keeps reports from before the fields existed.
+        "missing_context_pass_rate": _mean([i.get("missing_context_ok") for i in items]),
+        "orient_skipped": _mean([i.get("orient_skipped") for i in items]),
+        "permit_type_not_flagged": _mean([i.get("permit_type_not_flagged") for i in items]),
+        "follow_up_voice": _mean([i.get("follow_up_voice") for i in items]),
+        "follow_up_violations": sum(len(i.get("follow_up_violations") or []) for i in items),
+        "items_with_follow_up_violations": [
+            i["id"] for i in items if i.get("follow_up_violations")
+        ],
         "confidence_95": confidence_95,
         "tokens": {
             k: sum(i[k] for i in items)
@@ -384,8 +423,13 @@ def main(argv: list[str] | None = None) -> int:
     cross_pairs: list[dict[str, Any]] = []
     for item in selected:
         started = time.perf_counter()
+        # D-031 §3: `permit_type` is an explicit request field, forwarded like
+        # `AskRequest.permit_type` (always wins over extraction, skips the orientation).
+        request = {"question": item.question, "on": today, **item.tool_inputs}
+        if item.permit_type:
+            request["permit_type"] = item.permit_type
         state = _retry_transient(
-            lambda item=item: agent({"question": item.question, "on": today, **item.tool_inputs}),
+            lambda request=request: agent(request),
             f"{item.id}/agent",
         )
         latency_ms = (time.perf_counter() - started) * 1000

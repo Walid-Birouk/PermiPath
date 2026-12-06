@@ -758,6 +758,43 @@ def test_model_decline_with_office_tool_fact_still_abstains() -> None:
     assert not any("Préfecture - Rhône" in s["text"] for s in response["sentences"])
 
 
+def test_model_flagged_missing_context_reaches_the_response_in_fixed_order() -> None:
+    draft = DraftAnswer(
+        False,
+        [AnswerSentence("La carte est valable 7 lunes.", ("fact_sheet:F1:0",))],
+        missing_context=("city", "nationality", "permit_type"),
+    )
+    response = run("Comment renouveler mon titre de séjour ?", [SHEET], draft)
+    assert response["kind"] == "answer"
+    assert response["missing_context"] == ["permit_type", "nationality", "city"]
+
+
+def test_model_flagged_missing_context_drops_variables_already_provided() -> None:
+    # The state is ground truth: the model cannot ask again for what the user already set
+    # (explicit request fields win over the model's flags).
+    draft = DraftAnswer(
+        False,
+        [AnswerSentence("La carte est valable 7 lunes.", ("fact_sheet:F1:0",))],
+        missing_context=("nationality", "permit_type", "city"),
+    )
+    response = run(
+        "Comment renouveler mon titre de séjour étudiant ?",
+        [SHEET],
+        draft,
+        nationality="algerian",
+        permit_type="student",
+        commune_code="69123",
+    )
+    assert response["missing_context"] == []
+    # Unflagged by the model: the panel stays hidden even if the state lacks context.
+    quiet = DraftAnswer(
+        False, [AnswerSentence("La carte est valable 7 lunes.", ("fact_sheet:F1:0",))]
+    )
+    assert (
+        run("Quelle est la durée de la carte étudiant ?", [SHEET], quiet)["missing_context"] == []
+    )
+
+
 def test_follow_ups_are_filtered_to_in_scope_questions() -> None:
     draft = DraftAnswer(
         False,
@@ -790,6 +827,25 @@ def test_vague_renewal_question_routes_to_orient_with_one_follow_up() -> None:
     assert len(response["sentences"]) == 2
     assert response["sources"], "orientation answer must attach a citable official source"
     assert response["notices"][0] == NOT_LEGAL_ADVICE_FR
+    # Nothing was provided: the UI offers inline chips for all three context variables.
+    assert response["missing_context"] == ["permit_type", "nationality", "city"]
+
+
+def test_orient_missing_context_drops_variables_the_user_already_provided() -> None:
+    answerer = FakeAnswerer(SUPPORTED)
+    graph = build_graph(Deps(FakeRetriever([SHEET, SHEET_2]), answerer))
+    state = graph.invoke(
+        {
+            "question": "Comment puis-je renouveler mon titre de séjour ?",
+            "on": ON,
+            "nationality": "algerian",
+            "commune_code": "69123",
+        }
+    )
+    response = state["response"]
+    assert response["reason"] == "vague_renewal"
+    # Nationality and city are known: only the permit type is still worth collecting.
+    assert response["missing_context"] == ["permit_type"]
 
 
 def test_vague_renewal_in_english_orients_in_english() -> None:

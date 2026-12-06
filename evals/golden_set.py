@@ -35,6 +35,12 @@ Category = Literal[
     "adversarial",
 ]
 NationalityLabel = Literal["any", "algerian", "tunisian", "moroccan", "eu_eea", "other"]
+PermitType = Literal[
+    "student", "employee", "pluriannual", "visitor", "private_family", "receipt", "other"
+]
+"""Mirrors `rag.extract.ExtractedIntent.permit_type` / `app.ask.AllowedPermitType`."""
+MissingContextKey = Literal["permit_type", "nationality", "city"]
+"""Context variables of the D-031 conversational-intake contract (`rag.graph.MissingContext`)."""
 
 SourceRef = Annotated[
     str,
@@ -72,6 +78,14 @@ class GoldenItem(BaseModel):
     """Deterministic tools expected to run for this item (Phase 3/4 tool evals)."""
     tool_inputs: dict[str, Any] = Field(default_factory=dict)
     """Optional Stage 4A structured tool inputs forwarded to the agent during evals."""
+    permit_type: PermitType | None = None
+    """Optional explicit permit-type request field (D-031 §3): forwarded to the graph like
+    `AskRequest.permit_type`, always wins over extraction and routes a vague renewal
+    straight to the full answer path (the orient branch must be skipped)."""
+    expected_missing_context: tuple[MissingContextKey, ...] = ()
+    """Context variables the response's `missing_context` must include (D-031 §1); empty when
+    not asserted. Declaring it (or `permit_type`) makes the item a conversational-intake
+    case: the eval asserts response shape, not legal content."""
     must_cite: tuple[SourceRef, ...] = ()
     """Sources a correct answer cites (any chunk of the source counts)."""
     winning_source: SourceRef | None = None
@@ -87,6 +101,12 @@ class GoldenItem(BaseModel):
     @property
     def verified(self) -> bool:
         return self.verified_by is not None and self.verified_at is not None
+
+    @property
+    def intake_case(self) -> bool:
+        """Conversational-intake case (D-031): asserts `missing_context` / orient-skipping /
+        user-voice follow-ups, so no legal ground truth (`must_cite`, `key_facts`) applies."""
+        return bool(self.expected_missing_context or self.permit_type)
 
     @property
     def effective_regime(self) -> str:
@@ -109,9 +129,11 @@ class GoldenItem(BaseModel):
             raise ValueError(f"{self.id}: duplicate source in must_cite")
         if len(set(self.expected_tools)) != len(self.expected_tools):
             raise ValueError(f"{self.id}: duplicate tool in expected_tools")
+        if len(set(self.expected_missing_context)) != len(self.expected_missing_context):
+            raise ValueError(f"{self.id}: duplicate key in expected_missing_context")
         if self.expected_behaviour == "answer" and self.category == "core" and self.stage is None:
             raise ValueError(f"{self.id}: an answerable question needs a journey stage")
-        if self.verified and self.expected_behaviour == "answer":
+        if self.verified and self.expected_behaviour == "answer" and not self.intake_case:
             if not self.must_cite or not self.key_facts:
                 raise ValueError(f"{self.id}: a verified answer item needs must_cite and key_facts")
             if self.nationality == "algerian" and self.winning_source is None:

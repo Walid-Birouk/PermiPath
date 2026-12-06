@@ -51,6 +51,23 @@ def test_ids_are_cleaned_and_usage_is_read() -> None:
     assert (draft.prompt_tokens, draft.completion_tokens) == (12, 3)
 
 
+def test_missing_context_defaults_empty_and_survives_to_draft() -> None:
+    structured = StructuredAnswer.model_validate(
+        {
+            "declined": False,
+            "sentences": [{"text": "Une phrase.", "source_ids": ["S1"]}],
+            "missing_context": ["nationality", "permit_type", "city"],
+        }
+    )
+    assert to_draft(structured).missing_context == ("nationality", "permit_type", "city")
+    # A declined answer collects no context (the abstain path never shows the chips).
+    declined = StructuredAnswer.model_validate(
+        {"declined": True, "sentences": [], "missing_context": ["nationality"]}
+    )
+    assert to_draft(declined).missing_context == ()
+    assert to_draft(StructuredAnswer.model_validate({"declined": False})).missing_context == ()
+
+
 def test_prompt_lists_sources_and_precedence_instruction() -> None:
     assert PROMPT_PATH.exists()
     agreement = render_prompt("Q ?", "en", [CHUNK], PrecedenceDecision("agreement", "rights"))
@@ -61,6 +78,11 @@ def test_prompt_lists_sources_and_precedence_instruction() -> None:
     general = render_prompt("Q ?", "fr", [CHUNK], PrecedenceDecision("general", None))
     assert "Franco-Algerian agreement" not in general and "about procedure" not in general
     assert "keep every condition, scope limit and prerequisite" in general
+    # The follow-up chips send the text as the user's next message: they must read as
+    # user-voice questions, never as the assistant asking for context.
+    assert "written in user voice" in general
+    assert "MUST NEVER contain assistant-to-user intake" in general
+    assert '"nationality", "permit_type", "city"' in general
 
 
 def test_procedure_question_without_regime_gets_the_general_instruction() -> None:
