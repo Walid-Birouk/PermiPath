@@ -10,6 +10,8 @@ import {
   type Lang,
 } from "../../lib/eligibility";
 import { BrandMark } from "../brand-mark";
+import { ModeSwitcher } from "../mode-switcher";
+import { SourcesPill } from "../sources-pill";
 import { ThemeToggle } from "../../app/theme-toggle";
 import { CHECK_COPY } from "./check-i18n";
 import { CheckForm } from "./CheckForm";
@@ -104,6 +106,8 @@ export function CheckClient() {
           </span>
         </div>
 
+        <ModeSwitcher lang={lang} />
+
         <div className="flex items-center gap-2">
           <div
             role="group"
@@ -130,11 +134,13 @@ export function CheckClient() {
         </div>
       </header>
 
-      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-8 px-4 py-10 sm:px-6 sm:py-14">
+      {/* Wider canvas for the 2-column compliance brief; the form itself stays
+          in a focused column so inputs never stretch too wide. */}
+      <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-8 px-4 py-10 sm:px-6 sm:py-14">
         {!response && (
-          <div className="flex flex-col gap-3 text-center">
+          <div className="mx-auto flex w-full max-w-2xl flex-col gap-3 text-center">
             <h1 className="text-2xl font-medium tracking-[-0.02em] text-[#1F1F1F] sm:text-[28px] dark:text-zinc-50">
-              {copy.headerTitle}
+              {copy.heroTitle}
             </h1>
             <p className="text-sm leading-relaxed text-[#5F6368] dark:text-zinc-400">
               {copy.tagline}
@@ -145,7 +151,7 @@ export function CheckClient() {
         {error && (
           <p
             role="alert"
-            className="rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300"
+            className="mx-auto w-full max-w-2xl rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300"
           >
             {error}
           </p>
@@ -162,7 +168,13 @@ export function CheckClient() {
             }}
           />
         ) : (
-          <CheckForm key={formKey} lang={lang} copy={copy} disabled={busy} onSubmit={handleSubmit} />
+          <div className="mx-auto flex w-full max-w-2xl flex-col items-center gap-6">
+            <div className="w-full">
+              <CheckForm key={formKey} lang={lang} copy={copy} disabled={busy} onSubmit={handleSubmit} />
+            </div>
+            {/* Static trust strip of the 5 public data sources, below the form */}
+            <SourcesPill lang={lang} />
+          </div>
         )}
       </main>
 

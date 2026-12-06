@@ -44,6 +44,7 @@ from app.schemas.eligibility import (
     EligibilityRequest,
     EligibilityResponse,
     RegimeOut,
+    SummarySentenceOut,
     Verdict,
 )
 from guardrails.pii import scrub_pii
@@ -246,20 +247,25 @@ def _verdict(
     return "conditional"
 
 
-def _summary_citations(
+def _cited_summary(
     checked: CheckedAnswer,
     chunks: list[RetrievedChunk],
     rules: list[RuleRow],
     tool_outputs: list[ToolOutput],
     on: date,
-) -> list[CitationOut]:
-    """Article-level sources of the kept sentences, numbered in order of first citation."""
+) -> tuple[list[CitationOut], list[SummarySentenceOut], str]:
+    """Article-level sources of the kept sentences, numbered in order of first citation,
+    plus the per-sentence structure (`text` + the 1-based numbers of its sources) and the
+    flat `summary` with matching inline `[n]` markers for backwards compatibility —
+    every number maps 1:1 to `citations`, so the UI can render clickable badges."""
     by_id = {c.id: c for c in chunks}
     by_rule = {r.ref: r for r in rules}
     tool_by_fact = {f"tool:{f.id}": (f, o.tool_name) for o in tool_outputs for f in o.facts}
     numbers: dict[str, int] = {}
     out: list[CitationOut] = []
+    sentence_numbers: list[list[int]] = []
     for sentence in checked.kept:
+        seen_in_sentence: dict[int, None] = {}
         for cited in sentence.chunk_ids:
             rule = by_rule.get(cited)
             tool_entry = tool_by_fact.get(cited)
@@ -307,7 +313,19 @@ def _summary_citations(
                         rule=rule_id,
                     )
                 )
-    return out
+            seen_in_sentence[numbers[ref]] = None
+        sentence_numbers.append(sorted(seen_in_sentence))
+    sentences = [
+        SummarySentenceOut(text=sentence.text, citations=nums)
+        for sentence, nums in zip(checked.kept, sentence_numbers, strict=True)
+    ]
+    parts = [
+        f"{s.text} {markers}".rstrip()
+        if (markers := "".join(f"[{n}]" for n in s.citations))
+        else s.text
+        for s in sentences
+    ]
+    return out, sentences, " ".join(parts)
 
 
 def _tool_fact_fallback(tool_facts: list[ToolFact]) -> list[AnswerSentence]:
@@ -401,7 +419,9 @@ def run_check(deps: EligibilityDeps, request: EligibilityRequest, on: date) -> C
     if not checked.kept and tool_facts and not draft.declined:
         checked = check(_tool_fact_fallback(tool_facts), citable)
 
-    citations = _summary_citations(checked, found.chunks, rules, tool_outputs, on)
+    citations, summary_sentences, summary = _cited_summary(
+        checked, found.chunks, rules, tool_outputs, on
+    )
     if verdict == "eligible" and regime.exclusivity != "eu_free_movement" and not citations:
         # Ungrounded eligibility is never returned (rule 2): if the model declined or the
         # citation gate dropped every sentence, the check cannot justify `eligible`.
@@ -412,7 +432,8 @@ def run_check(deps: EligibilityDeps, request: EligibilityRequest, on: date) -> C
         recommended_permit=recommended,
         non_applicable_permits=non_applicable,
         checks=[checks["salary"], checks["tension"], checks["employer"], checks["local_office"]],
-        summary=" ".join(s.text for s in checked.kept),
+        summary=summary,
+        summary_sentences=summary_sentences,
         citations=citations,
         in_force_as_of=on.isoformat(),
         disclaimer=notice("not_legal_advice", request.lang),

@@ -79,10 +79,10 @@ export function NationalitySelect({ lang, copy, value, invalid, onChange }: Nati
   return (
     <div ref={rootRef} className="relative">
       <div
-        className={`pp-field flex items-center gap-2 rounded-xl border bg-white px-3 py-2 focus-within:ring-[3px] focus-within:ring-[#1A56DB]/25 dark:bg-zinc-950 ${
+        className={`pp-field flex h-11 items-center gap-2 rounded-xl border bg-white pl-3 pr-3 focus-within:border-[#1A56DB] focus-within:ring-[3px] focus-within:ring-[#1A56DB]/25 focus-within:outline-none dark:bg-zinc-950 ${
           invalid
             ? "border-red-500/70"
-            : "border-black/[0.07] dark:border-zinc-700"
+            : "border-black/10 dark:border-white/10"
         }`}
       >
         <input
@@ -110,7 +110,7 @@ export function NationalitySelect({ lang, copy, value, invalid, onChange }: Nati
           className="w-full bg-transparent text-sm text-[#1F1F1F] placeholder:text-[#5F6368] focus:outline-none dark:text-zinc-100 dark:placeholder:text-zinc-500"
         />
         {value && !open && (
-          <span className="shrink-0 rounded-md bg-black/[0.05] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#5F6368] dark:bg-zinc-800 dark:text-zinc-400">
+          <span className="shrink-0 rounded-full bg-black/[0.05] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#5F6368] dark:bg-zinc-800 dark:text-zinc-400">
             {value}
           </span>
         )}
@@ -120,7 +120,7 @@ export function NationalitySelect({ lang, copy, value, invalid, onChange }: Nati
         <ul
           id={listboxId}
           role="listbox"
-          className="absolute z-30 mt-1.5 max-h-64 w-full overflow-y-auto rounded-xl border border-black/[0.07] bg-white py-1 shadow-lg dark:border-zinc-700 dark:bg-zinc-900"
+          className="absolute z-30 mt-2 max-h-64 w-full overflow-y-auto rounded-2xl border border-black/[0.08] bg-white py-1.5 shadow-lg dark:border-zinc-700 dark:bg-zinc-900"
         >
           {options.length === 0 && (
             <li className="px-3 py-2 text-xs text-[#5F6368] dark:text-zinc-500">

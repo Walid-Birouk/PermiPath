@@ -45,6 +45,9 @@ services:
       dockerfile: ../infra/frontend.Dockerfile
     environment:
       API_URL: http://backend:8000
+      # Server-only proxy target and brand key for /api/check (never NEXT_PUBLIC_*).
+      BACKEND_URL: http://backend:8000
+      PERMIPATH_API_KEY: ${PERMIPATH_API_KEY}
     ports:
       - "3000:3000"
     volumes:

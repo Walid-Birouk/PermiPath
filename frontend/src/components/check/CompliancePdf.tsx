@@ -11,43 +11,181 @@
  *
  * Rule 6: every figure printed here comes from `response` (deterministic tool data and
  * cited sources) — nothing is hardcoded.
+ *
+ * Visual system: Google-inspired executive brief — 36pt margins, #1A56DB accent bar,
+ * #F8FAFC tinted cards, #E2E8F0 hairlines, uppercase letter-spaced section headers.
  */
 
 import { useState } from "react";
-import ReactPDF, { Document, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
+import ReactPDF, { Document, Link, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
 
-import { formatEur, type EligibilityResponse, type Lang } from "../../lib/eligibility";
+import {
+  formatEur,
+  isInternalCitationRef,
+  type CheckStatus,
+  type EligibilityResponse,
+  type Lang,
+} from "../../lib/eligibility";
 import { CHECK_COPY, permitLabel } from "./check-i18n";
 
+const BLUE = "#1A56DB";
+const CARD_BG = "#F8FAFC";
+const HAIRLINE = "#E2E8F0";
+const MUTED = "#64748B";
+const BODY = "#334155";
+const INK = "#0F172A";
+
 const styles = StyleSheet.create({
-  page: { paddingTop: 36, paddingBottom: 40, paddingHorizontal: 42, fontSize: 9, fontFamily: "Helvetica" },
-  brand: { fontSize: 9, fontFamily: "Helvetica-Bold", color: "#1a56db" },
-  title: { fontSize: 17, fontFamily: "Helvetica-Bold", marginTop: 2 },
-  subtitle: { fontSize: 9, color: "#5f6368", marginTop: 2 },
-  hr: { borderBottomWidth: 1, borderBottomColor: "#d9dce3", marginVertical: 10 },
-  section: { fontSize: 10, fontFamily: "Helvetica-Bold", marginBottom: 4, marginTop: 8 },
-  row: { flexDirection: "row", justifyContent: "space-between", marginBottom: 2 },
-  verdictBox: {
-    borderLeftWidth: 3,
-    paddingLeft: 8,
-    paddingVertical: 2,
+  page: {
+    paddingTop: 36,
+    paddingBottom: 56,
+    paddingHorizontal: 36,
+    fontSize: 9,
+    fontFamily: "Helvetica",
+    color: BODY,
+  },
+
+  // ---- Header: brand left, doc identity right (single occurrence of "PermiPath") ----
+  header: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "flex-start",
+    paddingBottom: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: HAIRLINE,
+  },
+  brand: { fontSize: 14, fontFamily: "Helvetica-Bold", color: BLUE },
+  headerRight: { flexDirection: "column", alignItems: "flex-end", maxWidth: 300 },
+  headerDoc: { fontSize: 9, fontFamily: "Helvetica-Bold", color: INK, textAlign: "right" },
+  headerDate: { fontSize: 8, color: MUTED, marginTop: 2 },
+  accentBar: { height: 3, backgroundColor: BLUE, borderRadius: 2, marginTop: 12 },
+
+  // ---- Section headers: uppercase, letter-spaced, muted ----
+  sectionHeader: {
+    fontSize: 8,
+    fontFamily: "Helvetica-Bold",
+    color: MUTED,
+    letterSpacing: 1.4,
+    marginTop: 18,
+    marginBottom: 8,
+  },
+
+  // ---- Verdict & regime summary card ----
+  summaryCard: {
+    backgroundColor: CARD_BG,
+    borderWidth: 1,
+    borderColor: HAIRLINE,
+    borderLeftWidth: 4,
+    borderRadius: 6,
+    padding: 14,
+  },
+  verdictBadge: {
+    alignSelf: "flex-start",
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: 999,
+  },
+  verdictBadgeText: { fontSize: 9, fontFamily: "Helvetica-Bold" },
+  verdictNote: { marginTop: 8, fontSize: 9, lineHeight: 1.45, color: BODY },
+  summaryDivider: { borderBottomWidth: 1, borderBottomColor: HAIRLINE, marginVertical: 10 },
+  summaryColumns: { flexDirection: "row", gap: 24 },
+  summaryColumn: { flex: 1, flexDirection: "column" },
+  summaryLabel: {
+    fontSize: 7,
+    fontFamily: "Helvetica-Bold",
+    color: MUTED,
+    letterSpacing: 1.2,
+    marginBottom: 3,
+  },
+  summaryValue: { fontSize: 10, fontFamily: "Helvetica-Bold", color: INK },
+  warnBox: {
+    backgroundColor: "#FFFBEB",
+    borderWidth: 1,
+    borderColor: "#FDE68A",
+    borderRadius: 4,
+    padding: 8,
+    marginTop: 10,
+  },
+  warnText: { fontSize: 8, lineHeight: 1.45, color: "#92400E" },
+
+  // ---- Deterministic checks: 2x2 grid of bordered cards ----
+  checksGrid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between" },
+  checkCard: {
+    width: "48.5%",
+    marginBottom: 9,
+    borderWidth: 1,
+    borderColor: HAIRLINE,
+    borderRadius: 6,
+    padding: 10,
+  },
+  checkHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
     marginBottom: 6,
   },
-  checkRow: { flexDirection: "row", marginBottom: 2 },
-  body: { lineHeight: 1.5, textAlign: "justify" },
-  citation: { marginBottom: 4 },
-  citationTitle: { fontFamily: "Helvetica-Bold" },
-  url: { color: "#1a56db", fontSize: 8 },
-  disclaimer: { marginTop: 10, fontSize: 8, color: "#5f6368" },
-  footer: { position: "absolute", bottom: 24, left: 42, right: 42, flexDirection: "row", justifyContent: "space-between", fontSize: 8, color: "#9aa0a6" },
+  checkTitle: { fontSize: 9, fontFamily: "Helvetica-Bold", color: INK },
+  statusPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+  },
+  statusPillText: { fontSize: 7.5, fontFamily: "Helvetica-Bold" },
+  checkLine: { fontSize: 8, color: BODY, lineHeight: 1.45, marginBottom: 2 },
+  checkNote: { fontSize: 8, color: MUTED, lineHeight: 1.45 },
+
+  // ---- Grounded summary & citations ----
+  body: { fontSize: 9, lineHeight: 1.45, textAlign: "justify", color: BODY },
+  citation: { marginBottom: 5 },
+  citationTitle: { fontSize: 8.5 },
+  citationMeta: { fontSize: 7.5, color: MUTED },
+  url: { fontSize: 7.5, color: BLUE, fontFamily: "Helvetica" },
+  disclaimer: {
+    marginTop: 12,
+    fontSize: 7.5,
+    color: MUTED,
+    lineHeight: 1.45,
+  },
+
+  // ---- Fixed footer ----
+  footer: {
+    position: "absolute",
+    bottom: 24,
+    left: 36,
+    right: 36,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    gap: 12,
+    fontSize: 7.5,
+    color: MUTED,
+    borderTopWidth: 1,
+    borderTopColor: HAIRLINE,
+    paddingTop: 6,
+  },
 });
 
-const VERDICT_COLOR: Record<EligibilityResponse["verdict"], string> = {
-  eligible: "#047857",
-  conditional: "#b45309",
-  ineligible: "#b91c1c",
-  needs_review: "#1a56db",
+const VERDICT_COLOR: Record<EligibilityResponse["verdict"], { tint: string; text: string }> = {
+  eligible: { tint: "#ECFDF5", text: "#047857" },
+  conditional: { tint: "#FFFBEB", text: "#B45309" },
+  ineligible: { tint: "#FEF2F2", text: "#B91C1C" },
+  needs_review: { tint: "#E8F0FE", text: "#1A56DB" },
 };
+
+const STATUS_PDF: Record<CheckStatus, { tint: string; text: string }> = {
+  pass: { tint: "#ECFDF5", text: "#047857" },
+  fail: { tint: "#FEF2F2", text: "#B91C1C" },
+  not_listed: { tint: "#F1F5F9", text: "#475569" },
+  unavailable: { tint: "#FFFBEB", text: "#B45309" },
+  skipped: { tint: "#F1F5F9", text: "#64748B" },
+};
+
+/** Neutral skipped note per check, mirroring the web cards (no "?" placeholders). */
+function skippedNote(checkName: string, lang: Lang): string | null {
+  const copy = CHECK_COPY[lang];
+  if (checkName === "employer") return copy.employerSkippedNote;
+  if (checkName === "local_office") return copy.officeSkippedNote;
+  return null;
+}
 
 function checkLines(check: EligibilityResponse["checks"][number], lang: Lang): string[] {
   const data = check.data as Record<string, unknown>;
@@ -78,7 +216,7 @@ function checkLines(check: EligibilityResponse["checks"][number], lang: Lang): s
     }
     if (str("job_label")) lines.push(str("job_label")!);
   } else if (check.name === "employer") {
-    if (str("nom_complet")) lines.push(`${str("nom_complet")!} (SIREN ${str("siren") ?? "?"})`);
+    if (str("nom_complet")) lines.push(`${str("nom_complet")!} (SIREN ${str("siren") ?? "—"})`);
     if (str("source_url")) lines.push(str("source_url")!);
   } else if (check.name === "local_office") {
     if (str("office_name")) lines.push(str("office_name")!);
@@ -90,75 +228,123 @@ function checkLines(check: EligibilityResponse["checks"][number], lang: Lang): s
 
 function PdfDocument({ response, lang }: { response: EligibilityResponse; lang: Lang }) {
   const copy = CHECK_COPY[lang];
+  const verdict = VERDICT_COLOR[response.verdict];
+  const docLabel = `${copy.pdf.title} · ${copy.headerTitle}`;
+
   return (
     <Document title={`${copy.pdf.title} — ${copy.pdf.subtitle}`} language={lang}>
       <Page size="A4" style={styles.page}>
-        <Text style={styles.brand}>PermiPath — {copy.pdf.subtitle}</Text>
-        <Text style={styles.title}>{copy.pdf.title}</Text>
-        <Text style={styles.subtitle}>
-          {copy.pdf.inForceLine} {response.in_force_as_of}
+        {/* Header — "PermiPath" appears exactly once, left; doc identity right */}
+        <View style={styles.header} fixed>
+          <Text style={styles.brand}>PermiPath</Text>
+          <View style={styles.headerRight}>
+            <Text style={styles.headerDoc}>{docLabel}</Text>
+            <Text style={styles.headerDate}>
+              {copy.pdf.inForceLine} {response.in_force_as_of}
+            </Text>
+          </View>
+        </View>
+        <View style={styles.accentBar} fixed />
+
+        {/* Verdict & regime card */}
+        <Text style={[styles.sectionHeader, { marginTop: 14 }]}>
+          {copy.pdf.sectionVerdict.toUpperCase()}
         </Text>
-        <View style={styles.hr} />
-
-        <Text style={styles.section}>{copy.pdf.sectionVerdict}</Text>
-        <View style={[styles.verdictBox, { borderLeftColor: VERDICT_COLOR[response.verdict] }]}>
-          <Text style={{ fontFamily: "Helvetica-Bold", fontSize: 12, color: VERDICT_COLOR[response.verdict] }}>
-            {copy.verdictLabels[response.verdict]}
-          </Text>
-        </View>
-        <View style={styles.row}>
-          <Text>{copy.pdf.regimeLine}</Text>
-          <Text style={{ fontFamily: "Helvetica-Bold" }}>{response.regime.label}</Text>
-        </View>
-        <View style={styles.row}>
-          <Text>{copy.pdf.recommendedLine}</Text>
-          <Text style={{ fontFamily: "Helvetica-Bold" }}>
-            {response.recommended_permit ? permitLabel(response.recommended_permit, lang) : "—"}
-          </Text>
-        </View>
-        {response.non_applicable_permits.length > 0 && (
-          <View style={[styles.row, { flexDirection: "column" }]}>
-            <Text>{copy.pdf.nonApplicableLine}</Text>
-            <Text>{response.non_applicable_permits.map((p) => permitLabel(p, lang)).join(", ")}</Text>
+        <View
+          style={[styles.summaryCard, { borderLeftColor: verdict.text }]}
+          wrap={false}
+        >
+          <View style={[styles.verdictBadge, { backgroundColor: verdict.tint }]}>
+            <Text style={[styles.verdictBadgeText, { color: verdict.text }]}>
+              {copy.verdictLabels[response.verdict]}
+            </Text>
           </View>
-        )}
+          <Text style={styles.verdictNote}>{copy.verdictNotes[response.verdict]}</Text>
 
-        <Text style={styles.section}>{copy.pdf.sectionChecks}</Text>
-        {response.checks.map((check) => (
-          <View key={check.name} style={{ marginBottom: 4 }}>
-            <View style={styles.checkRow}>
-              <Text style={{ fontFamily: "Helvetica-Bold" }}>{copy.checkTitles[check.name]}</Text>
-              <Text> — {copy.statusLabels[check.status]}</Text>
+          <View style={styles.summaryDivider} />
+          <View style={styles.summaryColumns}>
+            <View style={styles.summaryColumn}>
+              <Text style={styles.summaryLabel}>{copy.pdf.regimeLine.toUpperCase()}</Text>
+              <Text style={styles.summaryValue}>{response.regime.label}</Text>
             </View>
-            {checkLines(check, lang).map((line) => (
-              <Text key={line} style={{ marginLeft: 10, fontSize: 8 }}>
-                {line}
+            <View style={styles.summaryColumn}>
+              <Text style={styles.summaryLabel}>{copy.pdf.recommendedLine.toUpperCase()}</Text>
+              <Text style={styles.summaryValue}>
+                {response.recommended_permit ? permitLabel(response.recommended_permit, lang) : "—"}
               </Text>
-            ))}
+            </View>
           </View>
-        ))}
 
-        <Text style={styles.section}>{copy.pdf.sectionSummary}</Text>
+          {response.non_applicable_permits.length > 0 && (
+            <View style={styles.warnBox}>
+              <Text style={styles.warnText}>
+                {copy.nonApplicableWarning(
+                  response.non_applicable_permits.map((p) => permitLabel(p, lang)).join(" ; "),
+                )}
+              </Text>
+            </View>
+          )}
+        </View>
+
+        {/* Deterministic checks — 2x2 grid */}
+        <Text style={styles.sectionHeader}>{copy.pdf.sectionChecks.toUpperCase()}</Text>
+        <View style={styles.checksGrid}>
+          {response.checks.map((check) => {
+            const status = STATUS_PDF[check.status];
+            const note = check.status === "skipped" ? skippedNote(check.name, lang) : null;
+            return (
+              <View key={check.name} style={styles.checkCard} wrap={false}>
+                <View style={styles.checkHeader}>
+                  <Text style={styles.checkTitle}>{copy.checkTitles[check.name]}</Text>
+                  <View style={[styles.statusPill, { backgroundColor: status.tint }]}>
+                    <Text style={[styles.statusPillText, { color: status.text }]}>
+                      {copy.statusLabels[check.status]}
+                    </Text>
+                  </View>
+                </View>
+                {note !== null ? (
+                  <Text style={styles.checkNote}>{note}</Text>
+                ) : check.status === "unavailable" && check.name === "local_office" ? (
+                  <Text style={styles.checkNote}>{copy.unavailableNote}</Text>
+                ) : (
+                  checkLines(check, lang).map((line) => (
+                    <Text key={line} style={styles.checkLine}>
+                      {line}
+                    </Text>
+                  ))
+                )}
+              </View>
+            );
+          })}
+        </View>
+
+        {/* Grounded summary */}
+        <Text style={styles.sectionHeader}>{copy.pdf.sectionSummary.toUpperCase()}</Text>
         <Text style={styles.body}>{response.summary || copy.emptySummary}</Text>
 
-        <Text style={styles.section}>{copy.pdf.sectionCitations}</Text>
+        {/* Citations */}
+        <Text style={styles.sectionHeader}>{copy.pdf.sectionCitations.toUpperCase()}</Text>
         {response.citations.map((c) => (
           <View key={c.n} style={styles.citation} wrap={false}>
-            <Text>
-              <Text style={styles.citationTitle}>
-                [{c.n}] {c.ref}
+            <Text style={styles.citationTitle}>
+              {/* Internal storage ids (treaty:…, fact_sheet:…, tool:…) are never printed. */}
+              <Text style={{ fontFamily: "Helvetica-Bold" }}>
+                [{c.n}]{isInternalCitationRef(c.ref) ? "" : ` ${c.ref}`}
               </Text>
               {" — "}
               {c.title} ({copy.inForceDate} {c.in_force_date})
             </Text>
-            <Text style={styles.url}>{c.url}</Text>
+            <Link src={c.url} style={styles.url}>
+              {c.url}
+            </Link>
           </View>
         ))}
 
         <Text style={styles.disclaimer}>{response.disclaimer}</Text>
 
+        {/* Fixed bottom footer */}
         <View style={styles.footer} fixed>
-          <Text>{copy.licenceFooter}</Text>
+          <Text style={{ flex: 1 }}>{copy.licenceFooter}</Text>
           <Text
             render={({ pageNumber, totalPages }) =>
               `${copy.pdf.page} ${pageNumber} ${copy.pdf.of} ${totalPages}`
@@ -208,7 +394,7 @@ export default function CompliancePdfButton({
       type="button"
       onClick={handleClick}
       disabled={busy}
-      className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-black/[0.07] bg-white px-4 text-sm font-semibold text-[#1F1F1F] shadow-xs transition-colors hover:bg-black/[0.04] disabled:cursor-not-allowed disabled:opacity-60 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
+      className="inline-flex h-10 items-center justify-center gap-2 rounded-full border border-black/[0.08] bg-white px-4 text-sm font-semibold text-[#1F1F1F] shadow-xs transition-colors hover:bg-black/[0.04] disabled:cursor-not-allowed disabled:opacity-60 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
     >
       <svg
         xmlns="http://www.w3.org/2000/svg"
