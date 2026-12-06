@@ -37,12 +37,24 @@ Permit = Literal[
     "csp_etudiant",
     "rece",
     "cst_salarie",
+    "cst_travailleur_temporaire",
     "csp_salarie",
     "talent_salarie_qualifie",
+    "talent_chercheur",
+    "carte_bleue_europeenne",
     "stage_etudiant",
+    "visiteur",
+    "vpf",
+    "regroupement_familial",
+    "naturalisation",
+    "entrepreneur",
     "cr_etudiant",
     "cr_salarie",
     "cr_10_ans",
+    "cr_tunisien_10_ans",
+    "cr_marocain_10_ans",
+    "cr_ld_ue",
+    "eu_family",
 ]
 Topic = Literal[
     "work_limit",
@@ -54,6 +66,9 @@ Topic = Literal[
     "residence_requirement",
     "internship",
     "documents",
+    "language_requirement",
+    "family_resources",
+    "contract_duration",
 ]
 
 
@@ -69,7 +84,7 @@ class Label(_Model):
 class RuleEntry(_Model):
     id: str = Field(pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$")
     permit: Permit
-    nationality_scope: Literal["all", "algerian"]
+    nationality_scope: Literal["all", "algerian", "tunisian", "moroccan", "eu_eea"]
     topic: Topic
     stage: JourneyStage
     label: Label

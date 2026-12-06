@@ -58,6 +58,9 @@ Formatting:
 `follow_ups`: provide 2 or 3 short questions in {lang_name}, each written in user voice: a
 first-person or neutral, self-contained search query answerable only from the provided
 `<retrieved_sources>`, `<verified_rules>` or `<verified_tool_facts>`.
+Do NOT suggest questions about facts, sections, documents, costs or rules already answered in
+`sentences`; instead suggest distinct next-step queries covering adjacent conditions, fees,
+deadlines, work rights or the next permit stage found in the sources.
 `follow_ups` MUST NEVER contain assistant-to-user intake or clarification questions; collecting
 context belongs in the single prose follow-up described for vague questions. Never include
 figures, fees, hour limits or durations; if none qualify, return an empty list.

@@ -86,6 +86,23 @@ def test_prompt_lists_sources_and_precedence_instruction() -> None:
     assert '"nationality", "permit_type", "city"' in general
 
 
+def test_unindexed_agreement_decision_gets_the_caveat_instruction() -> None:
+    decision = PrecedenceDecision(
+        "general", None, unindexed_agreement="Accord bilatéral franco-sénégalais"
+    )
+    assert _precedence_instruction(decision) == PRECEDENCE_INSTRUCTIONS["unindexed_agreement"]
+    prompt = render_prompt("Q ?", "en", [CHUNK], decision)
+    # The caveat says the agreement exists and is not indexed, and forbids inventing any
+    # of its provisions (AGENTS.md, rule 6); the cited sources still govern.
+    assert "bilateral agreement exists between France and that country" in prompt
+    assert "not part of PermiPath's indexed sources" in prompt
+    assert "general CESEDA rules" in prompt
+    assert "Never state, summarise or invent" in prompt
+    # A general decision without an unindexed agreement gets no caveat.
+    plain = render_prompt("Q ?", "en", [CHUNK], PrecedenceDecision("general", None))
+    assert "bilateral agreement exists" not in plain
+
+
 def test_procedure_question_without_regime_gets_the_general_instruction() -> None:
     # A procedure question outside any bilateral regime must not get the treaty instruction.
     no_regime = PrecedenceDecision("general", "procedure", regime_id="")
@@ -94,6 +111,20 @@ def test_procedure_question_without_regime_gets_the_general_instruction() -> Non
     assert _precedence_instruction(treaty) == PRECEDENCE_INSTRUCTIONS["treaty_procedure"]
     algerian = PrecedenceDecision("agreement", "procedure", regime_id="algerian_1968")
     assert _precedence_instruction(algerian) == PRECEDENCE_INSTRUCTIONS["algerian_procedure"]
+
+
+def test_eu_eea_swiss_gets_free_movement_instructions() -> None:
+    rights = PrecedenceDecision("general", "rights", regime_id="eu_eea_swiss")
+    assert _precedence_instruction(rights) == PRECEDENCE_INSTRUCTIONS["eu_free_movement"]
+    procedure = PrecedenceDecision("general", "procedure", regime_id="eu_eea_swiss")
+    assert _precedence_instruction(procedure) == PRECEDENCE_INSTRUCTIONS["eu_procedure"]
+    # EU queries never receive the bilateral-agreement prompts.
+    assert "bilateral" not in PRECEDENCE_INSTRUCTIONS["eu_procedure"]
+    assert "bilateral" not in PRECEDENCE_INSTRUCTIONS["eu_free_movement"]
+    assert (
+        "CESEDA permits for non-EU nationals do not apply"
+        in PRECEDENCE_INSTRUCTIONS["eu_free_movement"]
+    )
 
 
 def test_source_labels_map_back_to_chunk_ids_and_unknown_labels_stay() -> None:

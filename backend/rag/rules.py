@@ -2,8 +2,18 @@
 
 The `eligibility` node calls `RulesTool.lookup`. A question is matched to rule topics (what is
 asked: hours, fees, deadlines...) and permits (which card) with French and English patterns.
-Rows are scoped like retrieval: Algerian rows for an Algerian national, general rows otherwise
-(the agreement governs Algerian residence rights). Selection, first non-empty step wins:
+Rows are scoped like retrieval, per the governing regime (`sources/regimes.yaml`):
+
+- `algerian`: Algerian rows only (complete exclusivity — the 1968 agreement governs);
+- `tunisian` / `moroccan`: the union of regime-specific and general rows, with regime-specific
+  rows ranked ahead of general ones (partial exclusivity — the agreement overrides CESEDA on
+  the provisions it covers, CESEDA governs the rest);
+- `eu_eea`: EU/EEA-scoped rows only; general CESEDA rows are never shown to an EU/EEA/Swiss
+  national (free movement governs — non-EU CESEDA permits do not apply);
+- `all` / legacy two-argument call: `algerian` rows for an Algerian national, general rows
+  otherwise.
+
+Selection, first non-empty step wins:
 
 1. rows whose topic is asked and, when the question names permits, whose permit is named;
 2. when a specific permit is named (anything more precise than "student"): that permit's rows,
@@ -12,9 +22,10 @@ Rows are scoped like retrieval: Algerian rows for an Algerian national, general 
 3. rows of an asked topic that compares permits (`CROSS_PERMIT_TOPICS`): "is there a minimum
    salary to change status?" gets the salary rows of every permit.
 
-Selected rows are ranked by permit precision, then by the words they share with the question,
-and capped at `MAX_ROWS`. Only verified rows are used unless `include_unverified` is set
-(evaluation of drafts). The tool only reads: one SELECT on `rules`.
+Selected rows are ranked by nationality scope (regime-specific before general), then by permit
+precision, then by the words they share with the question, and capped at `MAX_ROWS`. Only
+verified rows are used unless `include_unverified` is set (evaluation of drafts). The tool
+only reads: one SELECT on `rules`.
 """
 
 import re
@@ -22,7 +33,7 @@ import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
-from typing import Literal
+from typing import Literal, Protocol
 
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
@@ -30,6 +41,9 @@ from sqlalchemy.orm import Session
 from db.models import Rule
 
 MAX_ROWS = 5
+
+NATIONALITY_SCOPES = frozenset({"all", "algerian", "tunisian", "moroccan", "eu_eea"})
+"""Scopes a rules row (and a lookup) can carry; mirrors `db.models.NATIONALITY_SCOPES`."""
 
 
 def _rx(*patterns: str) -> re.Pattern[str]:
@@ -78,6 +92,25 @@ TOPICS: dict[str, re.Pattern[str]] = {
     ),
     "internship": _rx(r"\bstages?\b", r"\binternships?\b", r"\bstagiaire", r"\bgratification"),
     "documents": _rx(r"\bdocuments?\b", r"\bpi[èe]ces\b", r"\bjustificatifs?\b", r"\bpapers\b"),
+    "language_requirement": _rx(
+        r"niveau (de|en) langue",
+        r"connaissance (suffisante )?(de la|du) fran",
+        r"\blangue\b",
+        r"\blanguage\b",
+        r"assimilation",
+    ),
+    "family_resources": _rx(
+        r"regroupement",
+        r"reunification",
+        r"accueillir (ma|ta|sa|votre|leur) famille",
+    ),
+    "contract_duration": _rx(
+        r"\bcdd\b",
+        r"\bcdi\b",
+        r"contrat [àa] dur[ée]e",
+        r"contract (duration|type|length)",
+        r"duration of (the )?contract",
+    ),
 }
 
 PERMITS: dict[str, re.Pattern[str]] = {
@@ -87,6 +120,7 @@ PERMITS: dict[str, re.Pattern[str]] = {
     "cst_etudiant": _rx(r"\b[ée]tudiants?\b", r"\bstudents?\b"),
     "csp_etudiant": _rx(r"pluriannuel", r"multi-year"),
     "rece": _rx(
+        r"\brece\b",
         r"recherche d'emploi",
         r"cr[ée]ation d'entreprise",
         r"job[- ]search",
@@ -111,6 +145,33 @@ PERMITS: dict[str, re.Pattern[str]] = {
         r"\bsalari[ée]", r"offre d'emploi", r"\bemployee\b", r"changement de statut", r"job offer"
     ),
     "cr_10_ans": _rx(r"\b10 ans\b", r"\bdix ans\b", r"10-year", r"ten-year"),
+    "carte_bleue_europeenne": _rx(r"carte bleue", r"blue card"),
+    "talent_chercheur": _rx(
+        r"\bchercheur\b", r"\bresearcher\b", r"convention d'accueil", r"hosting agreement"
+    ),
+    "visiteur": _rx(r"\bvisiteur\b", r"\bvisitor\b"),
+    "vpf": _rx(r"vie priv[ée]e et familiale", r"private and family"),
+    "regroupement_familial": _rx(r"regroupement familial", r"family reunification"),
+    "naturalisation": _rx(
+        r"naturalis",
+        r"nationalit[ée] fran[çc]aise",
+        r"french (nationality|citizenship)",
+        r"\bcitizenship\b",
+    ),
+    "entrepreneur": _rx(r"entrepreneur", r"profession lib[ée]rale", r"liberal profession"),
+    "cr_ld_ue": _rx(r"longue dur[ée]e", r"long-term residen", r"long-term EU residen"),
+    "eu_family": _rx(
+        r"famille d'un (europ[ée]en|citoyen)",
+        r"membre de la famille",
+        r"family member",
+    ),
+    "cr_tunisien_10_ans": _rx(
+        r"\bdix ans\b", r"\b10 ans\b", r"10-year", r"ten-year", r"conjoint tunisien"
+    ),
+    "cr_marocain_10_ans": _rx(
+        r"\bdix ans\b", r"\b10 ans\b", r"10-year", r"ten-year", r"salari[ée] marocain"
+    ),
+    "cst_travailleur_temporaire": _rx(r"travailleur temporaire", r"temporary worker"),
 }
 
 
@@ -181,16 +242,43 @@ def _row_terms(row: RuleRow) -> frozenset[str]:
     return terms(f"{row.label_fr} {row.label_en} {row.value}")
 
 
+def resolve_scope(algerian: bool, nationality_scope: str | None) -> str:
+    """The nationality scope a lookup selects rows for: an explicit regime scope wins, an
+    unknown or absent scope falls back to the legacy two-argument behaviour."""
+    if nationality_scope in NATIONALITY_SCOPES:
+        return str(nationality_scope)
+    return "algerian" if algerian else "all"
+
+
+def _scoped_rows(rows: Sequence[RuleRow], scope: str) -> list[RuleRow]:
+    """Rows visible under a scope (see the module docstring for the regime doctrine)."""
+    if scope in ("all", "algerian"):
+        return [r for r in rows if r.nationality_scope == scope]
+    if scope == "eu_eea":
+        # Free movement governs: general CESEDA rows never apply to an EU/EEA/Swiss national.
+        return [r for r in rows if r.nationality_scope == "eu_eea"]
+    return [r for r in rows if r.nationality_scope in (scope, "all")]
+
+
 def select_rows(
-    rows: Sequence[RuleRow], found: Match, algerian: bool, question: str = ""
+    rows: Sequence[RuleRow],
+    found: Match,
+    algerian: bool,
+    question: str = "",
+    *,
+    nationality_scope: str | None = None,
 ) -> list[RuleRow]:
-    scope = "algerian" if algerian else "all"
-    scoped = [r for r in rows if r.nationality_scope == scope]
+    scope = resolve_scope(algerian, nationality_scope)
+    scoped = _scoped_rows(rows, scope)
     specific = found.permits - GENERIC_PERMITS
     generic = found.permits & GENERIC_PERMITS
 
     def tier(row: RuleRow) -> int:
         return 2 if row.permit in specific else 1 if row.permit in generic else 0
+
+    def scope_rank(row: RuleRow) -> int:
+        """Regime-specific rows are ranked ahead of general ones (partial exclusivity)."""
+        return 1 if row.nationality_scope == scope else 0
 
     on_topic = [r for r in scoped if r.topic in found.topics]
     selected = [r for r in on_topic if tier(r)] if found.permits else on_topic
@@ -201,8 +289,34 @@ def select_rows(
     if not selected:
         selected = [r for r in on_topic if r.topic in CROSS_PERMIT_TOPICS]
     asked = terms(question)
-    ranked = sorted(selected, key=lambda r: (-tier(r), -len(asked & _row_terms(r)), r.id))
+    ranked = sorted(
+        selected,
+        key=lambda r: (-scope_rank(r), -tier(r), -len(asked & _row_terms(r)), r.id),
+    )
     return ranked[:MAX_ROWS]
+
+
+class RulesLookup(Protocol):
+    """What the graph and the eligibility endpoint need from a rules tool."""
+
+    def lookup(
+        self, question: str, algerian: bool, *, nationality_scope: str | None = None
+    ) -> list[RuleRow]: ...
+
+
+def scoped_lookup(
+    rules: RulesLookup,
+    question: str,
+    algerian: bool,
+    nationality_scope: str | None = None,
+) -> list[RuleRow]:
+    """Regime-aware lookup with a legacy fallback: a tool that does not accept
+    `nationality_scope` (an older deployment, a two-argument test fake) is called without
+    the keyword, so it still returns its rows."""
+    try:
+        return rules.lookup(question, algerian, nationality_scope=nationality_scope)
+    except TypeError:
+        return rules.lookup(question, algerian)
 
 
 @dataclass
@@ -210,7 +324,13 @@ class RulesTool:
     engine: Engine
     include_unverified: bool = False
 
-    def lookup(self, question: str, algerian: bool) -> list[RuleRow]:
+    def lookup(
+        self,
+        question: str,
+        algerian: bool = False,
+        *,
+        nationality_scope: str | None = None,
+    ) -> list[RuleRow]:
         found = match(question)
         if not found.topics and not found.permits:
             return []
@@ -219,7 +339,7 @@ class RulesTool:
             query = query.where(Rule.verified_at.is_not(None))
         with Session(self.engine) as session:
             rows = [_row(r) for r in session.execute(query).scalars()]
-        return select_rows(rows, found, algerian, question)
+        return select_rows(rows, found, algerian, question, nationality_scope=nationality_scope)
 
 
 def _row(rule: Rule) -> RuleRow:

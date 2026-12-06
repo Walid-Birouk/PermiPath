@@ -50,3 +50,5 @@ services:
         value: "20"
       - key: MONTHLY_SPEND_CAP_EUR
         value: "5"
+      - key: ENABLED_TOPICS # indexed Phase 2 topics unlocked (D-029, D-032): visiteur, VPF, regroupement familial, naturalisation
+        value: "naturalisation,family_reunification,other_permit"

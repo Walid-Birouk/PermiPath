@@ -2,7 +2,16 @@ from dataclasses import dataclass
 
 import pytest
 
-from rag.precedence import decide, load_regimes, merge, order, regime_for_iso, topic_of
+from rag.precedence import (
+    PrecedenceDecision,
+    decide,
+    load_regimes,
+    merge,
+    order,
+    regime_for_iso,
+    topic_of,
+    unindexed_agreement_for_iso,
+)
 
 
 @dataclass(frozen=True)
@@ -32,8 +41,30 @@ CHUNKS = [
         ("Quel certificat de résidence demander avec une offre d'emploi ?", "rights"),
         ("Comment un Algérien obtient-il un certificat de 10 ans ?", "rights"),
         ("Where does an Algerian student apply to renew (ANEF or prefecture)?", "procedure"),
+        ("ou deposer la demande de titre de sejour ?", "procedure"),
         ("Quels documents pour renouveler mon certificat de résidence ?", "procedure"),
         ("Quel est le coût du certificat de résidence étudiant ?", "procedure"),
+        # French "ou" (or) must never match procedural "où" (where).
+        (
+            "Comment obtenir la carte recherche d'emploi ou création d'entreprise "
+            "(RECE) après un master ?",
+            "rights",
+        ),
+        (
+            "Un ressortissant tunisien diplômé d'un master en France peut-il demander "
+            "la carte RECE ou relève-t-il de l'accord franco-tunisien ?",
+            "rights",
+        ),
+        (
+            "Un ressortissant algérien peut-il obtenir une carte de séjour "
+            "« Talent - salarié qualifié » ou « carte bleue européenne » ?",
+            "rights",
+        ),
+        (
+            "Un citoyen de l'Union européenne qui travaille en France doit-il demander "
+            "une autorisation de travail ou un titre de séjour ?",
+            "rights",
+        ),
     ],
 )
 def test_topic(question: str, topic: str) -> None:
@@ -149,3 +180,95 @@ def test_regimes_table_and_multi_regime_precedence() -> None:
         C("eu-sheet", "fact_sheet", "eu_eea"),
     ]
     assert [c.name for c in order(eu_chunks, eu_decision)][:2] == ["eu-dir", "eu-sheet"]
+
+
+# -------------------------------------------------------------------------------------------
+# Unindexed bilateral agreements (D-033)
+# -------------------------------------------------------------------------------------------
+
+
+def test_unindexed_agreement_for_iso() -> None:
+    sn = unindexed_agreement_for_iso("SN")
+    assert sn is not None and sn == "Accord bilatéral franco-sénégalais"
+    assert unindexed_agreement_for_iso("sn") == sn  # case-insensitive
+    assert unindexed_agreement_for_iso("ML") is not None
+    # Indexed regimes never carry an unindexed caveat.
+    assert unindexed_agreement_for_iso("DZ") is None
+    assert unindexed_agreement_for_iso("TN") is None
+    assert unindexed_agreement_for_iso("MA") is None
+    assert unindexed_agreement_for_iso("DE") is None
+    # No agreement, missing or malformed input.
+    assert unindexed_agreement_for_iso("US") is None
+    assert unindexed_agreement_for_iso(None) is None
+    assert unindexed_agreement_for_iso("") is None
+    assert unindexed_agreement_for_iso("SEN") is None
+
+
+def test_unindexed_agreements_table_is_loaded_from_regimes_yaml() -> None:
+    from rag.precedence import _load_regimes_config
+
+    table = _load_regimes_config().unindexed_bilateral_agreements
+    assert set(table) == {"SN", "CI", "ML", "CM", "GA", "CG", "BF", "BJ", "TG", "MR", "NE", "CF"}
+    assert all(label.startswith("Accord bilatéral franco-") for label in table.values())
+
+
+def test_decide_attaches_unindexed_agreement_under_general_regime() -> None:
+    decision = decide(
+        "Un ressortissant sénégalais peut-il changer de statut ?", nationality_iso="SN"
+    )
+    assert decision.governing == "general" and decision.topic is None
+    assert decision.regime_id == "general"
+    assert decision.unindexed_agreement == "Accord bilatéral franco-sénégalais"
+
+
+def test_decide_keeps_unindexed_agreement_off_indexed_regimes() -> None:
+    dz = decide("Un Algérien peut-il travailler ?", regime_id="algerian_1968", nationality_iso="DZ")
+    assert dz.regime_id == "algerian_1968" and dz.unindexed_agreement is None
+    eu = decide("Does an EU citizen need a permit?", regime_id="eu_eea_swiss", nationality_iso="DE")
+    assert eu.regime_id == "eu_eea_swiss" and eu.unindexed_agreement is None
+
+
+def test_precedence_decision_unindexed_agreement_defaults_to_none() -> None:
+    decision = PrecedenceDecision("general", None)
+    assert decision.unindexed_agreement is None
+    assert (decision.regime_id, decision.nationality_scope) == ("general", "all")
+
+
+def test_non_applicable_permits_force_agreement_governing_even_with_procedure_words() -> None:
+    for question in (
+        "Quels documents pour obtenir la carte RECE après un master pour un algérien ?",
+        "Quel est le coût du passeport talent pour un Algérien ?",
+        "Où déposer une demande de carte bleue européenne en tant qu'Algérien ?",
+        "Quels documents pour une carte de séjour pluriannuelle étudiant pour un Algérien ?",
+    ):
+        decision = decide(question, algerian=True, regime_id="algerian_1968", nationality_iso="DZ")
+        assert decision.governing == "agreement"
+        assert decision.topic == "rights"
+
+
+def test_conjunction_ou_does_not_demote_treaty_queries_to_general_procedure() -> None:
+    tn = decide(
+        "Un ressortissant tunisien diplômé d'un master en France peut-il demander "
+        "la carte RECE ou relève-t-il de l'accord franco-tunisien ?",
+        regime_id="tunisian_1988",
+        nationality_iso="TN",
+    )
+    assert tn.governing == "agreement" and tn.topic == "rights"
+
+    dz = decide(
+        "Un ressortissant algérien peut-il obtenir une carte de séjour "
+        "« Talent - salarié qualifié » ou « carte bleue européenne » ?",
+        algerian=True,
+        regime_id="algerian_1968",
+        nationality_iso="DZ",
+    )
+    assert dz.governing == "agreement" and dz.topic == "rights"
+
+    rece_dz = decide(
+        "Comment obtenir la carte recherche d'emploi ou création d'entreprise "
+        "(RECE) après un master pour un algérien ?",
+        algerian=True,
+        regime_id="algerian_1968",
+        nationality_iso="DZ",
+    )
+    assert rece_dz.governing == "agreement" and rece_dz.topic == "rights"

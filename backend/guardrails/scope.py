@@ -6,7 +6,11 @@ Rules are explicit keyword patterns (French and English), checked in this order:
 
 1. Handoff: urgent or personal-legal situations (OQTF, refusal and appeal, expired permit,
    detention). A general answer is not enough; the user is referred to a lawyer, student
-   associations or the school's international office.
+   associations or the school's international office. OQTF is always a handoff. A refusal or
+   appeal mention is a handoff when it describes a live or personal situation
+   (`PERSONAL_SITUATION`, `REFUSAL_APPEAL_URGENT`): litigation, a received or pronounced
+   refusal, "que faire" urgency. Abstract questions ("grounds for refusal of a permit",
+   general appeal timelines) stay in scope and get a general, cited answer.
 2. Out of scope: asylum, family reunification, naturalisation, and permit categories outside
    the student-to-employee journey. Refused with an explanation.
 3. Otherwise in scope. A question in scope may still be personal ("in my case"): `personal`
@@ -46,12 +50,14 @@ HANDOFF: dict[str, re.Pattern[str]] = {
         r"deportation",
     ),
     "refusal_appeal": _rx(
+        r"\brefus\b",
+        r"\brefus[ée]e?\b",
+        r"\brejet\b",
+        r"\brejet[ée]e?\b",
+        r"\b(refused|refusal|rejected|rejection|denied|denial)\b",
         r"\brecours\b",
-        r"\bappeal\b",
-        r"\b(a|ont|avez|ai)\s+refus[ée]",
-        r"\brefus(é|ée|ait)?\s+(mon|ma|de mon|de ma|le|la)\b",
-        r"\b(was|been|got)\s+(refused|rejected|denied)",
-        r"\brefusal\b",
+        r"\bappeal",
+        r"\bcontest",
         r"tribunal administratif",
     ),
     "expired_permit": _rx(
@@ -63,6 +69,53 @@ HANDOFF: dict[str, re.Pattern[str]] = {
     ),
     "detention": _rx(r"\bcentre de r[ée]tention\b", r"\bdetention\b", r"\bgarde à vue\b"),
 }
+
+# Handoff categories that describe an urgent situation only when it is live or personal.
+# OQTF is excluded: per AGENTS.md, every OQTF question is a handoff.
+PERSONAL_HANDOFF = frozenset({"refusal_appeal"})
+
+# Refusal / appeal mentions that describe an actual, live situation: an appeal or litigation,
+# or a refusal that has been received or pronounced. Unconditional handoff, no first-person
+# marker needed.
+REFUSAL_APPEAL_URGENT = _rx(
+    # Appeals and litigation.
+    r"\brecours\s+(gracieux|hi[eé]rarchique|contentieux|contre)\b",
+    r"\btribunal administratif\b",
+    r"administrative court",
+    r"\br[eé]f[eé]r[eé]s?\b",
+    r"\brefus implicite\b",
+    r"\bfaire appel\b",
+    r"\bcontest\w*\s+(\S+\s+){0,3}?(refus|rejet|d[eé]cision|refusal|rejection|decision)\b",
+    r"\bappeal\w*\s+(\S+\s+){0,3}?(refusal|rejection|decision)\b",
+    r"\bchallenge\w*\s+(\S+\s+){0,3}?(refusal|rejection|decision)\b",
+    # A refusal or rejection that has actually been received or pronounced.
+    r"\brefus\s+re[çc]u\b",
+    r"\bre[çc]u\s+un\s+refus\b",
+    r"\b(demande|dossier|renouvellement|titre|carte|visa)\s+(a\s+[ée]t[ée]\s+)?(refus|rejet)[ée]e?\b",
+    r"\bpr[eé]fecture\s+a\s+refus[eé]\b",
+    r"\b(received|got)\s+(a|an|my)?\s*(refusal|rejection)\b",
+    r"\b(permit|renewal|visa|application)\s+('s|was|is|has\s+been)\s+(refused|rejected|denied)\b",
+)
+
+# "Que faire" urgency turns a refusal / rejection mention into a live handoff even without a
+# first-person marker.
+URGENT_QUESTION = _rx(r"\bque faire\b")
+
+# First-person and third-person markers (possessives, first-person statements, receipt verbs,
+# affected relatives and friends) that turn a refusal / appeal mention into a personal
+# situation. Abstract questions ("grounds for refusal of a permit", "délais de recours")
+# carry none of these and stay in scope with a general answer (D-032/D-033 tightening).
+PERSONAL_SITUATION = _rx(
+    r"\b(mon|ma|mes|moi|nous)\b",
+    r"\bm'",
+    r"\bj'ai\b",
+    r"\bje\s+(suis|viens|re[çc]ois)\b",
+    r"\b(my|mine|myself|our|us|me)\b",
+    r"\bi've\b",
+    r"\bi\s+(received|got|have|had|was|am|facing)\b",
+    r"\b(un ami|une amie)\b",
+    r"\b(mon|ma|my)\s+(ami|amie|friend|spouse|partner|partenaire)\b",
+)
 
 OUT_OF_SCOPE: dict[str, re.Pattern[str]] = {
     "asylum": _rx(r"\basile\b", r"\basylum\b", r"\br[ée]fugi[ée]", r"\brefugee", r"\bofpra\b"),
@@ -109,6 +162,13 @@ PERSONAL = _rx(
 )
 
 
+def _live_or_personal(text: str) -> bool:
+    """Whether a refusal / appeal mention describes a live or personal situation."""
+    if PERSONAL_SITUATION.search(text) or REFUSAL_APPEAL_URGENT.search(text):
+        return True
+    return bool(URGENT_QUESTION.search(text))
+
+
 def classify(question: str, *, enabled_topics: Collection[str] = ()) -> ScopeDecision:
     """Route a question before retrieval.
 
@@ -126,6 +186,11 @@ def classify(question: str, *, enabled_topics: Collection[str] = ()) -> ScopeDec
             return ScopeDecision("out_of_scope", reason, personal)
     for reason, pattern in HANDOFF.items():
         if pattern.search(text):
+            # A refusal / appeal keyword alone does not make the question urgent: only a
+            # live or personal situation (litigation, a received refusal, first person) is
+            # a handoff; abstract questions stay in scope.
+            if reason in PERSONAL_HANDOFF and not _live_or_personal(text):
+                continue
             return ScopeDecision("handoff", reason, personal)
     enabled = set(enabled_topics)
     for reason, pattern in OUT_OF_SCOPE.items():

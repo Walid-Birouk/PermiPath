@@ -16,7 +16,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from functools import cache
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
@@ -53,11 +53,11 @@ from ingestion.annuaire.client import LocalOffice
 from rag.answer import Answerer
 from rag.citations import AnswerSentence, CheckedAnswer, check
 from rag.faithfulness import citable_texts
-from rag.graph import EmployerToolProto, RulesLookup, SalaryToolProto, TensionToolProto
+from rag.graph import EmployerToolProto, SalaryToolProto, TensionToolProto
 from rag.local_office import LocalOfficeLookup, office_to_dict
-from rag.precedence import RegimeSpec, get_regime, regime_for_iso
+from rag.precedence import RegimeSpec, get_regime, regime_for_iso, unindexed_agreement_for_iso
 from rag.retrieval import RetrievedChunk
-from rag.rules import RuleRow
+from rag.rules import RuleRow, RulesLookup, scoped_lookup
 from rag.search import Retriever, search
 from tools.employer import EmployerLookupInput
 from tools.runtime import ToolFact, ToolOutput
@@ -67,15 +67,45 @@ from tools.tension import JobTensionInput
 log = logging.getLogger(__name__)
 router = APIRouter()
 
+_INTENT_FR = {
+    "student": "changement de statut vers salarié",
+    "rece": "changement de statut vers salarié",
+    "abroad": "embauche depuis l'étranger d'un salarié étranger, autorisation de travail",
+    "other": "changement de statut vers salarié",
+}
+"""What the check is about: a hire from abroad is an introduction, not a change of status."""
+
 _STATUS_FR = {
     "student": "étudiant en changement de statut vers salarié",
     "rece": "titulaire de la carte de recherche d'emploi / création d'entreprise",
+    "abroad": "ressortissant étranger à recruter depuis l'étranger",
     "other": "ressortissant étranger",
 }
 """Retrieval is French (`french` tsvector config), so the internal query is French too."""
 
 _TALENT_PERMITS = ("master", "doctorate")
 """Diploma levels that, with a qualifying salary, point at `talent - salarié qualifié`."""
+
+_BLUE_CARD_DIPLOMAS = ("licence", "master", "doctorate")
+"""Diploma levels standing for at least 3 years of higher education, the academic route to
+the EU Blue Card (F16922: "diplôme sanctionnant au moins 3 années d'études supérieures");
+the 5-year professional-experience route cannot be verified from the request."""
+
+_UNINDEXED_CAVEAT: dict[Literal["fr", "en"], str] = {
+    "fr": (
+        "Un accord bilatéral entre la France et votre pays ({agreement}) existe mais n'est "
+        "pas indexé dans les sources de PermiPath : ce verdict repose sur les règles "
+        "générales du CESEDA, sans vérification des éventuelles dispositions de cet accord."
+    ),
+    "en": (
+        "A bilateral agreement between France and your country ({agreement}) exists but is "
+        "not indexed in PermiPath's sources: this verdict relies on the general CESEDA "
+        "rules, without checking possible provisions of that agreement."
+    ),
+}
+"""Factual caveat for a non-indexed Franco-bilateral agreement (D-033): states the
+agreement's existence and that it was not checked — never a clause, figure or deadline
+(AGENTS.md, rule 6)."""
 
 
 @dataclass(frozen=True)
@@ -84,6 +114,8 @@ class EligibilityDeps:
 
     retriever: Retriever
     answerer: Answerer
+    fallback_answerer: Answerer | None = None
+    """Optional fallback answerer used when the primary one raises (D-033)."""
     rules: RulesLookup | None = None
     salary_tool: SalaryToolProto | None = None
     employer_tool: EmployerToolProto | None = None
@@ -125,11 +157,15 @@ def _retrieval_query(request: EligibilityRequest, regime: RegimeSpec) -> str:
     already rejects prompt-injection and immutable-refuse patterns at validation, before any
     model call; this query is scrubbed for PII (`scrub_pii`) like any free-text input (rule 5)."""
     parts = [
-        "changement de statut vers salarié",
+        _INTENT_FR[request.current_status],
         _STATUS_FR[request.current_status],
         request.job_title,
         request.location,
     ]
+    if request.contract_type == "cdd":
+        parts.append("contrat à durée déterminée (CDD), travailleur temporaire")
+    elif request.contract_type == "cdi":
+        parts.append("contrat à durée indéterminée (CDI)")
     if regime.exclusivity in ("complete", "partial"):
         parts.append(regime.label)
     return scrub_pii(", ".join(p for p in parts if p)).text
@@ -181,6 +217,15 @@ def _qualifies_talent(request: EligibilityRequest, salary: CheckOut) -> bool:
     return meets_talent and request.diploma_level in _TALENT_PERMITS
 
 
+def _qualifies_blue_card(request: EligibilityRequest, salary: CheckOut) -> bool:
+    """The EU Blue Card needs the qualifying salary AND a diploma standing for at least
+    3 years of higher education (F16922); the professional-experience route is not
+    verifiable from the request, so it never upgrades the recommendation."""
+    thresholds = salary.data.get("thresholds", {})
+    meets_blue_card = bool(thresholds.get("carte_bleue_europeenne", {}).get("meets"))
+    return meets_blue_card and request.diploma_level in _BLUE_CARD_DIPLOMAS
+
+
 def _recommended_permit(
     regime: RegimeSpec, request: EligibilityRequest, salary: CheckOut
 ) -> str | None:
@@ -192,8 +237,14 @@ def _recommended_permit(
         # always the agreement's `cr_salarie`; a CESEDA permit with no agreement equivalent
         # is named as such (never transposed) in `non_applicable_permits`.
         return "cr_salarie"
+    if _qualifies_blue_card(request, salary):
+        return "carte_bleue_europeenne"
     if _qualifies_talent(request, salary):
         return "talent_salarie_qualifie"
+    if request.contract_type == "cdd":
+        # Under general CESEDA a fixed-term contract maps to the `travailleur temporaire`
+        # card (F15898); treaty regimes keep their own title above.
+        return "cst_travailleur_temporaire"
     return "cst_salarie"
 
 
@@ -202,9 +253,14 @@ def _non_applicable_permits(
 ) -> list[str]:
     """CESEDA permits the offer qualifies for but the treaty has no equivalent for; named
     explicitly, never put in `recommended_permit` (AGENTS.md, bilateral regimes)."""
-    if regime.exclusivity == "complete" and _qualifies_talent(request, salary):
-        return [p for p in ("talent_salarie_qualifie",) if p in regime.non_applicable_permits]
-    return []
+    if regime.exclusivity != "complete":
+        return []
+    qualifying = []
+    if _qualifies_blue_card(request, salary):
+        qualifying.append("carte_bleue_europeenne")
+    if _qualifies_talent(request, salary):
+        qualifying.append("talent_salarie_qualifie")
+    return [p for p in qualifying if p in regime.non_applicable_permits]
 
 
 def _verdict(
@@ -218,10 +274,14 @@ def _verdict(
     if regime.exclusivity == "eu_free_movement":
         return "eligible"
     if request.current_status == "other":
+        # An unclassifiable situation cannot be evaluated deterministically.
         return "needs_review"
+    # A hire from abroad (`abroad`) is evaluated by the same deterministic ladder as a
+    # change of status: Blue Card / talent thresholds, shortage job, SMIC, active employer.
     if non_applicable:
-        # e.g. `talent` for an Algerian national: the agreement has no equivalent; the case
-        # needs a human/advisor review, never a silent CESEDA transposition.
+        # e.g. `talent` or the Blue Card for an Algerian national: the agreement has no
+        # equivalent; the case needs a human/advisor review, never a silent CESEDA
+        # transposition.
         return "needs_review"
     if checks["salary"].status == "fail":
         return "ineligible"
@@ -242,6 +302,10 @@ def _verdict(
     ):
         # General CESEDA regime: a RECE holder who meets the master-exemption threshold is
         # admissible to `salarié` without a shortage job.
+        return "eligible"
+    if _qualifies_blue_card(request, checks["salary"]):
+        # The Blue Card conditions are fully met: qualifying salary and a diploma of at
+        # least 3 years of higher education (F16922) — no shortage job is required.
         return "eligible"
     if _qualifies_talent(request, checks["salary"]):
         # A qualifying salary alone is not enough: the talent threshold also requires a
@@ -348,6 +412,14 @@ def run_check(deps: EligibilityDeps, request: EligibilityRequest, on: date) -> C
     """The full eligibility flow: regime -> tools -> retrieval -> cited answer -> verdict."""
     regime = regime_for_iso(request.nationality) or get_regime("general")
     algerian = regime.nationality_scope == "algerian"
+    # Outside the indexed DZ/TN/MA and EU/EEA/CH regimes, the country may still have a
+    # non-indexed Franco-bilateral agreement (D-033): the CESEDA-based checks cannot
+    # verify it, so it is carried as a caveat on the verdict and the summary prompt.
+    unindexed_agreement = (
+        unindexed_agreement_for_iso(request.nationality)
+        if regime.exclusivity == "general"
+        else None
+    )
 
     resolved = (
         resolve_location_text(request.location, deps.location_searcher)
@@ -401,6 +473,14 @@ def run_check(deps: EligibilityDeps, request: EligibilityRequest, on: date) -> C
     recommended = _recommended_permit(regime, request, checks["salary"])
     non_applicable = _non_applicable_permits(regime, request, checks["salary"])
     verdict = _verdict(regime, request, recommended, checks, non_applicable)
+    caveats: list[str] = []
+    if unindexed_agreement is not None:
+        caveats.append(_UNINDEXED_CAVEAT[request.lang].format(agreement=unindexed_agreement))
+        if verdict == "eligible":
+            # An unindexed bilateral agreement may deviate from CESEDA on points the
+            # indexed sources cannot verify, so a deterministic `eligible` is
+            # conservatively downgraded to `conditional` (D-033).
+            verdict = "conditional"
 
     # Grounded summary: same retrieval, same precedence, same citation gate as `/ask`.
     query = _retrieval_query(request, regime)
@@ -410,13 +490,26 @@ def run_check(deps: EligibilityDeps, request: EligibilityRequest, on: date) -> C
         algerian,
         on,
         regime_id=regime.id if regime.id != "general" else None,
+        nationality_iso=request.nationality,
     )
-    rules = deps.rules.lookup(query, algerian) if deps.rules is not None else []
+    rules = (
+        scoped_lookup(deps.rules, query, algerian, regime.nationality_scope)
+        if deps.rules is not None
+        else []
+    )
     tool_outputs = [o for o in (salary_out, employer_out, tension_out) if o is not None]
     tool_facts = [f for o in tool_outputs for f in o.facts]
-    draft = deps.answerer.answer(
-        query, request.lang, found.chunks, found.decision, rules, (), tool_facts
-    )
+    try:
+        draft = deps.answerer.answer(
+            query, request.lang, found.chunks, found.decision, rules, (), tool_facts
+        )
+    except Exception:
+        if deps.fallback_answerer is None:
+            raise
+        log.warning("primary answerer failed; using fallback answerer")
+        draft = deps.fallback_answerer.answer(
+            query, request.lang, found.chunks, found.decision, rules, (), tool_facts
+        )
     citable = citable_texts(found.chunks, rules, request.lang, tool_facts)
     checked = check(draft.sentences, citable)
     if not checked.kept and tool_facts and not draft.declined:
@@ -434,6 +527,7 @@ def run_check(deps: EligibilityDeps, request: EligibilityRequest, on: date) -> C
         verdict=verdict,
         recommended_permit=recommended,
         non_applicable_permits=non_applicable,
+        caveats=caveats,
         checks=[checks["salary"], checks["tension"], checks["employer"], checks["local_office"]],
         summary=summary,
         summary_sentences=summary_sentences,
@@ -471,9 +565,15 @@ def _default_engine() -> EligibilityEngine:
     key = settings.mistral_api_key.get_secret_value()
     engine = api_engine()
     tool_cache = PostgresToolCache(engine)
+    fallback_answerer = None
+    if settings.fallback_answer_model == "deepseek" and settings.deepseek_api_key is not None:
+        from rag.answer import DeepSeekAnswerer
+
+        fallback_answerer = DeepSeekAnswerer(settings.deepseek_api_key.get_secret_value())
     deps = EligibilityDeps(
         retriever=HybridRetriever(engine, MistralEmbedder(key)),
         answerer=MistralAnswerer(key),
+        fallback_answerer=fallback_answerer,
         rules=RulesTool(engine),
         salary_tool=SalaryThresholdTool(cache=tool_cache),
         employer_tool=EmployerLookupTool(cache=tool_cache),

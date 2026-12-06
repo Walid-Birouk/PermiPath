@@ -125,6 +125,28 @@ def test_salary_tool_thresholds_use_the_exact_annual_amount() -> None:
     assert monthly_boundary.card["thresholds"]["carte_bleue_europeenne"]["meets"] is True
 
 
+def test_rece_master_exemption_threshold_matches_the_regulatory_floor() -> None:
+    """The RECE master-exemption floor is the sources/rules.yaml `rece-salary` value
+    (F17319: monthly gross above 2 846,02 €). Boundary: 2 846,01 € fails, 2 846,02 € passes."""
+
+    def handler(_: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(
+            200,
+            json={"evaluate": [{"nodeValue": 1801.8}, {"nodeValue": 2730.5}]},
+        )
+
+    http = httpx2.Client(
+        base_url="https://mon-entreprise.urssaf.fr", transport=httpx2.MockTransport(handler)
+    )
+    tool = SalaryThresholdTool(client=PublicodesClient(http=http), now_fn=lambda: NOW)
+    below = tool.execute(SalaryThresholdInput(gross_amount=2846.01, period="monthly"))
+    assert below is not None
+    assert below.card["thresholds"]["rece_master_exemption"]["meets"] is False
+    at = tool.execute(SalaryThresholdInput(gross_amount=2846.02, period="monthly"))
+    assert at is not None
+    assert at.card["thresholds"]["rece_master_exemption"]["meets"] is True
+
+
 def test_safe_url_rejects_lookalike_hosts_without_a_label_boundary() -> None:
     # The suffix must match at a dot boundary, not as a bare string suffix.
     # (`xlegifrance.gouv.fr` stays allowed by design: the broad `.gouv.fr` suffix

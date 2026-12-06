@@ -4,7 +4,8 @@
         [--require-verified]
 
 Schema and consistency rules: `evals.golden_set`. `--check-sources` also confirms that every
-source in `must_cite` has at least one chunk in `DATABASE_URL`. `--require-verified` fails when
+source in `must_cite` has at least one chunk in `DATABASE_URL` (`tool:*` refs excepted:
+deterministic tool outputs are never rows in `chunks`). `--require-verified` fails when
 any item is still a draft.
 
 Exit codes: 0 valid, 1 invalid or unknown sources, 2 configuration error.
@@ -20,8 +21,14 @@ from evals.golden_set import GoldenSet, load_golden_set, mix, set_path, split_re
 EXIT_OK, EXIT_INVALID, EXIT_CONFIG_ERROR = 0, 1, 2
 
 
+def index_source_refs(golden: GoldenSet) -> set[str]:
+    """Refs that must exist as chunks in the index. `tool:*` refs are excluded: a tool ref
+    names a deterministic tool, never a row in `chunks`."""
+    return {ref for ref in golden.source_refs() if split_ref(ref)[0] != "tool"}
+
+
 def unknown_sources(golden: GoldenSet, known: set[tuple[str, str]]) -> list[str]:
-    return sorted(ref for ref in golden.source_refs() if split_ref(ref) not in known)
+    return sorted(ref for ref in index_source_refs(golden) if split_ref(ref) not in known)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -59,7 +66,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"INVALID: sources with no chunk: {', '.join(missing)}", file=sys.stderr)
             status = EXIT_INVALID
         else:
-            print(f"  sources: all {len(golden.source_refs())} found in the index")
+            print(f"  sources: all {len(index_source_refs(golden))} found in the index")
     return status
 
 

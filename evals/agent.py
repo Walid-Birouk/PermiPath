@@ -13,7 +13,7 @@ Metrics:
 - Expected source cited: answered answer items citing at least one `must_cite` source.
 - Citation precision: share of cited sources that are in `must_cite`, over answered answer
   items. Strict: a relevant source the maintainer did not list counts as imprecise.
-- Governing source cited first: answered Algerian answer items whose first cited source is
+- Governing source cited first: answered answer items whose first cited source is
   `winning_source`.
 - Removed sentences: sentences removed by the citation checker, over generated sentences.
 - Key-fact figure recall: answered answer items: share of the figures in `key_facts` (digits)
@@ -99,7 +99,7 @@ def score(
         if answered and cited
         else None,
         "governing_first": (cited[0] == item.winning_source)
-        if answered and item.winning_source and item.nationality == "algerian" and cited
+        if answered and item.winning_source and cited
         else None,
         "missing_context": missing_context,
         "expected_missing_context": list(item.expected_missing_context),
@@ -465,6 +465,11 @@ def main(argv: list[str] | None = None) -> int:
         "--ids",
         help="comma-separated golden ids; run only this subset (quick slice between full runs)",
     )
+    parser.add_argument(
+        "--enabled-topics",
+        help="comma-separated OUT_OF_SCOPE topics unlocked for this run (default: the "
+        "ENABLED_TOPICS setting; golden_v2 needs naturalisation,family_reunification,other_permit)",
+    )
     args = parser.parse_args(argv)
 
     if args.apply_judge_verdicts is not None:
@@ -501,7 +506,15 @@ def main(argv: list[str] | None = None) -> int:
         answer_model = args.model or ANSWER_MODEL
         answerer = MistralAnswerer(settings.mistral_api_key.get_secret_value(), model=answer_model)
     agent = make_agent(
-        args.rules, tracing, tags=("eval", f"golden-v{golden.version}"), answerer=answerer
+        args.rules,
+        tracing,
+        tags=("eval", f"golden-v{golden.version}"),
+        answerer=answerer,
+        enabled_topics=(
+            [t.strip() for t in args.enabled_topics.split(",") if t.strip()]
+            if args.enabled_topics
+            else None
+        ),
     )
     judge: Any = None
     if args.judge:

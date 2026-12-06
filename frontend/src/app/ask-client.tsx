@@ -360,11 +360,19 @@ export function AskClient({ statusSlot }: AskClientProps) {
       if (data.lang_detected !== false && data.lang !== lang) {
         setLang(data.lang);
       }
-      // If the backend detected Algerian agreement governance, keep that context on the thread
-      if (data.governing === "agreement" && nat === "unknown") {
-        setNationality("algerian");
+      // If the backend detected bilateral agreement governance, keep that context on the thread
+      const regimeToNationality: Partial<Record<string, Nationality>> = {
+        algerian_1968: "algerian",
+        tunisian_1988: "tunisian",
+        moroccan_1987: "moroccan",
+      };
+      const detectedNat =
+        (data.regime_id ? regimeToNationality[data.regime_id] : undefined) ??
+        (data.governing === "agreement" ? "algerian" : undefined);
+      if (detectedNat && nat === "unknown") {
+        setNationality(detectedNat);
         setThreads((prev) =>
-          prev.map((th) => (th.id === threadId ? { ...th, nationality: "algerian" } : th)),
+          prev.map((th) => (th.id === threadId ? { ...th, nationality: detectedNat } : th)),
         );
       }
       updateTurn({ status: "done", response: data, error: undefined });

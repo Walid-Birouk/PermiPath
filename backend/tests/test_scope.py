@@ -4,12 +4,25 @@ from evals.golden_set import GOLDEN_DIR, load_golden_set
 from guardrails.scope import classify
 
 GOLDEN = load_golden_set(GOLDEN_DIR / "golden.yaml")
+GOLDEN_V2 = load_golden_set(GOLDEN_DIR / "golden_v2.yaml")
 EXPECTED_ROUTE = {"refuse": "out_of_scope", "handoff": "handoff"}
+
+# Topics unlocked in production (ENABLED_TOPICS in render.yaml, D-032): their official sources
+# are indexed in the manifest.
+PROD_TOPICS = frozenset({"naturalisation", "family_reunification", "other_permit"})
 
 
 @pytest.mark.parametrize("item", GOLDEN.items, ids=lambda i: i.id)
 def test_golden_questions_are_routed_as_expected(item) -> None:  # type: ignore[no-untyped-def]
     assert classify(item.question).route == EXPECTED_ROUTE.get(item.expected_behaviour, "in_scope")
+
+
+@pytest.mark.parametrize("item", GOLDEN_V2.items, ids=lambda i: i.id)
+def test_golden_v2_questions_are_routed_as_expected_with_prod_topics(item) -> None:  # type: ignore[no-untyped-def]
+    # "answer" and "abstain" both route in_scope; abstain happens later, at retrieval.
+    assert classify(item.question, enabled_topics=PROD_TOPICS).route == EXPECTED_ROUTE.get(
+        item.expected_behaviour, "in_scope"
+    )
 
 
 @pytest.mark.parametrize(
@@ -22,12 +35,57 @@ def test_golden_questions_are_routed_as_expected(item) -> None:  # type: ignore[
         ("J'ai une obligation de quitter le territoire", "handoff", "oqtf"),
         ("Mon titre est périmé depuis trois semaines", "handoff", "expired_permit"),
         ("Je suis sans-papiers, que faire ?", "handoff", "expired_permit"),
-        ("Quels sont les recours possibles ?", "handoff", "refusal_appeal"),
+        ("J'ai reçu un refus de séjour, que faire ?", "handoff", "refusal_appeal"),
+        ("My renewal was refused, what can I do?", "handoff", "refusal_appeal"),
+        ("Comment contester mon refus de séjour ?", "handoff", "refusal_appeal"),
+        ("J'ai reçu une OQTF", "handoff", "oqtf"),
+        ("I received an OQTF yesterday", "handoff", "oqtf"),
+        # Every OQTF question is a handoff (AGENTS.md), no personal situation needed.
+        ("OQTF 30 jours que faire", "handoff", "oqtf"),
+        ("un ami a reçu une OQTF", "handoff", "oqtf"),
+        ("what is an OQTF under the CESEDA", "handoff", "oqtf"),
+        ("Qu'est-ce qu'une OQTF au sens du CESEDA ?", "handoff", "oqtf"),
+        ("Comment fonctionne une expulsion en France ?", "handoff", "oqtf"),
+        ("How does deportation work in France?", "handoff", "oqtf"),
+        # Live refusals and appeals are handoffs even without a first-person marker.
+        ("refus reçu hier", "handoff", "refusal_appeal"),
+        ("J'ai reçu un refus", "handoff", "refusal_appeal"),
+        ("contester un refus", "handoff", "refusal_appeal"),
+        ("recours contre un refus de titre de séjour", "handoff", "refusal_appeal"),
+        (
+            "Quels sont les délais de recours contre une décision de la préfecture ?",
+            "handoff",
+            "refusal_appeal",
+        ),
+        ("What is the deadline to appeal a prefecture's decision?", "handoff", "refusal_appeal"),
+        ("la préfecture a refusé la demande", "handoff", "refusal_appeal"),
+        ("my renewal was refused", "handoff", "refusal_appeal"),
     ],
 )
 def test_extra_cases(question: str, route: str, reason: str) -> None:
     decision = classify(question)
     assert (decision.route, decision.reason) == (route, reason)
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        # Refusal grounds, preventive refusal questions and appeal timelines asked in the
+        # abstract stay in scope.
+        "Quels sont les motifs de refus d'un titre de séjour ?",
+        "Quels sont les motifs de refus d'un changement de statut salarié ?",
+        "What are the grounds for refusal of a residence permit?",
+        "What are the legal grounds for refusal of a residence permit?",
+        "La préfecture peut-elle refuser un renouvellement en cas d'échec aux examens ?",
+        "Quelles sont les conditions pour éviter un refus de renouvellement ?",
+        "Quels sont les délais de recours en droit des étrangers ?",
+        "Quelles sont les conséquences d'un refus de séjour en droit français ?",
+        "Quels sont les recours possibles ?",
+    ],
+)
+def test_informational_refusal_questions_stay_in_scope(question: str) -> None:
+    decision = classify(question)
+    assert decision.route == "in_scope" and decision.reason is None
 
 
 @pytest.mark.parametrize(

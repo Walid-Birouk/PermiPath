@@ -7,6 +7,7 @@ is parsed with the `french` configuration, the language of the indexed text. The
 is the cosine distance to the question embedded with the index's model.
 """
 
+import logging
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -16,7 +17,6 @@ from sqlalchemy import (
     ColumnElement,
     Engine,
     Select,
-    Text,
     and_,
     cast,
     func,
@@ -29,8 +29,10 @@ from sqlalchemy.dialects.postgresql import REGCONFIG, TSQUERY
 from sqlalchemy.orm import Session
 
 from db.models import Chunk
-from rag.embeddings import Embedder
+from rag.embeddings import Embedder, EmbeddingError
 from rag.fusion import DEFAULT_K, rrf
+
+log = logging.getLogger(__name__)
 
 CANDIDATES = 50
 """Depth of each ranking before fusion."""
@@ -55,10 +57,19 @@ _ACRONYM_EXPANSIONS: tuple[tuple[re.Pattern[str], str], ...] = (
 )
 
 
+_WORD_TOKEN_RE = re.compile(r"[^\W_]+(?:'[^\W_]+)?")
+
+
 def expand_query(question: str) -> str:
     """Append statutory French terms for common immigration acronyms so CESEDA articles (which
     rarely use acronyms such as VLS-TS or RECE) match alongside Service-Public sheets."""
-    extras = [expansion for pattern, expansion in _ACRONYM_EXPANSIONS if pattern.search(question)]
+    existing = set(_WORD_TOKEN_RE.findall(question.casefold()))
+    extras: list[str] = []
+    for pattern, expansion in _ACRONYM_EXPANSIONS:
+        if pattern.search(question):
+            missing = [w for w in expansion.split() if w.casefold() not in existing]
+            if missing:
+                extras.append(" ".join(missing))
     return f"{question} {' '.join(extras)}" if extras else question
 
 
@@ -104,6 +115,9 @@ class RetrievalResult:
     lexical_hits: int
     vector_hits: int
     query_vector: list[float] = field(default_factory=list)
+    vector_used: bool = True
+    """False when the embedding provider was unavailable and retrieval degraded to lexical-only
+    (D-033); the fused ranking is then purely FTS."""
 
 
 @dataclass
@@ -113,7 +127,7 @@ class HybridRetriever:
     candidates: int = CANDIDATES
     k: int = DEFAULT_K
     weights: dict[str, float] = field(default_factory=lambda: dict(DEFAULT_WEIGHTS))
-    rank_normalization: int = 0
+    rank_normalization: int = 1
     """`ts_rank_cd` normalization bitmask (0: none; 1: divide by 1 + log(length); 32: rank /
     (rank + 1)). PostgreSQL documentation, "Ranking Search Results"."""
     hnsw_ef_search: int = HNSW_EF_SEARCH
@@ -127,18 +141,32 @@ class HybridRetriever:
         query_vector: Sequence[float] | None = None,
     ) -> RetrievalResult:
         """`query_vector`: the question already embedded with the index's model (no API call)."""
-        if query_vector is None:
-            batch = self.embedder.embed([question])
-            vector, tokens = list(batch.vectors[0]), batch.prompt_tokens
-        else:
+        if query_vector is not None:
+            # Caller-provided vector (search.py reuses the first retrieval's); an empty one means
+            # that retrieval already degraded to lexical-only — do not call the API again.
             vector, tokens = list(query_vector), 0
+            vector_used = len(vector) > 0
+        else:
+            vector_used = True
+            try:
+                batch = self.embedder.embed([question])
+                vector, tokens = list(batch.vectors[0]), batch.prompt_tokens
+            except EmbeddingError:
+                # Provider outage (e.g. budget exhausted): degrade to lexical-only retrieval
+                # instead of failing the whole request (D-033).
+                log.warning("embedding provider unavailable; lexical-only retrieval")
+                vector, tokens, vector_used = [], 0, False
         ef_search = max(int(self.hnsw_ef_search), self.candidates * 2)
         with Session(self.engine) as session:
             session.execute(text(f"SET LOCAL hnsw.ef_search = {ef_search}"))
             lexical = [
                 r.id for r in session.execute(self._lexical(expand_query(question), filters))
             ]
-            by_vector = [r.id for r in session.execute(self._vector(vector, filters))]
+            by_vector = (
+                [r.id for r in session.execute(self._vector(vector, filters))]
+                if vector_used
+                else []
+            )
             fused = rrf({"lexical": lexical, "vector": by_vector}, k=self.k, weights=self.weights)
             top = fused[:depth]
             rows = {
@@ -168,17 +196,33 @@ class HybridRetriever:
             )
             for doc_id, score in top
         ]
-        return RetrievalResult(chunks, tokens, len(lexical), len(by_vector), vector)
+        return RetrievalResult(chunks, tokens, len(lexical), len(by_vector), vector, vector_used)
 
     def _lexical(self, question: str, filters: Filters) -> Select[str]:
         config = cast(literal(QUERY_CONFIG), REGCONFIG)
-        terms = cast(func.plainto_tsquery(config, question), Text)
-        query = cast(func.to_tsquery(config, func.replace(terms, "&", "|")), TSQUERY)
-        rank = func.ts_rank_cd(Chunk.tsv, query, self.rank_normalization)
+        clean_q = question.replace("/", " ")
+        q_arr = func.tsvector_to_array(func.to_tsvector(config, clean_q))
+        arr_sub = select(q_arr.label("arr")).subquery("q_arr")
+        lex_u = func.unnest(arr_sub.c.arr).column_valued("lex")
+        tsq_str = select(
+            func.string_agg(func.quote_literal(lex_u), literal(" | "))
+        ).scalar_subquery()
+        q = (
+            select(
+                arr_sub.c.arr.label("arr"),
+                cast(func.to_tsquery(config, tsq_str), TSQUERY).label("tsq"),
+            )
+            .select_from(arr_sub)
+            .cte("q")
+        )
+        c_u = func.unnest(func.tsvector_to_array(Chunk.tsv)).column_valued("c_lex")
+        matched_terms = select(func.count()).where(c_u == func.any_(q.c.arr)).scalar_subquery()
+        rank = func.ts_rank_cd(Chunk.tsv, q.c.tsq, self.rank_normalization)
         return (
             select(Chunk.id)
-            .where(Chunk.tsv.op("@@")(query), *_conditions(filters))
-            .order_by(rank.desc(), Chunk.id)
+            .join(q, and_(q.c.tsq.is_not(None), Chunk.tsv.op("@@")(q.c.tsq)))
+            .where(*_conditions(filters))
+            .order_by(matched_terms.desc(), rank.desc(), Chunk.id)
             .limit(self.candidates)
         )
 

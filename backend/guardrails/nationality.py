@@ -38,6 +38,62 @@ def detect_nationality(question: str) -> Nationality:
     return "algerian" if _ALGERIAN.search(text) else "unknown"
 
 
+_DRC_CONGO = re.compile(
+    r"\b(rd\s*congo|dr\s*congo|d\.?r\.?\s+congo|r[ée]publique d[ée]mocratique du congo|"
+    r"democratic republic of the congo|congo[- ]kinshasa)\b",
+    re.IGNORECASE,
+)
+
+_UNINDEXED_COUNTRIES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("SN", re.compile(r"\b(s[ée]n[ée]gal(?:ais|aise|aises|s)?|senegalese)\b", re.IGNORECASE)),
+    (
+        "CI",
+        re.compile(
+            r"\b(c[ôo]te d['\u2019\s]ivoire|ivoirien(?:ne|nes|s)?|ivorians?|ivory coast)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    ("ML", re.compile(r"\b(mali(?:en|enne|ennes|ens|an|ans)?)\b", re.IGNORECASE)),
+    ("CM", re.compile(r"\b(cameroun(?:ais|aise|aises)?|cameroon(?:ian)?s?)\b", re.IGNORECASE)),
+    ("GA", re.compile(r"\b(gabon(?:ais|aise|aises|ese)?)\b", re.IGNORECASE)),
+    (
+        "CG",
+        re.compile(
+            r"\b(r[ée]publique du congo|republic of the congo|congo[- ]brazzaville|"
+            r"congolais(?:e|es)?|congolese|congo)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    ("BF", re.compile(r"\b(burkina\s*faso|burkinab[èeé]s?)\b", re.IGNORECASE)),
+    ("BJ", re.compile(r"\b(b[ée]nin(?:ois|oise|oises)?|beninese)\b", re.IGNORECASE)),
+    ("TG", re.compile(r"\b(togo(?:lais|laise|laises|lese)?)\b", re.IGNORECASE)),
+    (
+        "MR",
+        re.compile(r"\b(mauritanie|mauritanien(?:ne|nes|s)?|mauritania(?:n|ns)?)\b", re.IGNORECASE),
+    ),
+    ("NE", re.compile(r"\b(niger|nig[ée]rien(?:ne|nes|s)?)\b", re.IGNORECASE)),
+    (
+        "CF",
+        re.compile(
+            r"\b(centrafrique|r[ée]publique centrafricaine|centrafricain(?:e|es|s)?|"
+            r"central african republic|central african)\b",
+            re.IGNORECASE,
+        ),
+    ),
+)
+
+
+def detect_unindexed_iso(question: str) -> str | None:
+    """Detect an ISO alpha-2 country code from `unindexed_bilateral_agreements` in free text."""
+    text = unicodedata.normalize("NFC", question)
+    cleaned_for_congo = _DRC_CONGO.sub(" ", text)
+    for code, pattern in _UNINDEXED_COUNTRIES:
+        haystack = cleaned_for_congo if code == "CG" else text
+        if pattern.search(haystack):
+            return code
+    return None
+
+
 def detect_regime(question: str, nationality_code: str | None = None) -> str:
     """Resolve a legal regime id from `sources/regimes.yaml` via ISO code or explicit mention."""
     if nationality_code:

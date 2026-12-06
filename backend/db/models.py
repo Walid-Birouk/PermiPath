@@ -45,12 +45,24 @@ RULE_PERMITS = (
     "csp_etudiant",
     "rece",
     "cst_salarie",
+    "cst_travailleur_temporaire",
     "csp_salarie",
     "talent_salarie_qualifie",
+    "talent_chercheur",
+    "carte_bleue_europeenne",
     "stage_etudiant",
+    "visiteur",
+    "vpf",
+    "regroupement_familial",
+    "naturalisation",
+    "entrepreneur",
     "cr_etudiant",
     "cr_salarie",
     "cr_10_ans",
+    "cr_tunisien_10_ans",
+    "cr_marocain_10_ans",
+    "cr_ld_ue",
+    "eu_family",
 )
 RULE_TOPICS = (
     "work_limit",
@@ -62,6 +74,9 @@ RULE_TOPICS = (
     "residence_requirement",
     "internship",
     "documents",
+    "language_requirement",
+    "family_resources",
+    "contract_duration",
 )
 LANGS = ("fr", "en")
 CHANGE_TYPES = ("added", "modified", "removed")
@@ -69,7 +84,7 @@ REVIEW_STATUSES = ("pending", "reviewed", "rejected")
 
 TSV_EXPRESSION = (
     "to_tsvector(CASE lang WHEN 'en' THEN 'english'::regconfig ELSE 'french'::regconfig END, "
-    "coalesce(title, '') || ' ' || text)"
+    "translate(coalesce(title, '') || ' ' || text, '/', ' '))"
 )
 
 

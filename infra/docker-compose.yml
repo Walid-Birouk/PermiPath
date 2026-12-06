@@ -28,6 +28,11 @@ services:
         required: false
     environment:
       DATABASE_URL: postgresql://permipath:permipath@db:5432/permipath
+      # Mirror the production topic unlock (render.yaml, D-032) so local matches prod.
+      ENABLED_TOPICS: "naturalisation,family_reunification,other_permit"
+      # Local-only resilience: fall back to the direct DeepSeek API when the Mistral answerer
+      # fails (separate budget; D-033). Not set in render.yaml — production behaviour unchanged.
+      FALLBACK_ANSWER_MODEL: "deepseek"
     ports:
       - "8000:8000"
     depends_on:

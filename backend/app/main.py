@@ -11,6 +11,7 @@ from pydantic import BaseModel
 
 from app.ask import get_agent, get_guard
 from app.ask import router as ask_router
+from app.changelog import router as changelog_router
 from app.config import get_settings
 from app.eligibility import router as eligibility_router
 from app.locations import router as locations_router
@@ -54,7 +55,14 @@ def warm_up() -> None:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    if get_settings().warm_start:
+    settings = get_settings()
+    log.info(
+        "effective enabled_topics: %s",
+        ",".join(settings.enabled_topics) or "none",
+    )
+    if settings.fallback_answer_model:
+        log.info("fallback answer model enabled: %s", settings.fallback_answer_model)
+    if settings.warm_start:
         warm_up()
     yield
     # Sends traces still buffered (the SDK batches in the background).
@@ -81,6 +89,7 @@ def create_app() -> FastAPI:
     application.include_router(ask_router)
     application.include_router(locations_router)
     application.include_router(usage_router)
+    application.include_router(changelog_router)
     application.include_router(eligibility_router)
     return application
 
