@@ -30,6 +30,10 @@ export async function POST(request: NextRequest) {
     "Content-Type": "application/json",
     "X-API-Key": apiKey,
   };
+  const forwardedFor = request.headers.get("x-forwarded-for");
+  if (forwardedFor) {
+    headers["x-forwarded-for"] = forwardedFor;
+  }
 
   let upstream: Response;
   try {
