@@ -227,8 +227,46 @@ def test_refuse_and_handoff_paths_never_retrieve(question: str, kind: str, reaso
     state = build_graph(Deps(retriever, answerer)).invoke({"question": question, "on": ON})
     response = state["response"]
     assert (response["kind"], response["reason"]) == (kind, reason)
+    assert response["sources"] == []
     assert response["notices"] == [NOT_LEGAL_ADVICE_FR]
     assert retriever.calls == [] and answerer.seen == []
+
+
+def test_oqtf_handoff_carries_the_official_recourse_links() -> None:
+    state = build_graph(Deps(FakeRetriever([SHEET]), FakeAnswerer(SUPPORTED))).invoke(
+        {"question": "J'ai reçu une OQTF, que faire ?", "on": ON}
+    )
+    response = state["response"]
+    assert (response["kind"], response["reason"]) == ("handoff", "oqtf")
+    assert response["sources"] == []
+    assert [link["url"] for link in response["links"]] == [
+        "https://www.service-public.gouv.fr/particuliers/vosdroits/F18362",
+        "https://www.aidejuridictionnelle.justice.fr/",
+        "https://www.defenseurdesdroits.fr/",
+        "https://cnb.avocat.fr/annuaire-des-avocats-de-france",
+    ]
+    assert all(link["label"] for link in response["links"])
+
+
+@pytest.mark.parametrize(
+    ("question", "chunks"),
+    [
+        ("Comment demander l'asile ?", [SHEET]),
+        ("Quelle banque choisir ?", []),
+    ],
+)
+def test_refuse_and_abstain_keep_the_links_empty(
+    question: str, chunks: list[RetrievedChunk]
+) -> None:
+    response = run(question, chunks, SUPPORTED)
+    assert response["kind"] in ("refuse", "abstain")
+    assert response["links"] == []
+
+
+def test_answer_path_keeps_the_links_empty() -> None:
+    response = run("Quelle est la durée de la carte étudiant ?", [SHEET], SUPPORTED)
+    assert response["kind"] == "answer"
+    assert response["links"] == []
 
 
 @pytest.mark.parametrize(
@@ -1262,3 +1300,53 @@ def test_unindexed_agreement_detected_from_free_text_and_respects_explicit_iso()
     )
     assert explicit["nationality_code"] == "US"
     assert answerer.seen[1].unindexed_agreement is None
+
+
+def test_stage_flows_from_the_request_into_the_search_filters() -> None:
+    retriever = FakeRetriever([SHEET, SHEET_2])
+    graph = build_graph(Deps(retriever, FakeAnswerer(SUPPORTED)))
+    state = graph.invoke(
+        {
+            "question": "Quelle est la durée de la carte étudiant ?",
+            "on": ON,
+            "stage": "job_offer",
+        }
+    )
+    assert state["response"]["kind"] == "answer"
+    assert retriever.calls, "retrieve must run on the answer path"
+    assert all(f.journey_stages == ("job_offer",) for f in retriever.calls)
+
+
+def test_extracted_search_query_fr_replaces_the_retrieval_text() -> None:
+    from rag.extract import ExtractedIntent
+
+    @dataclass
+    class QuestionRetriever(FakeRetriever):
+        questions: list[str] = field(default_factory=list)
+
+        def retrieve(
+            self,
+            question: str,
+            filters: Filters,
+            depth: int = 10,
+            query_vector: Sequence[float] | None = None,
+        ) -> RetrievalResult:
+            self.questions.append(question)
+            return super().retrieve(question, filters, depth, query_vector)
+
+    fr_query = "changement de statut étudiant vers salarié"
+    retriever = QuestionRetriever([SHEET, SHEET_2])
+    graph = build_graph(
+        Deps(
+            retriever,
+            FakeAnswerer(SUPPORTED),
+            extractor=FakeExtractor(ExtractedIntent(search_query_fr=fr_query)),
+        )
+    )
+    state = graph.invoke({"question": "Quels documents pour le changement de statut ?", "on": ON})
+    # The extractor's standalone French query flows into the state and replaces the text
+    # sent to the retriever (the question itself still reaches the answerer).
+    assert state["search_query_fr"] == fr_query
+    assert state["response"]["kind"] == "answer"
+    assert retriever.questions
+    assert all(q == fr_query for q in retriever.questions)

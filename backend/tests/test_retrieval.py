@@ -42,7 +42,7 @@ def _chunk(chunk_id: str, text: str, axis: int, **meta: object) -> Chunk:
         url=f"https://example.test/{chunk_id}",
         text=text,
         lang="fr",
-        journey_stages=["arriving"],
+        journey_stages=meta.pop("journey_stages", ["arriving"]),
         fetched_at=datetime(2026, 1, 1, tzinfo=UTC),
         content_hash=chunk_id,
         embedding=_unit(axis),
@@ -190,3 +190,107 @@ def test_lexical_splits_slashes_prefers_distinct_coverage_and_handles_stopwords(
     empty_res = retriever.retrieve("le la et de ???", Filters(), depth=5)
     assert empty_res.chunks == []
     assert empty_res.lexical_hits == 0
+
+
+# -------------------------------------------------------------------------------------------
+# Deterministic English -> French term expansion (fallback for French-language sources)
+# -------------------------------------------------------------------------------------------
+
+
+def test_expand_query_appends_french_terms_for_english_questions() -> None:
+    from rag.retrieval import expand_query
+
+    question = "How do I switch from student to employee status?"
+    expanded = expand_query(question)
+    assert expanded.startswith(question)
+    assert "changement de statut" in expanded
+    assert "salarié" in expanded
+    assert "étudiant" in expanded
+
+
+def test_expand_query_appends_work_authorisation_and_employer_terms() -> None:
+    from rag.retrieval import expand_query
+
+    expanded = expand_query("Does my employer need a work permit for an Algerian worker?")
+    assert "autorisation de travail" in expanded
+    assert "employeur" in expanded
+    assert "algérien" in expanded
+
+
+def test_expand_query_never_duplicates_terms_already_present() -> None:
+    from rag.retrieval import expand_query
+
+    # A French question matches no English pattern and stays untouched.
+    fr = "Comment un étudiant algérien demande-t-il une autorisation de travail ?"
+    assert expand_query(fr) == fr
+    # An English question already carrying the French term does not get it twice.
+    mixed = "Do I need a work permit (autorisation de travail) as an Algerian student?"
+    expanded = expand_query(mixed)
+    assert expanded.count("autorisation de travail") == 1
+    assert "algérien" in expanded
+    assert "étudiant" in expanded
+
+
+# -------------------------------------------------------------------------------------------
+# Journey-stage soft boost (Filters.journey_stages, STAGE_BOOST)
+# -------------------------------------------------------------------------------------------
+
+
+def test_stage_boost_promotes_matching_chunks_without_dropping_others() -> None:
+    from rag.retrieval import STAGE_BOOST, _apply_stage_boost
+
+    fused = [("fact_sheet:A:0", 1.0), ("fact_sheet:B:0", 0.9), ("fact_sheet:C:0", 0.8)]
+    stages = {"fact_sheet:B:0": ["job_offer"], "fact_sheet:C:0": ["arriving"]}
+    boosted = _apply_stage_boost(fused, stages, frozenset({"job_offer"}))
+    # B is boosted ahead of A; A and C stay in the pool, original order otherwise preserved.
+    assert [doc_id for doc_id, _ in boosted] == [
+        "fact_sheet:B:0",
+        "fact_sheet:A:0",
+        "fact_sheet:C:0",
+    ]
+    assert boosted[0][1] == pytest.approx(0.9 * STAGE_BOOST)
+    assert boosted[1][1] == 1.0 and boosted[2][1] == 0.8
+    # Equal boosted scores keep the original fused order (stable tiebreak).
+    tied = _apply_stage_boost(
+        [("x:1", 1.0), ("x:2", 1.0)], {"x:1": ["a"], "x:2": ["a"]}, frozenset({"a"})
+    )
+    assert [doc_id for doc_id, _ in tied] == ["x:1", "x:2"]
+    # No chunk carries the target stage: the fused ranking is returned unchanged.
+    untouched = _apply_stage_boost(fused, {}, frozenset({"job_offer"}))
+    assert untouched == fused
+
+
+def test_journey_stage_boost_reorders_without_filtering(migrated_engine: Engine) -> None:
+    with Session(migrated_engine) as session, session.begin():
+        session.add_all(
+            [
+                _chunk(
+                    "OFFER",
+                    "Le voyageur imaginaire trouve un emploi.",
+                    axis=0,
+                    journey_stages=["job_offer"],
+                ),
+                _chunk("ARRIVE", "Le voyageur imaginaire arrive en France.", axis=0),
+            ]
+        )
+    retriever = HybridRetriever(
+        migrated_engine, AxisEmbedder(axis=0), weights={"lexical": 1.0, "vector": 0}
+    )
+    plain = retriever.retrieve("voyageur imaginaire", Filters(), depth=5)
+    boosted = retriever.retrieve(
+        "voyageur imaginaire", Filters(journey_stages=("job_offer",)), depth=5
+    )
+    # Soft boost: no chunk is ever dropped by the stage filter.
+    assert (
+        {c.source_id for c in plain.chunks}
+        == {c.source_id for c in boosted.chunks}
+        == {
+            "OFFER",
+            "ARRIVE",
+        }
+    )
+    # Lexically the shorter sentence wins; the job_offer chunk is re-ranked first by the boost.
+    assert plain.chunks[0].source_id == "ARRIVE"
+    assert boosted.chunks[0].source_id == "OFFER"
+    plain_scores = {c.source_id: c.score for c in plain.chunks}
+    assert boosted.chunks[0].score > plain_scores["OFFER"]

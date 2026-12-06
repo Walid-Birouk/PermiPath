@@ -350,3 +350,36 @@ def test_sanitise_follow_ups_strips_figures_and_caps_at_three() -> None:
         "What documents are needed for renewal?",
         "Does an employer need a work permit?",
     )
+
+
+def test_prompt_carries_strict_translation_anti_dump_and_scoped_absence_rules() -> None:
+    general = render_prompt("Q ?", "en", [CHUNK], PrecedenceDecision("general", None))
+    # Language rule: strict translation, no verbatim French in a non-French answer.
+    assert "answer strictly in English" in general
+    assert "translate all rules, obligations and document descriptions" in general
+    assert "never copy French clauses or sentences verbatim into a non-French answer" in general
+    assert "alongside their English meaning" in general
+    # Anti-dump: answer only what was asked; name uncovered gaps instead of padding.
+    assert "Answer only what the user asked" in general
+    assert "state that gap clearly" in general
+    # Situation match: no first-entry requirements on a change of status.
+    assert "Match the user's stated situation" in general
+    assert "never present first-entry requirements" in general
+    # Scoped absence rule: only permits absent from the governing treaty, never a
+    # change of status into a permit the treaty provides.
+    assert "absent from the governing treaty" in general
+    assert "NEVER apply that absence rule to a change of status" in general
+    # The scoped wording is present in both answer languages.
+    fr = render_prompt("Q ?", "fr", [CHUNK], PrecedenceDecision("general", None))
+    assert "absent from the governing treaty" in fr
+
+
+def test_agreement_instruction_scopes_the_absent_permit_rule() -> None:
+    instruction = PRECEDENCE_INSTRUCTIONS["agreement"]
+    assert "Franco-Algerian agreement" in instruction
+    # Only CESEDA permit categories with no treaty equivalent may be named as absent.
+    assert "passeport talent" in instruction
+    assert "RECE" in instruction
+    # A change of status into a treaty certificate is never an absent permit.
+    assert "NEVER treat a change of status" in instruction
+    assert "never recite unrelated Article 7" in instruction

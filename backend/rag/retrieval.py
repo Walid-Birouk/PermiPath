@@ -9,7 +9,7 @@ is the cosine distance to the question embedded with the index's model.
 
 import logging
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
@@ -43,6 +43,9 @@ QUERY_CONFIG = "french"
 DEFAULT_WEIGHTS = {"lexical": 0.5, "vector": 1.0}
 """The lexical ranking alone is much weaker than the vector ranking on golden v1 (MRR 0.417 vs
 0.840) but finds governing sources the vector ranking misses; half weight (D-016)."""
+STAGE_BOOST = 1.25
+"""Soft score multiplier for fused chunks whose `journey_stages` overlap the requested stage:
+re-ranks stage-relevant chunks upward without ever dropping the other candidates."""
 
 _ACRONYM_EXPANSIONS: tuple[tuple[re.Pattern[str], str], ...] = (
     (
@@ -56,16 +59,39 @@ _ACRONYM_EXPANSIONS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\bcst\b", re.IGNORECASE), "carte de séjour temporaire"),
 )
 
+_TERM_EXPANSIONS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (
+        re.compile(
+            r"change of status|switch(?:ing|ed)? from .+? to|mov(?:e|ing|ed) from .+? to",
+            re.IGNORECASE,
+        ),
+        "changement de statut",
+    ),
+    (
+        re.compile(r"work permits?|work authori[sz]ation", re.IGNORECASE),
+        "autorisation de travail",
+    ),
+    (re.compile(r"\bsalaried\b|\bemployees?\b", re.IGNORECASE), "salarié"),
+    (re.compile(r"\bstudents?\b", re.IGNORECASE), "étudiant"),
+    (re.compile(r"\bemployers?\b", re.IGNORECASE), "employeur"),
+    (re.compile(r"\balgerians?\b", re.IGNORECASE), "algérien"),
+)
+"""Deterministic English -> French legal-term fallback: the indexed sources are French, so a
+plain-English question otherwise shares no lexical term with the governing chunks. Only words
+missing from the query are appended, so a question already in French stays clean."""
+
 
 _WORD_TOKEN_RE = re.compile(r"[^\W_]+(?:'[^\W_]+)?")
 
 
 def expand_query(question: str) -> str:
-    """Append statutory French terms for common immigration acronyms so CESEDA articles (which
-    rarely use acronyms such as VLS-TS or RECE) match alongside Service-Public sheets."""
+    """Append statutory French terms for common immigration acronyms and official French terms
+    for common English immigration phrases, so CESEDA articles and Service-Public sheets
+    (which rarely use acronyms such as VLS-TS or RECE, and are written in French) match
+    alongside; terms already present are never duplicated."""
     existing = set(_WORD_TOKEN_RE.findall(question.casefold()))
     extras: list[str] = []
-    for pattern, expansion in _ACRONYM_EXPANSIONS:
+    for pattern, expansion in (*_ACRONYM_EXPANSIONS, *_TERM_EXPANSIONS):
         if pattern.search(question):
             missing = [w for w in expansion.split() if w.casefold() not in existing]
             if missing:
@@ -83,6 +109,9 @@ class Filters:
     in_force_on: date | None = None
     prefecture: str | None = None
     """When set, prefecture-specific chunks of other prefectures are excluded."""
+    journey_stages: tuple[str, ...] | None = None
+    """When set, chunks whose `journey_stages` overlap these get a soft score boost
+    (`STAGE_BOOST`) in `HybridRetriever.retrieve`; never a hard `WHERE` filter."""
 
 
 @dataclass(frozen=True)
@@ -118,6 +147,32 @@ class RetrievalResult:
     vector_used: bool = True
     """False when the embedding provider was unavailable and retrieval degraded to lexical-only
     (D-033); the fused ranking is then purely FTS."""
+
+
+def _stage_overlaps(row_stages: Sequence[str] | None, target_stages: frozenset[str]) -> bool:
+    """True when a chunk's `journey_stages` and the requested stages share at least one stage."""
+    return bool(row_stages and target_stages.intersection(row_stages))
+
+
+def _apply_stage_boost(
+    fused: list[tuple[str, float]],
+    stages_by_id: Mapping[str, Sequence[str] | None],
+    target_stages: frozenset[str],
+) -> list[tuple[str, float]]:
+    """Multiply the score of chunks whose `journey_stages` overlap `target_stages` by
+    `STAGE_BOOST` and re-sort descending, stably on the original fused order (ties keep the
+    fusion ranking). A soft boost only: every candidate stays in the pool."""
+    boosted = [
+        (
+            doc_id,
+            score * STAGE_BOOST
+            if _stage_overlaps(stages_by_id.get(doc_id), target_stages)
+            else score,
+        )
+        for doc_id, score in fused
+    ]
+    order = sorted(range(len(boosted)), key=lambda i: (-boosted[i][1], i))
+    return [boosted[i] for i in order]
 
 
 @dataclass
@@ -168,6 +223,16 @@ class HybridRetriever:
                 else []
             )
             fused = rrf({"lexical": lexical, "vector": by_vector}, k=self.k, weights=self.weights)
+            if filters.journey_stages and fused:
+                stage_rows: dict[str, Sequence[str] | None] = {
+                    row.id: row.journey_stages
+                    for row in session.execute(
+                        select(Chunk.id, Chunk.journey_stages).where(
+                            Chunk.id.in_([doc_id for doc_id, _ in fused])
+                        )
+                    )
+                }
+                fused = _apply_stage_boost(fused, stage_rows, frozenset(filters.journey_stages))
             top = fused[:depth]
             rows = {
                 r.id: r

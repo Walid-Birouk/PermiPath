@@ -187,6 +187,11 @@ class AskState(TypedDict, total=False):
     """Residence permit type stated by the user (question or history); drives the orient branch."""
     on: date
     history: list[tuple[str, str]]
+    stage: str | None
+    """Journey stage from the request (`AskRequest.stage`): softly boosts matching chunks."""
+    search_query_fr: str | None
+    """Standalone French retrieval query from the extractor; overrides the question text sent
+    to the retriever, never the question `precedence.decide` runs on."""
     # Filled by the nodes
     scope: ScopeDecision
     rules: list[RuleRow]
@@ -552,6 +557,8 @@ def build_graph(deps: Deps) -> Any:
             updates["employer_query"] = intent.employer_query
         if not state.get("permit_type") and intent.permit_type:
             updates["permit_type"] = intent.permit_type
+        if intent.search_query_fr:
+            updates["search_query_fr"] = intent.search_query_fr.strip()
         question_norm = _normalize_label(state["question"])
         job_in_question = bool(
             _JOB_INTENT_HINT_RE.search(state["question"])
@@ -764,6 +771,8 @@ def build_graph(deps: Deps) -> Any:
                     regime_id=state.get("regime_id"),
                     domains=state.get("domains"),
                     nationality_iso=state.get("nationality_code"),
+                    stage=state.get("stage"),
+                    retrieval_query=state.get("search_query_fr"),
                 )
                 obs.update(
                     output=text(
@@ -999,6 +1008,7 @@ def build_graph(deps: Deps) -> Any:
                     o.card for o in tool_outputs if o.tool_name != "lookup_local_office"
                 ],
                 "sources": sources,
+                "links": [],
                 "governing": found.decision.governing,
                 "regime_id": found.decision.regime_id,
                 "notices": _notices(state, *extra),
@@ -1010,6 +1020,7 @@ def build_graph(deps: Deps) -> Any:
 
     def handoff(state: AskState) -> AskState:
         response = _fixed(state, "handoff", state["scope"].reason)
+        response["links"] = texts.handoff_links(state["scope"].reason, state["lang"])
         office = _lookup_office(state.get("commune_code"))
         if office is not None:
             response["local_office"] = office_to_dict(office)
@@ -1076,6 +1087,7 @@ def _fixed(state: AskState, kind: Kind, topic: str | None) -> dict[str, Any]:
         "local_office": None,
         "tool_cards": [],
         "sources": [],
+        "links": [],
         "governing": None,
         "regime_id": None,
         "notices": _notices(state),

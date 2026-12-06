@@ -99,3 +99,17 @@ def test_permit_type_slot_validates_literals_and_stays_in_prompt() -> None:
     system, _ = render_extract_messages("Je renouvelle mon titre étudiant")
     assert "permit_type" in system
     assert "conversation_history" in system
+
+
+def test_search_query_fr_slot_validates_and_stays_out_of_the_default_dump() -> None:
+    intent = ExtractedIntent(search_query_fr="changement de statut étudiant vers salarié")
+    assert intent.search_query_fr == "changement de statut étudiant vers salarié"
+    # The default dump stays empty: no extractor field leaks into every turn.
+    assert ExtractedIntent().model_dump(exclude_none=True) == {}
+    assert ExtractedIntent(search_query_fr=None).model_dump(exclude_none=True) == {}
+    with pytest.raises(ValidationError):
+        ExtractedIntent(search_query_fr="a" * 161)  # max 160 chars
+    # The prompt documents the new slot alongside the history block.
+    system, _ = render_extract_messages("And what about the employer filing?")
+    assert "search_query_fr" in system
+    assert "conversation_history" in system

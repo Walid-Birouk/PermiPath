@@ -80,6 +80,13 @@ function makeId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+/** Stable identity of a turn's local office, used to collapse repeated prefecture
+ *  cards within one thread (first card stays full, later duplicates collapse). */
+function officeKey(office: LocalOffice | null | undefined): string | null {
+  if (!office) return null;
+  return office.commune_code || office.office_name;
+}
+
 interface AskClientProps {
   statusSlot: ReactNode;
 }
@@ -177,7 +184,9 @@ export function AskClient({ statusSlot }: AskClientProps) {
     setActiveThreadId(null);
     setQuestion("");
     setInputError(null);
-    // A fresh question starts from a blank slate: an old stage must not bleed in.
+    // A fresh question starts from a blank slate: an old stage or a previously
+    // detected bilateral regime must not bleed in.
+    setNationality("unknown");
     setStage("");
     setPermitType("");
     setSidebarOpen(false);
@@ -375,7 +384,12 @@ export function AskClient({ statusSlot }: AskClientProps) {
           prev.map((th) => (th.id === threadId ? { ...th, nationality: detectedNat } : th)),
         );
       }
-      updateTurn({ status: "done", response: data, error: undefined });
+      updateTurn({
+        status: "done",
+        response: data,
+        error: undefined,
+        ...(detectedNat && nat === "unknown" ? { nationality: detectedNat } : {}),
+      });
     } catch {
       updateTurn({ status: "error", error: copy.errors.unreachable });
     }
@@ -1045,17 +1059,26 @@ export function AskClient({ statusSlot }: AskClientProps) {
           /* Active Multi-Turn Thread View */
           <>
             <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-8 px-4 pt-8 pb-12 sm:px-6">
-              {activeThread.turns.map((turn, idx) => (
-                <TurnCard
-                  key={turn.id}
-                  turn={turn}
-                  isLatest={idx === activeThread.turns.length - 1}
-                  disabled={isBusy}
-                  onFollowUp={handleFollowUp}
-                  onRetry={handleRetry}
-                  onRerunWithContext={handleRerunWithContext}
-                />
-              ))}
+              {activeThread.turns.map((turn, idx) => {
+                const currentKey = officeKey(turn.response?.local_office);
+                return (
+                  <TurnCard
+                    key={turn.id}
+                    turn={turn}
+                    isLatest={idx === activeThread.turns.length - 1}
+                    disabled={isBusy}
+                    onFollowUp={handleFollowUp}
+                    onRetry={handleRetry}
+                    onRerunWithContext={handleRerunWithContext}
+                    collapseOfficeCard={Boolean(
+                      currentKey &&
+                        activeThread.turns
+                          .slice(0, idx)
+                          .some((prev) => officeKey(prev.response?.local_office) === currentKey),
+                    )}
+                  />
+                );
+              })}
               <div ref={threadEndRef} />
             </main>
 

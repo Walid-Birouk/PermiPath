@@ -1,4 +1,5 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import date
 
 import pytest
 
@@ -12,6 +13,8 @@ from rag.precedence import (
     topic_of,
     unindexed_agreement_for_iso,
 )
+from rag.retrieval import Filters, RetrievalResult, RetrievedChunk
+from rag.search import MAX_PER_TREATY, diversify, search
 
 
 @dataclass(frozen=True)
@@ -272,3 +275,164 @@ def test_conjunction_ou_does_not_demote_treaty_queries_to_general_procedure() ->
         nationality_iso="DZ",
     )
     assert rece_dz.governing == "agreement" and rece_dz.topic == "rights"
+
+
+# -------------------------------------------------------------------------------------------
+# Treaty instrument cap, retrieval query / journey stage plumbing, non-applicable flag
+# -------------------------------------------------------------------------------------------
+
+
+def _treaty_chunk(article: str) -> RetrievedChunk:
+    return RetrievedChunk(
+        f"treaty:accord:{article}",
+        "treaty",
+        f"accord:{article}",
+        "Accord franco-algérien",
+        "https://example.test/accord",
+        "Texte fictif.",
+        "algerian",
+        "official",
+        0.9,
+        1,
+        1,
+    )
+
+
+def _sheet_chunk(source_id: str) -> RetrievedChunk:
+    return RetrievedChunk(
+        f"fact_sheet:{source_id}:0",
+        "fact_sheet",
+        source_id,
+        f"Titre {source_id}",
+        f"https://example.test/{source_id}",
+        "Texte fictif.",
+        "all",
+        "official",
+        0.5,
+        2,
+        2,
+    )
+
+
+def test_diversify_caps_treaty_chunks_per_instrument_and_backfills() -> None:
+    articles = [_treaty_chunk(f"article-{i}") for i in range(5)]
+    # All five provisions share the instrument "accord": at most MAX_PER_TREATY are kept when
+    # enough other sources pass, and each article still counts as its own source_ref.
+    pool = [*articles, *[_sheet_chunk(f"F{i}") for i in range(8)]]
+    result = diversify(pool, limit=10, max_per_source=4, max_per_treaty=MAX_PER_TREATY)
+    assert len(result) == 10
+    assert sum(c.source_type == "treaty" for c in result) == MAX_PER_TREATY
+    # Backfill: with no other source to fill the limit, the overflow provisions come back.
+    assert len(diversify(articles, limit=5, max_per_treaty=MAX_PER_TREATY)) == 5
+    # Without the cap every provision of one instrument may stay in the pool.
+    assert len(diversify(articles, limit=5)) == 5
+
+
+@dataclass
+class _SearchRetriever:
+    """Records every (question, filters) fetch; returns chunks filtered like the real one."""
+
+    chunks: list[RetrievedChunk]
+    questions: list[str] = field(default_factory=list)
+    filters: list[Filters] = field(default_factory=list)
+
+    def retrieve(
+        self,
+        question: str,
+        filters: Filters,
+        depth: int = 10,
+        query_vector: object = None,
+    ) -> RetrievalResult:
+        self.questions.append(question)
+        self.filters.append(filters)
+        found = [
+            c
+            for c in self.chunks
+            if c.nationality_scope in filters.nationality_scopes
+            and (filters.source_types is None or c.source_type in filters.source_types)
+        ]
+        return RetrievalResult(found[:depth], 5, len(found), len(found), [0.1])
+
+
+def _search_pool() -> list[RetrievedChunk]:
+    return [
+        *[_treaty_chunk(f"article-{i}") for i in range(5)],
+        *[_sheet_chunk(f"F{i}") for i in range(8)],
+    ]
+
+
+def test_search_sends_the_retrieval_query_to_every_fetch_and_the_stage_to_every_filter() -> None:
+    fr_query = "changement de statut étudiant vers salarié"
+    retriever = _SearchRetriever(_search_pool())
+    result = search(
+        retriever,
+        "Can an Algerian student switch from a student permit to a salaried one?",
+        algerian=True,
+        on=date(2026, 12, 6),
+        regime_id="algerian_1968",
+        stage="job_offer",
+        retrieval_query=fr_query,
+    )
+    # The agreement branch fetches main + treaty top-up + case-law top-up: all three carry the
+    # French retrieval query and the journey stage, never the raw English question.
+    assert retriever.questions == [fr_query, fr_query, fr_query]
+    assert len(retriever.filters) == 3
+    assert all(f.journey_stages == ("job_offer",) for f in retriever.filters)
+    # The precedence decision still runs on the question itself (rights -> agreement).
+    assert result.decision.governing == "agreement"
+    assert result.decision.topic == "rights"
+
+
+def test_search_caps_treaty_provisions_in_the_final_pool() -> None:
+    retriever = _SearchRetriever(_search_pool())
+    result = search(
+        retriever,
+        "Un étudiant algérien peut-il obtenir un certificat de résidence salarié ?",
+        algerian=True,
+        on=date(2026, 12, 6),
+        regime_id="algerian_1968",
+    )
+    assert result.decision.governing == "agreement"
+    # The five provisions of the same instrument cannot crowd out the procedure sheets.
+    assert sum(c.source_type == "treaty" for c in result.chunks) == MAX_PER_TREATY
+
+
+def test_search_without_stage_or_retrieval_query_keeps_the_previous_behaviour() -> None:
+    question = "Un étudiant peut-il travailler ?"
+    retriever = _SearchRetriever([])
+    search(retriever, question, algerian=False, on=date(2026, 12, 6))
+    assert retriever.questions == [question]
+    assert retriever.filters[0].journey_stages is None
+    # A blank retrieval query falls back to the question, never to an empty string.
+    blank = _SearchRetriever([])
+    search(blank, question, algerian=False, on=date(2026, 12, 6), retrieval_query="   ")
+    assert blank.questions == [question]
+
+
+def test_decide_flags_non_applicable_permits_and_not_status_changes() -> None:
+    rece = decide(
+        "Quels documents pour la carte RECE après un master ?",
+        algerian=True,
+        regime_id="algerian_1968",
+        nationality_iso="DZ",
+    )
+    assert rece.asks_non_applicable is True
+    talent = decide(
+        "Un Algérien peut-il obtenir le passeport talent ?",
+        algerian=True,
+        regime_id="algerian_1968",
+    )
+    assert talent.asks_non_applicable is True
+    # A change of status into a certificate the agreement provides is NOT an absent permit.
+    status = decide(
+        "Comment un étudiant algérien peut-il changer de statut vers salarié ?",
+        algerian=True,
+        regime_id="algerian_1968",
+    )
+    assert status.asks_non_applicable is False
+    assert status.governing == "agreement" and status.topic == "rights"
+    # Default off, also outside the treaty regimes.
+    plain = PrecedenceDecision("general", None)
+    assert plain.asks_non_applicable is False
+    general = decide("Combien d'heures puis-je travailler ?", algerian=False)
+    assert general.asks_non_applicable is False

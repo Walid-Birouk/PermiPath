@@ -930,3 +930,36 @@ answers + deterministic tools, which call URSSAF/DINUM/API Géo, not Mistral). T
 no longer opens on embedding failures. Pinned by `test_retrieval.py`
 (`test_embedding_failure_degrades_to_lexical_only`) and `test_graph.py` (fallback used / error
 propagates without fallback).
+
+## D-034 — Urgent handoff recourse links, bilingual retrieval precision, and UI/default-model alignment
+
+**Context.** The `handoff` response named urgent situations and official bodies but gave the user
+no actionable next step. English questions hit French-only retrieval at reduced recall, treaty
+articles could crowd out CESEDA provisions, and turn cards showed duplicate local-office cards and
+model labels that no longer matched the frontend default.
+
+**Decision.**
+
+1. **Urgent handoff recourse links.** `handoff_links` in `guardrails/texts.yaml` (OQTF →
+   Service-Public `F18362`; default → Aide juridictionnelle, Défenseur des droits, CNB Annuaire
+   des avocats; maintainer-validated 2026-12-06), exposed by `handoff_links()` in
+   `guardrails/texts.py`, carried as `ResourceLinkOut` on `AskResponse.links` in `app/ask.py`,
+   populated only on the `handoff` route in `rag/graph.py`, and rendered in an HTTPS-only amber
+   panel in `frontend/src/app/turn-card.tsx`.
+2. **Retrieval, extraction, and prompt precision.** `search_query_fr` in `rag/extract.py` and
+   `rag/prompts/extract.md`; `STAGE_BOOST = 1.25` and EN→FR `_TERM_EXPANSIONS` in
+   `rag/retrieval.py`; `MAX_PER_TREATY = 2` and `stage`/`retrieval_query` in `rag/search.py`;
+   `PrecedenceDecision.asks_non_applicable` in `rag/precedence.py`; `F2215` `journey_stages`
+   narrowed to `[arriving, renewing]` in `sources/manifest.yaml`; tightened translation and
+   complete-exclusivity rules in `rag/prompts/answer.md` and `rag/answer.py`.
+3. **Turn-card UI and default-model alignment.** Treaty provision clauses move to a dedicated
+   line in source cards; duplicate local-office cards collapse per thread (`turn-card.tsx`,
+   `ask-client.tsx`, `i18n.ts`); auto-detected nationality pills backfill and nationality resets on
+   a new thread; `i18n.ts` model labels reflect `deepseek-v4-1-flash-1017` as the frontend
+   default (backed by `golden_v2` evals: `1.000` behaviour, `0.964` faithfulness vs
+   `mistral-medium-2604` `0.809–0.814`).
+
+**Consequences.** Handoff answers now land the user on the correct official procedure with
+one click. English and mixed-language questions retrieve the same French corpus without loss,
+and treaty noise no longer displaces the governing CESEDA provisions. `F2215` requires a
+post-merge metadata re-ingest in prod Supabase; live golden evals should be run before merging.
