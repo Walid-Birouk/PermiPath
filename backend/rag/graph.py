@@ -21,6 +21,7 @@ fakes. `eligibility` looks up verified rows of the rules table (build step 5); t
 them like sources. Every response carries the "not legal advice" notice.
 """
 
+import logging
 import re
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -60,6 +61,8 @@ from tools.tension import JobTensionInput, _normalize_label
 Kind = Literal["answer", "refuse", "handoff", "abstain"]
 Nationality = Literal["algerian", "tunisian", "moroccan", "other", "unknown"]
 MissingContext = Literal["nationality", "permit_type", "city"]
+
+log = logging.getLogger(__name__)
 
 # Fixed display order: the most decisive variable first (prompt priority: permit type,
 # then nationality, then city).
@@ -285,6 +288,9 @@ class Deps:
 
     location_searcher: LocationSearcher | None = None
     """Optional API Géo searcher used to resolve extracted location mentions deterministically."""
+    fallback_answerer: Answerer | None = None
+    """Optional fallback answerer used when the primary one raises (D-033); built only when
+    `FALLBACK_ANSWER_MODEL` is set, so production behaviour is unchanged."""
 
 
 def _notices(state: AskState, *names: str) -> list[str]:
@@ -400,6 +406,41 @@ def _office_tool_output(office: LocalOffice) -> ToolOutput:
         source_name=source_name,
         source_url=source_url,
         fetched_at=fetched_date,
+    )
+
+
+def _invoke_answerer(
+    answerer: Answerer,
+    state: AskState,
+    found: SearchResult,
+    history: Sequence[tuple[str, str]],
+    tool_facts: Sequence[ToolFact],
+) -> DraftAnswer:
+    if tool_facts:
+        return answerer.answer(
+            state["question"],
+            state["lang"],
+            found.chunks,
+            found.decision,
+            state.get("rules", []),
+            history,
+            tool_facts,
+        )
+    if history:
+        return answerer.answer(
+            state["question"],
+            state["lang"],
+            found.chunks,
+            found.decision,
+            state.get("rules", []),
+            history,
+        )
+    return answerer.answer(
+        state["question"],
+        state["lang"],
+        found.chunks,
+        found.decision,
+        state.get("rules", []),
     )
 
 
@@ -757,33 +798,14 @@ def build_graph(deps: Deps) -> Any:
         history = state.get("history") or []
         tool_facts = _collect_tool_facts(state.get("tool_outputs", []))
         with tracer.observe("generate-answer", "generation") as obs:
-            if tool_facts:
-                draft = deps.answerer.answer(
-                    state["question"],
-                    state["lang"],
-                    found.chunks,
-                    found.decision,
-                    state.get("rules", []),
-                    history,
-                    tool_facts,
-                )
-            elif history:
-                draft = deps.answerer.answer(
-                    state["question"],
-                    state["lang"],
-                    found.chunks,
-                    found.decision,
-                    state.get("rules", []),
-                    history,
-                )
-            else:
-                draft = deps.answerer.answer(
-                    state["question"],
-                    state["lang"],
-                    found.chunks,
-                    found.decision,
-                    state.get("rules", []),
-                )
+            try:
+                draft = _invoke_answerer(deps.answerer, state, found, history, tool_facts)
+            except Exception:
+                if deps.fallback_answerer is None:
+                    raise
+                log.warning("primary answerer failed; using fallback answerer")
+                draft = _invoke_answerer(deps.fallback_answerer, state, found, history, tool_facts)
+                obs.update(metadata={"fallback_answerer": True})
             obs.update(
                 model=draft.model or None,
                 input=text(tracer, [{"role": "user", "content": draft.prompt}]),

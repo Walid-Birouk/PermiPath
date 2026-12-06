@@ -7,6 +7,7 @@ is parsed with the `french` configuration, the language of the indexed text. The
 is the cosine distance to the question embedded with the index's model.
 """
 
+import logging
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -29,8 +30,10 @@ from sqlalchemy.dialects.postgresql import REGCONFIG, TSQUERY
 from sqlalchemy.orm import Session
 
 from db.models import Chunk
-from rag.embeddings import Embedder
+from rag.embeddings import Embedder, EmbeddingError
 from rag.fusion import DEFAULT_K, rrf
+
+log = logging.getLogger(__name__)
 
 CANDIDATES = 50
 """Depth of each ranking before fusion."""
@@ -104,6 +107,9 @@ class RetrievalResult:
     lexical_hits: int
     vector_hits: int
     query_vector: list[float] = field(default_factory=list)
+    vector_used: bool = True
+    """False when the embedding provider was unavailable and retrieval degraded to lexical-only
+    (D-033); the fused ranking is then purely FTS."""
 
 
 @dataclass
@@ -127,18 +133,32 @@ class HybridRetriever:
         query_vector: Sequence[float] | None = None,
     ) -> RetrievalResult:
         """`query_vector`: the question already embedded with the index's model (no API call)."""
-        if query_vector is None:
-            batch = self.embedder.embed([question])
-            vector, tokens = list(batch.vectors[0]), batch.prompt_tokens
-        else:
+        if query_vector is not None:
+            # Caller-provided vector (search.py reuses the first retrieval's); an empty one means
+            # that retrieval already degraded to lexical-only — do not call the API again.
             vector, tokens = list(query_vector), 0
+            vector_used = len(vector) > 0
+        else:
+            vector_used = True
+            try:
+                batch = self.embedder.embed([question])
+                vector, tokens = list(batch.vectors[0]), batch.prompt_tokens
+            except EmbeddingError:
+                # Provider outage (e.g. budget exhausted): degrade to lexical-only retrieval
+                # instead of failing the whole request (D-033).
+                log.warning("embedding provider unavailable; lexical-only retrieval")
+                vector, tokens, vector_used = [], 0, False
         ef_search = max(int(self.hnsw_ef_search), self.candidates * 2)
         with Session(self.engine) as session:
             session.execute(text(f"SET LOCAL hnsw.ef_search = {ef_search}"))
             lexical = [
                 r.id for r in session.execute(self._lexical(expand_query(question), filters))
             ]
-            by_vector = [r.id for r in session.execute(self._vector(vector, filters))]
+            by_vector = (
+                [r.id for r in session.execute(self._vector(vector, filters))]
+                if vector_used
+                else []
+            )
             fused = rrf({"lexical": lexical, "vector": by_vector}, k=self.k, weights=self.weights)
             top = fused[:depth]
             rows = {
@@ -168,7 +188,7 @@ class HybridRetriever:
             )
             for doc_id, score in top
         ]
-        return RetrievalResult(chunks, tokens, len(lexical), len(by_vector), vector)
+        return RetrievalResult(chunks, tokens, len(lexical), len(by_vector), vector, vector_used)
 
     def _lexical(self, question: str, filters: Filters) -> Select[str]:
         config = cast(literal(QUERY_CONFIG), REGCONFIG)

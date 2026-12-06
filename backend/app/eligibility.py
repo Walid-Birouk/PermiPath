@@ -84,6 +84,8 @@ class EligibilityDeps:
 
     retriever: Retriever
     answerer: Answerer
+    fallback_answerer: Answerer | None = None
+    """Optional fallback answerer used when the primary one raises (D-033)."""
     rules: RulesLookup | None = None
     salary_tool: SalaryToolProto | None = None
     employer_tool: EmployerToolProto | None = None
@@ -414,9 +416,17 @@ def run_check(deps: EligibilityDeps, request: EligibilityRequest, on: date) -> C
     rules = deps.rules.lookup(query, algerian) if deps.rules is not None else []
     tool_outputs = [o for o in (salary_out, employer_out, tension_out) if o is not None]
     tool_facts = [f for o in tool_outputs for f in o.facts]
-    draft = deps.answerer.answer(
-        query, request.lang, found.chunks, found.decision, rules, (), tool_facts
-    )
+    try:
+        draft = deps.answerer.answer(
+            query, request.lang, found.chunks, found.decision, rules, (), tool_facts
+        )
+    except Exception:
+        if deps.fallback_answerer is None:
+            raise
+        log.warning("primary answerer failed; using fallback answerer")
+        draft = deps.fallback_answerer.answer(
+            query, request.lang, found.chunks, found.decision, rules, (), tool_facts
+        )
     citable = citable_texts(found.chunks, rules, request.lang, tool_facts)
     checked = check(draft.sentences, citable)
     if not checked.kept and tool_facts and not draft.declined:
@@ -471,9 +481,15 @@ def _default_engine() -> EligibilityEngine:
     key = settings.mistral_api_key.get_secret_value()
     engine = api_engine()
     tool_cache = PostgresToolCache(engine)
+    fallback_answerer = None
+    if settings.fallback_answer_model == "deepseek" and settings.deepseek_api_key is not None:
+        from rag.answer import DeepSeekAnswerer
+
+        fallback_answerer = DeepSeekAnswerer(settings.deepseek_api_key.get_secret_value())
     deps = EligibilityDeps(
         retriever=HybridRetriever(engine, MistralEmbedder(key)),
         answerer=MistralAnswerer(key),
+        fallback_answerer=fallback_answerer,
         rules=RulesTool(engine),
         salary_tool=SalaryThresholdTool(cache=tool_cache),
         employer_tool=EmployerLookupTool(cache=tool_cache),

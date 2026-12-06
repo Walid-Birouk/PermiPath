@@ -253,7 +253,7 @@ export const COPY: Record<Lang, Copy> = {
   fr: {
     heroTitle: "Par quoi commencez-vous ?",
     tagline:
-      "Réponses sourcées sur les titres de séjour étudiant, citées à l’article.",
+      "Réponses sourcées sur les titres de séjour et l’autorisation de travail en France, citées à l’article.",
     trustPoints: [
       "Sources officielles uniquement",
       "Citations vérifiées à l’article",
@@ -266,13 +266,13 @@ export const COPY: Record<Lang, Copy> = {
     emptyThreads: "Vos conversations de cette session apparaîtront ici.",
     scopeHeading: "Périmètre couvert",
     scopeItems: [
-      "Arrivée : visa long séjour / VLS-TS étudiant",
-      "Renouvellement : documents, récépissé, carte pluriannuelle",
-      "Travail étudiant : plafond d'heures, autorisation de travail",
-      "Fin d'études : carte recherche d'emploi / création d'entreprise (RECE)",
-      "Changement de statut : passeport talent, seuils de salaire",
-      "Installation : préfecture compétente, démarches locales",
-      "Métiers en tension : liste officielle par région (arrêté du 21 mai 2025)",
+      "Arrivée : visa long séjour / VLS-TS",
+      "Titres de séjour : étudiant, salarié, talent, visiteur, vie privée et familiale",
+      "Travail : autorisation de travail, plafond d'heures étudiant, métiers en tension",
+      "Famille : regroupement familial, conjoint de Français, talent (famille)",
+      "Long séjour : carte de résident longue durée-UE, naturalisation, carte 10 ans",
+      "Accords bilatéraux Algérie / Tunisie / Maroc et libre circulation UE/EEE/Suisse",
+      "Vérifications : seuils de salaire, employeur (JEI, IDCC), préfecture compétente",
     ],
     infoHeading: "Informations utiles à partager",
     infoItems: [
@@ -454,7 +454,7 @@ export const COPY: Record<Lang, Copy> = {
       {
         category: "Travail étudiant",
         question:
-          "Étudiant algérien à Paris avec un salaire de 2 500 €/mois : puis-je travailler pendant mes études ?",
+          "Étudiant algérien à Paris : puis-je travailler pendant mes études, et dans quelles limites ?",
         nationality: "algerian",
         stage: "working",
       },
@@ -469,6 +469,16 @@ export const COPY: Record<Lang, Copy> = {
         question:
           "Je cherche un poste de développeur en Île-de-France : ce métier est-il en tension dans ma région ?",
         stage: "job_offer",
+      },
+      {
+        category: "Vie privée et familiale",
+        question:
+          "Quelles conditions pour la carte de séjour « vie privée et familiale » en tant que conjoint de Français ?",
+      },
+      {
+        category: "Regroupement familial",
+        question:
+          "Quelles conditions de durée de séjour et de ressources pour un regroupement familial en France ?",
       },
     ],
     kindLabels: {
@@ -591,7 +601,7 @@ export const COPY: Record<Lang, Copy> = {
   en: {
     heroTitle: "Where should we start?",
     tagline:
-      "Sourced answers on French student residence permits, cited at article level.",
+      "Sourced answers on French residence permits and work authorisation, cited at article level.",
     trustPoints: [
       "Official sources only",
       "Article-level citations",
@@ -603,13 +613,13 @@ export const COPY: Record<Lang, Copy> = {
     emptyThreads: "Your threads from this session will appear here.",
     scopeHeading: "What we cover",
     scopeItems: [
-      "Arrival: long-stay visa / student VLS-TS",
-      "Renewal: documents, receipt, multi-year card",
-      "Student work: hour cap, work authorisation",
-      "After graduation: job-search / business-creation permit (RECE)",
-      "Status change: talent passport, salary thresholds",
-      "Settling in: competent prefecture, local steps",
-      "Shortage occupations: official list by region (Order of 21 May 2025)",
+      "Arrival: long-stay visa / VLS-TS",
+      "Residence permits: student, employee, talent, visitor, private & family life",
+      "Work: work authorisation, student hour cap, shortage occupations",
+      "Family: family reunification, spouse of a French national, talent (family)",
+      "Long-term: EU long-term resident card, naturalisation, 10-year card",
+      "Bilateral agreements Algeria / Tunisia / Morocco and EU/EEA/Swiss free movement",
+      "Checks: salary thresholds, employer (JEI, IDCC), competent prefecture",
     ],
     infoHeading: "Useful details to share",
     infoItems: [
@@ -791,7 +801,7 @@ export const COPY: Record<Lang, Copy> = {
       {
         category: "Student work",
         question:
-          "I'm an Algerian student in Paris earning €2,500/month — can I work while studying?",
+          "I'm an Algerian student in Paris — can I work while studying, and within what limits?",
         nationality: "algerian",
         stage: "working",
       },
@@ -806,6 +816,16 @@ export const COPY: Record<Lang, Copy> = {
         question:
           "I'm looking for a developer job in Île-de-France — is this occupation in shortage in my region?",
         stage: "job_offer",
+      },
+      {
+        category: "Private & family life",
+        question:
+          "What are the conditions for a private and family life permit as the spouse of a French national?",
+      },
+      {
+        category: "Family reunification",
+        question:
+          "What residence-duration and income conditions apply to family reunification in France?",
       },
     ],
     kindLabels: {

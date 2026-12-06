@@ -42,6 +42,8 @@ jobs:
       PISTE_CLIENT_ID: ${{ secrets.PISTE_CLIENT_ID }}
       PISTE_CLIENT_SECRET: ${{ secrets.PISTE_CLIENT_SECRET }}
       PISTE_ENV: ${{ vars.PISTE_ENV || 'sandbox' }}
+      # Production scope unlock (render.yaml, D-032) so evals route like the live app.
+      ENABLED_TOPICS: naturalisation,family_reunification,other_permit
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.0
@@ -87,12 +89,16 @@ jobs:
           uv run --project backend python -m evals.validate --check-sources
           uv run --project backend python -m evals.validate --set golden_v2 --require-verified
 
-      - name: Retrieval smoke eval
+      - name: Retrieval smoke eval (golden v1 + held-out golden v2)
         if: ${{ inputs.dry_run != true }}
-        run: >-
+        run: |
           uv run --project backend python -m evals.run_evals
-          --pipeline hybrid-precedence
-          --out reports/nightly-retrieval.json
+            --pipeline hybrid-precedence
+            --out reports/nightly-retrieval.json
+          uv run --project backend python -m evals.run_evals
+            --set golden_v2
+            --pipeline hybrid-precedence
+            --out reports/nightly-retrieval-v2.json
 
       - name: Upload nightly reports
         if: ${{ inputs.dry_run != true && always() }}

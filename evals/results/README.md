@@ -2,17 +2,14 @@
 
 Reports kept as reference points for later comparisons (`evals.compare`) and for the public
 metrics page. `reports/` holds working runs and is git-ignored; a run is copied here when it
-closes a build step.
+closes a milestone.
 
 | Folder | Golden set | Index | Content |
 |---|---|---|---|
-| `step-3/` | v1, 32 items verified 2026-11-27, 24 scored | 757 chunks (20 fact sheets, 245 law sources, 17 treaty sources, 1 decision) | `vector`, `bge-m3-index`, `baseline-sp`, and the six `grid-<corpus>-<model>` cells. Summary and findings: `docs/eval-results.md`. |
-| `step-4/` | v1, 32 items verified, 24 scored for retrieval | 757 chunks | `hybrid`, `hybrid-precedence` (retrieval of the agent), `agent` and `agent-run2` (end to end, prompt v3). Summary: `docs/eval-results.md`, D-016 to D-018. |
-| `step-5/` | v1, 32 items verified | 757 chunks, 27 draft rules | `agent-rules-none` and `agent-rules-all` (prompt v4; same code, with and without the draft rules). Summary: `docs/eval-results.md`, D-019. |
-| `step-6/` | v1, 32 items verified | 757 chunks, 27 verified rules | `agent-judge` (prompt v4, verified rules, faithfulness judge `mistral-large-4-0` / `faithfulness.v1`): first faithfulness measurement. Summary: `docs/eval-results.md`, D-025. |
-| `current/` | v1, 32 items verified | 1,315 chunks, 27 verified rules | Current-corpus benchmarks (2026-12-06): `vector` (vector-only, mistral-embed), `hybrid-precedence` (production retrieval: FTS + vector + 1968 precedence + diversity) and `agent-deepseek-flash-judge` (end to end, `deepseek-v4-1-flash-1017` via the Mistral EU API, `answer.md` prompt, judge `mistral-large-4-0`). |
+| `current/` | v1 (32 items) + v2 (50 items) | 1,315 chunks, 27 verified rules | Current-corpus benchmarks (2026-12-06): v1 `vector`, `hybrid-precedence`, `agent-deepseek-flash-judge`; v2 `v2-hybrid-precedence` (production retrieval) and `v2-agent-judge` (end to end, `mistral-medium-2604`, judge `mistral-large-4-0`). The two v2 runs feed the public `/metrics` page via `evals.export_metrics`. |
 
-Compare a later run with the step-3 reference:
+The 2026-11-27..29 `step-3`..`step-6` experiment reports were removed on 2026-12-06 (D-032) as
+stale; recover them from git history. Compare a later run against a current reference:
 
-    uv run --project backend python -m evals.compare evals/results/step-3/2026-11-27-vector.json \
+    uv run --project backend python -m evals.compare evals/results/current/2026-12-06-v2-hybrid-precedence.json \
         reports/<date>-<pipeline>.json --append docs/eval-results.md

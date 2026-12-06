@@ -1,75 +1,86 @@
 {
   "schema": "permipath.public-metrics.v1",
   "golden_set": {
-    "name": "golden",
-    "version": 1,
-    "verified_items": 32
+    "name": "golden_v2",
+    "version": 2,
+    "verified_items": 50
   },
   "retrieval": [
     {
-      "id": "baseline-sp",
-      "step": "Baseline",
-      "label_fr": "Baseline externe Service-Public pré-vectorisé (bge-m3)",
-      "label_en": "External pre-vectorised Service-Public baseline (bge-m3)",
-      "report": "step-3/2026-11-27-baseline-sp.json",
-      "date": "2026-11-27",
-      "production": false,
-      "items": 32,
-      "items_scored": 24,
-      "chunks": 322,
-      "recall_at_5": 0.562,
-      "recall_at_10": 0.562,
-      "mrr": 0.767,
-      "right_source_wins": 0.143,
-      "latency_ms_p50": 170.0,
-      "latency_ms_p95": 210.6
-    },
-    {
-      "id": "vector-current",
-      "step": "Current",
-      "label_fr": "Recherche vectorielle seule (mistral-embed · 1 315 extraits)",
-      "label_en": "Vector-only search (mistral-embed · 1,315 chunks)",
-      "report": "current/2026-12-06-vector.json",
-      "date": "2026-12-06",
-      "production": false,
-      "items": 32,
-      "items_scored": 24,
-      "chunks": 1315,
-      "recall_at_5": 0.708,
-      "recall_at_10": 0.722,
-      "mrr": 0.833,
-      "right_source_wins": 0.143,
-      "latency_ms_p50": 263.9,
-      "latency_ms_p95": 1029.0
-    },
-    {
-      "id": "hybrid-precedence-current",
+      "id": "v2-hybrid-precedence-current",
       "step": "Production",
-      "label_fr": "Hybride FTS + vecteur + préséance 1968 + diversité (1 315 extraits)",
-      "label_en": "Hybrid FTS + vector + 1968 precedence + diversity (1,315 chunks)",
-      "report": "current/2026-12-06-hybrid-precedence.json",
+      "label_fr": "Hybride FTS + vecteur + préséance + diversité (golden_v2 · 50 questions)",
+      "label_en": "Hybrid FTS + vector + precedence + diversity (golden_v2 · 50 items)",
+      "report": "current/2026-12-06-v2-hybrid-precedence.json",
       "date": "2026-12-06",
       "production": true,
-      "items": 32,
-      "items_scored": 24,
+      "items": 50,
+      "items_scored": 42,
       "chunks": null,
-      "recall_at_5": 0.799,
-      "recall_at_10": 0.875,
-      "mrr": 0.844,
-      "right_source_wins": 1.0,
-      "latency_ms_p50": 326.2,
-      "latency_ms_p95": 921.4
+      "recall_at_5": 0.659,
+      "recall_at_10": 0.762,
+      "mrr": 0.763,
+      "right_source_wins": 0.75,
+      "latency_ms_p50": 445.0,
+      "latency_ms_p95": 1362.4,
+      "by_category": {
+        "adversarial": {
+          "items": 8,
+          "items_scored": 0,
+          "recall@5": null,
+          "recall@10": null,
+          "ndcg@10": null,
+          "mrr": null,
+          "right_source_wins": null
+        },
+        "core": {
+          "items": 16,
+          "items_scored": 16,
+          "recall@5": 0.71875,
+          "recall@10": 0.8020833333333334,
+          "ndcg@10": 0.6855900515746249,
+          "mrr": 0.8005952380952381,
+          "right_source_wins": 1.0
+        },
+        "expanded_immigration": {
+          "items": 10,
+          "items_scored": 10,
+          "recall@5": 0.75,
+          "recall@10": 0.95,
+          "ndcg@10": 0.768945462469975,
+          "mrr": 0.7291666666666666,
+          "right_source_wins": null
+        },
+        "multi_regime": {
+          "items": 8,
+          "items_scored": 8,
+          "recall@5": 0.6875,
+          "recall@10": 0.75,
+          "ndcg@10": 0.7148429252776224,
+          "mrr": 0.7916666666666666,
+          "right_source_wins": 0.625
+        },
+        "tool_verification": {
+          "items": 8,
+          "items_scored": 8,
+          "recall@5": 0.3958333333333333,
+          "recall@10": 0.4583333333333333,
+          "ndcg@10": 0.4650748692643197,
+          "mrr": 0.7,
+          "right_source_wins": null
+        }
+      }
     }
   ],
   "agent": [
     {
-      "id": "deepseek-flash-current",
-      "step": "Current",
-      "label_fr": "deepseek-v4-1-flash-1017 (API Mistral UE · answer.md · 1 315 extraits)",
-      "label_en": "deepseek-v4-1-flash-1017 (Mistral EU API · answer.md · 1,315 chunks)",
+      "id": "v1-agent-current",
+      "step": "Reference",
+      "label_fr": "deepseek-v4-1-flash-1017 (API Mistral UE · answer.md · golden v1 32 questions)",
+      "label_en": "deepseek-v4-1-flash-1017 (Mistral EU API · answer.md · golden v1 32 items)",
       "report": "current/2026-12-06-agent-deepseek-flash-judge.json",
       "date": "2026-12-06",
-      "production": true,
+      "production": false,
       "eval_only": false,
       "model": "deepseek-v4-1-flash-1017",
       "prompt": "answer",
@@ -92,7 +103,15 @@
       "items_judged": 23,
       "latency_ms_p50": 3685.8,
       "latency_ms_p95": 5951.9,
-      "judge_completion_tokens": 0
+      "judge_completion_tokens": 0,
+      "by_category": {
+        "core": {
+          "items": 32,
+          "behaviour_accuracy": 0.969,
+          "expected_source_cited": 1.0,
+          "faithfulness": 1.0
+        }
+      }
     }
   ]
 }

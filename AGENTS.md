@@ -1,9 +1,11 @@
 # AGENTS.md — PermiPath
 
 ## What this project is
-A public, bilingual (FR/EN) RAG + agent web app that answers questions from international
-students in France about their residence permits — from the first student permit up to the
-change of status to salarié (or talent – salarié qualifié). Grounded ONLY in official
+A public, bilingual (FR/EN) RAG + agent web app that answers questions about residence
+permits and work authorisations in France for foreign nationals — from the first student
+permit up to the change of status to salarié (or talent), plus the wider indexed perimeter
+(visiteur, vie privée et familiale, regroupement familial, naturalisation, long-term
+residence; DZ/TN/MA bilateral regimes and EU free movement). Grounded ONLY in official
 sources, cited at article level.
 
 Real users and published metrics (retrieval quality, citation accuracy, "right source
@@ -19,9 +21,16 @@ IN scope (the "journey"):
 5. Job offer — change of status to salarié or talent – salarié qualifié
 6. Settling — long-term residence after the job offer, as information only
 
-OUT of scope (detect, refuse or hand off — never answer): asylum, family reunification,
-naturalisation, other permit categories; appeals, refusals, OQTF, expired permits,
-anything urgent → handoff response.
+Also IN scope, unlocked via `ENABLED_TOPICS` once their official sources are indexed in the
+manifest (D-029; production unlocks all three in `render.yaml`, D-032): `other_permit`
+(visiteur F302, vie privée et familiale F2209, entrepreneur F35795, …), `family_reunification`
+(F11166), `naturalisation` (F2213 + Code civil). A topic routed in scope with no indexed
+source ends in `abstain`, never a fabricated answer.
+
+OUT of scope (detect, refuse or hand off — never answer): asylum; appeals, refusals, OQTF,
+expired permits, detention, anything urgent → handoff response. Short-stay/Schengen visas
+and permit categories with no indexed source are never answered (refuse, or abstain when
+the topic is unlocked).
 
 ## Bilateral regimes (DZ / TN / MA)
 Regime precedence is data-driven from `sources/regimes.yaml` (`rag.precedence`), not

@@ -1,15 +1,16 @@
 # PermiPath
 
-Bilingual (EN/FR) question-answering service for international students in France about
-residence permits, from the student visa to the change of status to an employee permit.
-Answers are generated only from official sources (Légifrance, Service-Public.gouv.fr, ANEF)
-and always cite them. The service provides general information, not legal advice.
+Bilingual (EN/FR) question-answering service for foreign nationals in France about residence
+permits and work authorisations — from the student visa to employee/talent permits, visitor and
+family permits, long-term residence and naturalisation. Answers are generated only from
+official sources (Légifrance, Service-Public.gouv.fr, ANEF) and always cite them. The service
+provides general information, not legal advice.
 
 > Bilingual (FR/EN) RAG agent live on Render + Supabase (EU). Public evaluation dashboard at `/metrics`.
 
 Two surfaces share one engine:
 
-- **`/` — conversational student advisor:** chat with the LangGraph agent, silent intent
+- **`/` — conversational advisor:** chat with the LangGraph agent, silent intent
   extraction, D-031 inline context chips (`missing_context` panel and user-voice
   `follow_ups` that re-run the same query with more context).
 - **`/check` — structured Hiring Pre-Check (B2B):** hiring teams and employers fill in
@@ -23,37 +24,37 @@ residence rights with complete exclusivity; the 1988 Tunisian and 1987 Moroccan 
 override CESEDA with partial exclusivity on the provisions they cover; EU/EEA/Swiss nationals
 fall under free-movement rules. Every answer states which text governs.
 
-## Evaluation summary (golden set v1, 32 verified items, 1,315 chunks, 27 verified rules)
+## Evaluation summary (golden_v2, 50 verified items, 1,315 chunks, 27 verified rules)
 
-Every metric is exported from archived reports in `evals/results/` into
+Every metric is exported from archived reports in `evals/results/current/` into
 `frontend/src/app/metrics/data.json` (`docs/eval-results.md`, public `/metrics` page).
 
-### Retrieval (1,315 chunks vs. external DINUM `bge-m3` baseline)
+### Retrieval (production hybrid + precedence + diversity, golden_v2, 2026-12-06)
 
-| Metric | External DINUM baseline (`bge-m3`, 322 chunks) | Vector-only (`mistral-embed`, 1,315 chunks) | Production Hybrid + Precedence + Diversity (`mistral-embed`, 1,315 chunks) | Delta vs. DINUM |
-|--------|---------------------------------------------------|---------------------------------------------|----------------------------------------------------------------------------|------------------|
-| Source recall@5 | 0.562 | 0.708 | **0.799** | +0.237 |
-| Source recall@10 | 0.562 | 0.722 | **0.875** | +0.313 |
-| MRR | 0.767 | 0.833 | **0.844** | +0.077 |
-| Algerian right-source-wins | 0.143 | 0.143 | **1.000** | +0.857 |
+| Metric | Value |
+|--------|-------|
+| Source recall@5 / @10 | 0.659 / **0.762** |
+| MRR | 0.763 |
+| Right source wins (precedence items) | 0.750 |
+| Latency p50 / p95 | 445 ms / 1,362 ms |
 
-### End-to-end agent (`deepseek-v4-1-flash-1017` via the Mistral EU API, `answer.md` prompt)
+Per slice, recall@10: core 0.802 · expanded_immigration 0.950 · multi_regime 0.750
+(right-source-wins 0.625) · tool_verification 0.458 (tool answers come from the deterministic
+tools and rules table, not from chunk retrieval).
 
-| Metric | Production run (2026-12-06, judge `mistral-large-4-0`) | Value |
-|--------|----------------------------------------------------------|-------|
-| Faithfulness (supported / judged sentences) | 180 / 180 across 23 answered items | **1.000** |
-| Behaviour accuracy | 31 / 32 | **0.969** |
-| Expected official source cited | 23 / 23 | **1.000** |
-| User-voice `follow_ups` (D-031) | 0 violations | **1.000** |
-| Key-fact figure recall | 10 / 23 items citing verified rules | **0.667** |
-| Latency p50 / p95 | 3,686 ms / 5,952 ms | — |
+### End-to-end agent
+
+golden v1 reference (2026-12-06, `deepseek-v4-1-flash-1017` via the Mistral EU API, judge
+`mistral-large-4-0`): faithfulness **1.000** (180/180 sentences), behaviour accuracy 0.969
+(31/32), expected source cited 1.000.
+
+golden_v2 agent run: pending the Mistral API budget reset. Rerun with
+`uv run --project backend python -m evals.agent --set golden_v2 --enabled-topics naturalisation,family_reunification,other_permit --judge --out evals/results/current/2026-12-06-v2-agent-judge.json`,
+then `uv run --project backend python -m evals.export_metrics` to add it to `/metrics`.
 
 `POST /ask` defaults to `mistral-medium-2604`; `deepseek-v4-1-flash-1017` is available as an
 EU-hosted `AllowedModel` (`app/ask.py`) at $0.30 / $1.20 per million input / output tokens
 (`app/limits.py`).
-
-> Caveat: prompts, hybrid weights and precedence rules were tuned on the 32 items of golden v1.
-> A held-out golden v2 split is planned to measure out-of-sample generalization.
 
 ## Repository layout
 

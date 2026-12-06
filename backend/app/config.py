@@ -61,7 +61,12 @@ class Settings(BaseSettings):
     langfuse_environment: str = "development"
     enabled_topics: Annotated[list[str], NoDecode] = Field(default_factory=list)
     """Optional `OUT_OF_SCOPE` guardrail topics unlocked once their official sources are indexed
-    (e.g. `["naturalisation", "family_reunification", "other_permit"]`; D-029). Empty by default."""
+    (e.g. `["naturalisation", "family_reunification", "other_permit"]`; D-029). Empty by default
+    (student-to-employee journey); production unlocks all three via render.yaml (D-032)."""
+    fallback_answer_model: Literal["deepseek"] | None = None
+    """Optional fallback answerer on the direct DeepSeek API (separate budget from Mistral),
+    used when the primary Mistral answerer raises — provider-outage resilience (D-033). Requires
+    DEEPSEEK_API_KEY. Off by default; local compose sets it, production does not."""
     brand_api_keys: Annotated[dict[str, SecretStr], NoDecode] = Field(default_factory=dict)
     """Per-brand API keys for B2B access to brand-scoped routes (Phase 3, D-030), parsed from
     `BRAND_API_KEYS=brand1:key1,brand2:key2`. Empty (local dev): brand-scoped routes run with

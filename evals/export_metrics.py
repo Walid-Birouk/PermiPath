@@ -33,37 +33,30 @@ class Milestone:
 
 RETRIEVAL_MILESTONES: tuple[Milestone, ...] = (
     Milestone(
-        id="baseline-sp",
-        step="Baseline",
-        label_fr="Baseline externe Service-Public pré-vectorisé (bge-m3)",
-        label_en="External pre-vectorised Service-Public baseline (bge-m3)",
-        report="step-3/2026-11-27-baseline-sp.json",
-    ),
-    Milestone(
-        id="vector-current",
-        step="Current",
-        label_fr="Recherche vectorielle seule (mistral-embed · 1 315 extraits)",
-        label_en="Vector-only search (mistral-embed · 1,315 chunks)",
-        report="current/2026-12-06-vector.json",
-    ),
-    Milestone(
-        id="hybrid-precedence-current",
+        id="v2-hybrid-precedence-current",
         step="Production",
-        label_fr="Hybride FTS + vecteur + préséance 1968 + diversité (1 315 extraits)",
-        label_en="Hybrid FTS + vector + 1968 precedence + diversity (1,315 chunks)",
-        report="current/2026-12-06-hybrid-precedence.json",
+        label_fr="Hybride FTS + vecteur + préséance + diversité (golden_v2 · 50 questions)",
+        label_en="Hybrid FTS + vector + precedence + diversity (golden_v2 · 50 items)",
+        report="current/2026-12-06-v2-hybrid-precedence.json",
         production=True,
     ),
 )
 
 AGENT_MILESTONES: tuple[Milestone, ...] = (
     Milestone(
-        id="deepseek-flash-current",
-        step="Current",
-        label_fr="deepseek-v4-1-flash-1017 (API Mistral UE · answer.md · 1 315 extraits)",
-        label_en="deepseek-v4-1-flash-1017 (Mistral EU API · answer.md · 1,315 chunks)",
-        report="current/2026-12-06-agent-deepseek-flash-judge.json",
+        id="v2-agent-current",
+        step="Production",
+        label_fr="Agent bout en bout (answer.md · golden_v2 50 questions)",
+        label_en="End-to-end agent (answer.md · golden_v2 50 items)",
+        report="current/2026-12-06-v2-agent-judge.json",
         production=True,
+    ),
+    Milestone(
+        id="v1-agent-current",
+        step="Reference",
+        label_fr="deepseek-v4-1-flash-1017 (API Mistral UE · answer.md · golden v1 32 questions)",
+        label_en="deepseek-v4-1-flash-1017 (Mistral EU API · answer.md · golden v1 32 items)",
+        report="current/2026-12-06-agent-deepseek-flash-judge.json",
     ),
 )
 
@@ -96,6 +89,7 @@ def load_retrieval(milestone: Milestone, results_dir: Path) -> dict[str, Any]:
         "right_source_wins": _round3(summary["right_source_wins"]),
         "latency_ms_p50": _round1(summary["latency_ms_p50"]),
         "latency_ms_p95": _round1(summary["latency_ms_p95"]),
+        "by_category": summary.get("by_category"),
     }
 
 
@@ -139,7 +133,19 @@ def load_agent(milestone: Milestone, results_dir: Path) -> dict[str, Any]:
         "latency_ms_p50": _round1(summary["latency_ms_p50"]),
         "latency_ms_p95": _round1(summary["latency_ms_p95"]),
         "judge_completion_tokens": int(judge_tokens.get("judge_completion_tokens", 0)),
+        "by_category": summary.get("by_category"),
     }
+
+
+def _existing(milestones: tuple[Milestone, ...], results_dir: Path) -> list[Milestone]:
+    """Milestones whose report exists; missing ones are skipped (e.g. a run still pending)."""
+    kept = []
+    for m in milestones:
+        if (results_dir / m.report).is_file():
+            kept.append(m)
+        else:
+            print(f"warning: report not found, skipping milestone {m.id}: {m.report}")
+    return kept
 
 
 def build_snapshot(
@@ -147,11 +153,13 @@ def build_snapshot(
     retrieval_milestones: tuple[Milestone, ...] = RETRIEVAL_MILESTONES,
     agent_milestones: tuple[Milestone, ...] = AGENT_MILESTONES,
 ) -> dict[str, Any]:
-    retrieval = [load_retrieval(m, results_dir) for m in retrieval_milestones]
-    agent = [load_agent(m, results_dir) for m in agent_milestones]
+    retrieval = [
+        load_retrieval(m, results_dir) for m in _existing(retrieval_milestones, results_dir)
+    ]
+    agent = [load_agent(m, results_dir) for m in _existing(agent_milestones, results_dir)]
     return {
         "schema": EXPORT_SCHEMA,
-        "golden_set": {"name": "golden", "version": 1, "verified_items": 32},
+        "golden_set": {"name": "golden_v2", "version": 2, "verified_items": 50},
         "retrieval": retrieval,
         "agent": agent,
     }

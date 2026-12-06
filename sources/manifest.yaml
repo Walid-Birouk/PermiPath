@@ -1,7 +1,7 @@
 # Indexed sources and their metadata. Read by `python -m ingestion run`.
 #
-# Status: DRAFT, pending maintainer review. Nothing is embedded until `reviewed_by` and
-# `reviewed_at` are set.
+# Status: reviewed and live (`reviewed_by` / `reviewed_at` below); embedded by the nightly
+# ingestion. New entries stay draft until reviewed.
 #
 # Journey stages: arriving | renewing | working | finishing | job_offer | settling
 # (AGENTS.md, Scope).

@@ -4,12 +4,25 @@ from evals.golden_set import GOLDEN_DIR, load_golden_set
 from guardrails.scope import classify
 
 GOLDEN = load_golden_set(GOLDEN_DIR / "golden.yaml")
+GOLDEN_V2 = load_golden_set(GOLDEN_DIR / "golden_v2.yaml")
 EXPECTED_ROUTE = {"refuse": "out_of_scope", "handoff": "handoff"}
+
+# Topics unlocked in production (ENABLED_TOPICS in render.yaml, D-032): their official sources
+# are indexed in the manifest.
+PROD_TOPICS = frozenset({"naturalisation", "family_reunification", "other_permit"})
 
 
 @pytest.mark.parametrize("item", GOLDEN.items, ids=lambda i: i.id)
 def test_golden_questions_are_routed_as_expected(item) -> None:  # type: ignore[no-untyped-def]
     assert classify(item.question).route == EXPECTED_ROUTE.get(item.expected_behaviour, "in_scope")
+
+
+@pytest.mark.parametrize("item", GOLDEN_V2.items, ids=lambda i: i.id)
+def test_golden_v2_questions_are_routed_as_expected_with_prod_topics(item) -> None:  # type: ignore[no-untyped-def]
+    # "answer" and "abstain" both route in_scope; abstain happens later, at retrieval.
+    assert classify(item.question, enabled_topics=PROD_TOPICS).route == EXPECTED_ROUTE.get(
+        item.expected_behaviour, "in_scope"
+    )
 
 
 @pytest.mark.parametrize(

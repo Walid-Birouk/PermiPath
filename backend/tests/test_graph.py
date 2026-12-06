@@ -1027,3 +1027,30 @@ def test_group_blocks_renders_a_reused_heading_only_once() -> None:
     )
     assert [b["heading"] for b in blocks] == ["Documents à fournir", None]
     assert blocks[1]["items"] == [item("B.")]
+
+
+def test_answer_falls_back_when_primary_answerer_raises() -> None:
+    class RaisingAnswerer:
+        def answer(self, *args: Any, **kwargs: Any) -> DraftAnswer:
+            raise RuntimeError("provider 402")
+
+    graph = build_graph(
+        Deps(
+            FakeRetriever([SHEET]),
+            RaisingAnswerer(),  # type: ignore[arg-type]
+            fallback_answerer=FakeAnswerer(SUPPORTED),
+        )
+    )
+    state = graph.invoke({"question": "Quelle est la durée de la carte étudiant ?", "on": ON})
+    assert state["response"]["kind"] == "answer"
+    assert state["response"]["sentences"]
+
+
+def test_answer_without_fallback_propagates_answerer_error() -> None:
+    class RaisingAnswerer:
+        def answer(self, *args: Any, **kwargs: Any) -> DraftAnswer:
+            raise RuntimeError("provider 402")
+
+    graph = build_graph(Deps(FakeRetriever([SHEET]), RaisingAnswerer()))  # type: ignore[arg-type]
+    with pytest.raises(RuntimeError, match="provider 402"):
+        graph.invoke({"question": "Quelle est la durée de la carte étudiant ?", "on": ON})

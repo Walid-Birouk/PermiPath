@@ -9,7 +9,7 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from db.models import EMBEDDING_DIM, Chunk
-from rag.embeddings import EmbeddingBatch
+from rag.embeddings import EmbeddingBatch, EmbeddingError
 from rag.retrieval import Filters, HybridRetriever
 
 pytestmark = pytest.mark.db
@@ -121,3 +121,40 @@ def test_repealed_and_other_prefecture_chunks_are_filtered(engine: Engine) -> No
     }
     assert "PREF" in with_prefecture
     assert "OLD" in with_prefecture  # no date filter
+
+
+@dataclass
+class FailingEmbedder:
+    """Embedder whose provider is down (e.g. budget exhausted)."""
+
+    model: str = "fake-embed-down"
+
+    def embed(self, texts: Sequence[str]) -> EmbeddingBatch:
+        raise EmbeddingError("POST /embeddings -> HTTP 402")
+
+
+def test_embedding_failure_degrades_to_lexical_only(engine: Engine) -> None:
+    retriever = HybridRetriever(engine, FailingEmbedder())
+    result = retriever.retrieve(
+        "voyageur imaginaire", Filters(in_force_on=date(2026, 12, 6)), depth=5
+    )
+    assert result.vector_used is False
+    assert result.vector_hits == 0
+    assert result.embedding_tokens == 0
+    assert result.lexical_hits > 0
+    assert result.chunks and all(c.vector_rank is None for c in result.chunks)
+
+
+def test_empty_query_vector_passthrough_stays_lexical_only(engine: Engine) -> None:
+    # search.py passes the first retrieval's query_vector to the treaty/case-law lookups; an
+    # empty one (degraded first retrieval) must not run a vector query with a '[]' vector.
+    retriever = HybridRetriever(engine, FailingEmbedder())
+    result = retriever.retrieve(
+        "voyageur imaginaire",
+        Filters(in_force_on=date(2026, 12, 6)),
+        depth=5,
+        query_vector=[],
+    )
+    assert result.vector_used is False
+    assert result.vector_hits == 0 and result.embedding_tokens == 0
+    assert result.chunks

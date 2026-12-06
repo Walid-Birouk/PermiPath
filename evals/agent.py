@@ -465,6 +465,11 @@ def main(argv: list[str] | None = None) -> int:
         "--ids",
         help="comma-separated golden ids; run only this subset (quick slice between full runs)",
     )
+    parser.add_argument(
+        "--enabled-topics",
+        help="comma-separated OUT_OF_SCOPE topics unlocked for this run (default: the "
+        "ENABLED_TOPICS setting; golden_v2 needs naturalisation,family_reunification,other_permit)",
+    )
     args = parser.parse_args(argv)
 
     if args.apply_judge_verdicts is not None:
@@ -501,7 +506,15 @@ def main(argv: list[str] | None = None) -> int:
         answer_model = args.model or ANSWER_MODEL
         answerer = MistralAnswerer(settings.mistral_api_key.get_secret_value(), model=answer_model)
     agent = make_agent(
-        args.rules, tracing, tags=("eval", f"golden-v{golden.version}"), answerer=answerer
+        args.rules,
+        tracing,
+        tags=("eval", f"golden-v{golden.version}"),
+        answerer=answerer,
+        enabled_topics=(
+            [t.strip() for t in args.enabled_topics.split(",") if t.strip()]
+            if args.enabled_topics
+            else None
+        ),
     )
     judge: Any = None
     if args.judge:

@@ -864,3 +864,67 @@ via the Mistral EU API, judge `mistral-large-4-0`), `faithfulness` recovered fro
 sentences supported across the 23 answered items), `behaviour_accuracy` **`0.969`** (`31 / 32`),
 `expected_source_cited` **`1.000`**, `follow_up_voice` **`1.000`** (`0` violations), and
 `latency_ms_p50` dropped from `5,369 ms` to **`3,686 ms`**.
+
+## D-032 — Scope widening to the indexed residence-permit perimeter
+
+**Context.** The app was framed as student-help only (page title, hero tagline, refuse text,
+`AGENTS.md` scope), while the corpus and engine already cover more: the manifest indexes
+visiteur (F302), vie privée et familiale (F2209), regroupement familial (F11166),
+entrepreneur (F35795), naturalisation (F2213 + Code civil) and LD-UE (F17359), and the
+held-out `golden_v2` (50 items: expanded_immigration, multi_regime, tool_verification,
+adversarial) scored **1.000 behaviour accuracy** on the PROD corpus with the topics unlocked
+(`docs/eval-results.md`, 2026-12-03 wave). The only gate was `ENABLED_TOPICS` (empty default).
+
+**Decision.**
+
+1. **Unlock the three indexed topics in production:** `ENABLED_TOPICS=naturalisation,
+   family_reunification,other_permit` as a plain setting in `render.yaml` and in
+   `.env.example`. The code default in `app/config.py` stays empty so the frozen golden v1
+   regression set keeps its refuse expectations; the unlock is deployment config, exactly
+   as D-029 designed (`guardrails/scope.py` `enabled_topics`). HANDOFF (OQTF, appeals,
+   expired permits, detention) and prompt-injection refusals remain impossible to disable.
+2. **Routing pinned by test:** `test_scope.py` now runs all 50 `golden_v2` items through
+   `classify(..., enabled_topics=PROD_TOPICS)` and asserts the expected route (answer/abstain
+   → in_scope, refuse → out_of_scope, handoff → handoff). A topic unlocked without indexed
+   sources ends in `abstain`, never a fabricated answer.
+3. **User-facing wording broadened** (student-only → residence permits & work
+   authorisation): `layout.tsx` metadata, FR/EN taglines and scope lists in `i18n.ts`, two
+   non-student starter examples per language, and the `refuse` response in
+   `guardrails/texts.yaml` (now names CESEDA + the DZ/TN/MA agreements instead of "the
+   student journey"). Disclaimer and handoff texts unchanged (maintainer-approved wording).
+4. **Docs:** `AGENTS.md` Scope section updated to match.
+
+**Consequences.** On the next deploy the public app answers visiteur, VPF, regroupement
+familial and naturalisation questions from the already-indexed sources; asylum and urgent
+personal situations still refuse/handoff. Golden v1 is untouched; golden v2 becomes the
+live regression set for the widened scope. Not claimed: short-stay/Schengen visas,
+saisonnier, DOM-TOM specifics, per-prefecture document lists — no indexed sources, so they
+refuse or abstain until the manifest grows.
+
+## D-033 — Provider-outage resilience: lexical-only retrieval + optional fallback answerer
+
+**Context.** With the Mistral workspace budget exhausted (HTTP 402 `billing_api_budget_exhausted`),
+`/ask` and `/eligibility/check` hard-failed: `mistral-embed` raised `EmbeddingError` inside
+`HybridRetriever.retrieve`, the exception propagated out of the graph, and after 5 failures the
+circuit breaker opened, so every request got 503 `upstream_unavailable` (the UI's "serveur
+injoignable / en cours de réveil"). Local testing was impossible until the budget resets.
+
+**Decision.**
+
+1. **Retrieval degrades instead of failing** (`rag/retrieval.py`): when the embedder raises
+   `EmbeddingError`, retrieval falls back to the lexical (FTS) ranking alone, logs a warning, and
+   reports `vector_used=False` on `RetrievalResult`. RRF over one ranking is well-defined, so the
+   pipeline (precedence, abstain threshold, citations) keeps working with lower recall.
+2. **Optional fallback answerer** (`FALLBACK_ANSWER_MODEL=deepseek`, requires `DEEPSEEK_API_KEY`):
+   when the primary Mistral answerer raises, the graph's answer node (`rag/graph.py`) and the
+   eligibility engine retry once with a `DeepSeekAnswerer` on the **direct** DeepSeek API
+   (separate budget from Mistral's), logging a warning and marking the trace
+   `fallback_answerer: true`. The response carries the model actually used.
+3. **Off in production by default:** `render.yaml` does not set it; local `docker-compose.yml`
+   sets `FALLBACK_ANSWER_MODEL=deepseek`. Prod behaviour is unchanged unless the env is set.
+
+**Consequences.** During a Mistral outage the app keeps answering (lexical retrieval + DeepSeek
+answers + deterministic tools, which call URSSAF/DINUM/API Géo, not Mistral). The circuit breaker
+no longer opens on embedding failures. Pinned by `test_retrieval.py`
+(`test_embedding_failure_degrades_to_lexical_only`) and `test_graph.py` (fallback used / error
+propagates without fallback).
