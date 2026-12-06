@@ -23,6 +23,9 @@ from rag.retrieval import RetrievedChunk
 from rag.rules import RuleRow
 from tools.runtime import ToolFact
 
+MISSING_CONTEXT_KEYS: tuple[str, ...] = ("nationality", "permit_type", "city")
+"""The context variables the UI can collect inline and re-run the query with."""
+
 PROMPT_VERSION = "answer"
 """Active answer prompt (`prompts/answer.md`); the version string is recorded in eval reports.
 History: v1..v10 were iterated during the 2026-11-27..29 evals (labelled sources, rules as R*,
@@ -46,8 +49,12 @@ def prompt_sha256(path: Path = PROMPT_PATH) -> str:
 _JSON_SYSTEM = (
     "Return a JSON object matching this exact structure and nothing else:\n"
     '{"declined": false, "sentences": [{"text": "One sentence.", "source_ids": ["S1"], '
-    '"section": null, "style": "prose"}], "follow_ups": ["Short follow-up question?"]}\n'
-    'When declining, return: {"declined": true, "sentences": [], "follow_ups": []}'
+    '"section": null, "style": "prose"}], "follow_ups": ["Short follow-up question?"], '
+    '"missing_context": []}\n'
+    'When declining, return: {"declined": true, "sentences": [], "follow_ups": [], '
+    '"missing_context": []}\n'
+    '"missing_context" lists the context variables the answer needed but the user did not '
+    'state, using only the values "nationality", "permit_type", "city".'
 )
 EXCERPT_CHARS = 2500
 """Aligned with `ingestion.chunker.MAX_CHUNK_CHARS` so the answer model and verifiers see the
@@ -57,10 +64,14 @@ LANG_NAMES = {"fr": "French", "en": "English"}
 PRECEDENCE_INSTRUCTIONS = {
     "agreement": (
         "The question is about an Algerian national. The Franco-Algerian agreement of 27 December "
-        "1968 governs residence rights: base the answer on the agreement (and on the court "
-        "decision if one is provided), and say in the first sentence that the agreement governs. "
-        "Name only the sources you cite. Do not apply a CESEDA residence rule to an Algerian "
-        "national. If the agreement has no equivalent of the permit asked about, say so."
+        "1968 governs residence rights: base the answer on the agreement, and say in the first "
+        "sentence that the agreement governs, citing the agreement article first in that "
+        "sentence. A court decision, when provided, may support a point but never leads: always "
+        "cite the agreement before the court decision. Name only the sources you cite. Do not "
+        "apply a CESEDA residence rule to an Algerian national. If the agreement has no "
+        "equivalent of the permit asked about, say so by restating the certificates the "
+        "agreement provides (citing the source that lists them) and naming the requested "
+        "permit as not among them."
     ),
     "algerian_procedure": (
         "The question is about an Algerian national and about procedure (where, how, documents, "
@@ -131,6 +142,13 @@ class StructuredAnswer(BaseModel):
         default_factory=list,
         description="Up to 3 short, figure-free follow-up questions in the answer language.",
     )
+    missing_context: list[Literal["nationality", "permit_type", "city"]] = Field(
+        default_factory=list,
+        description=(
+            "Context variables this answer needed to be precise but the user did not state "
+            "in the question or history; empty when nothing decisive is missing."
+        ),
+    )
 
 
 @dataclass(frozen=True)
@@ -144,6 +162,9 @@ class DraftAnswer:
     """The rendered prompt; recorded by tracing only in `full` mode (D-021)."""
     prompt_version: str = ""
     follow_ups: tuple[str, ...] = ()
+    missing_context: tuple[str, ...] = ()
+    """Context variables the model says the answer needed; the graph filters them against the
+    state (an explicit request field or an extraction always wins)."""
 
 
 class Answerer(Protocol):
@@ -295,6 +316,7 @@ def to_draft(
         prompt_tokens=int(usage.get("input_tokens", 0)),
         completion_tokens=int(usage.get("output_tokens", 0)),
         follow_ups=() if structured.declined else sanitise_follow_ups(structured.follow_ups),
+        missing_context=() if structured.declined else tuple(structured.missing_context),
     )
 
 

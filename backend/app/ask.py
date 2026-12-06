@@ -28,6 +28,11 @@ log = logging.getLogger(__name__)
 router = APIRouter()
 
 AllowedModel = Literal["mistral-medium-2604", "deepseek-v4-1-flash-1017"]
+AllowedPermitType = Literal[
+    "student", "employee", "pluriannual", "visitor", "private_family", "receipt", "other"
+]
+"""Mirrors `rag.extract.ExtractedIntent.permit_type` (explicit request fields always win)."""
+MissingContext = Literal["nationality", "permit_type", "city"]
 Question = Annotated[str, StringConstraints(strip_whitespace=True, min_length=5, max_length=1000)]
 
 
@@ -96,6 +101,9 @@ class AskRequest(BaseModel):
     ] = None
     model: AllowedModel | None = None
     """Optional allowlisted EU-hosted Mistral API model; defaults to `ANSWER_MODEL`."""
+    permit_type: AllowedPermitType | None = None
+    """Residence permit type the user holds or asks about; wins over LLM extraction and
+    routes vague renewal questions straight to the full answer instead of the orientation."""
     history: list[HistoryTurn] = Field(
         default_factory=list,
         max_length=6,
@@ -160,6 +168,13 @@ class AskResponse(BaseModel):
     sentences: list[AnswerSentenceOut]
     blocks: list[AnswerBlockOut] = Field(default_factory=list)
     follow_ups: list[str] = Field(default_factory=list)
+    missing_context: list[MissingContext] = Field(
+        default_factory=list,
+        description=(
+            "Decisive context the user has not provided (nationality, permit type, city); "
+            "the UI offers inline chips to set it and re-run the same question."
+        ),
+    )
     next_question: str | None = None
     local_office: LocalOfficeOut | None = None
     tool_cards: list[dict[str, Any]] = Field(default_factory=list)
@@ -481,6 +496,7 @@ def ask(
                     if request.nationality_code
                     else {}
                 ),
+                **({"permit_type": request.permit_type} if request.permit_type else {}),
                 **({"commune_code": request.commune_code} if request.commune_code else {}),
                 **(
                     {

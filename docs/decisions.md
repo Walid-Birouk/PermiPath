@@ -814,3 +814,46 @@ schema-stable verdict built on the same retrieval, tools and citation gate as `/
 follow-up can add per-brand spend caps and the Phase 4 standalone B2B page on the same
 endpoint. Golden-set evals for `/ask` remain valid because no `/ask` behaviour changed beyond
 the visitor-hash prefix (counters reset once at deploy).
+
+## D-031 — Conversational intake: structured `missing_context`, user-voice `follow_ups`, inline context chips
+
+**Context.** On `/`, a vague question ("Je renouvelle, comment ?") with no `nationality`,
+`permit_type` or `city` produced assistant-to-user intake questions inside `follow_ups`
+("Quel type de titre de séjour souhaitez-vous renouveler ?"). Clicking such a chip sends that
+text as the user's next message, which the scope classifier and the agent cannot answer as a
+user question — a broken loop. There was also no structured way to collect the missing context
+and re-run the same query.
+
+**Decision.**
+
+1. **`missing_context` (schema, backward compatible):** the answer model's structured output
+   gains `missing_context: ["nationality" | "permit_type" | "city"]` (default `[]`), exposed on
+   the `/ask` response. The graph (`rag.graph._missing_context`) treats the state as ground
+   truth: a variable the user already provided (explicit request field, extraction, history
+   detection) is never asked for again; the model only flags what is *decisive* for the
+   answer. The `orient` branch (vague renewal) forces all three candidates, filtered by the
+   same rule. Fixed display order: permit type, nationality, city (prompt priority).
+2. **`follow_ups` are user voice (prompt v10 amendment):** each follow-up must be a
+   self-contained first-person or neutral search query that returns a direct answer when
+   clicked ("Comment renouveler un titre de séjour étudiant sur l'ANEF ?"); intake/clarification
+   questions are forbidden there — context collection happens in the answer prose (one
+   follow-up question) or, structurally, through `missing_context`.
+3. **`AskRequest.permit_type`:** explicit request field mirroring the extractor's literal
+   (`student | employee | pluriannual | visitor | private_family | receipt | other`); it always
+   wins over extraction and routes a vague renewal straight to the full answer path.
+4. **Frontend:** when `missing_context` is non-empty, the latest answer card shows an inline
+   panel (permit-type chips, nationality chips without `"unknown"`, city picker) plus a
+   "Relancer la question" button, disabled until at least one shown field has a newly selected
+   value. The button re-runs the SAME question with the merged context, replacing the turn in
+   place (retry semantics, no intake text sent as user input). The panel is keyed on the
+   turn's context so an in-place re-run re-initialises the chips. It replaces the prose
+   `next_question` box when shown (no double question). A permit-type select joins the
+   sidebar context panel; permit type is shown as a header chip on each turn.
+5. **Privacy/PII unchanged:** `missing_context` carries only enum values; `query_logs` is
+   untouched.
+
+**Consequences.** The chip loop is structurally impossible: chips either run the query again
+with more context or are absent. API consumers see a new optional response field and may send
+the new optional `permit_type` request field; both default to pre-change behaviour. The answer
+prompt changed (user-voice `follow_ups`, `missing_context` semantics), so the golden-set eval
+diff must be re-run before merging (needs live keys; owner-only).

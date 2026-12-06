@@ -1,5 +1,14 @@
 export type Lang = "fr" | "en";
 export type Nationality = "unknown" | "other" | "algerian" | "tunisian" | "moroccan";
+export type PermitType =
+  | "student"
+  | "employee"
+  | "pluriannual"
+  | "visitor"
+  | "private_family"
+  | "receipt"
+  | "other";
+export type MissingContext = "nationality" | "permit_type" | "city";
 
 /** Selector order for the context panel. */
 export const NATIONALITY_ORDER: Nationality[] = [
@@ -8,6 +17,28 @@ export const NATIONALITY_ORDER: Nationality[] = [
   "tunisian",
   "moroccan",
   "other",
+];
+
+/**
+ * Order for the inline missing-context chips. "unknown" is excluded: it answers nothing and
+ * would re-run the same underspecified query. "other" is kept (it rules out the bilateral
+ * agreement regimes, which changes the governing source).
+ */
+export const INLINE_NATIONALITY_ORDER: Nationality[] = [
+  "algerian",
+  "tunisian",
+  "moroccan",
+  "other",
+];
+
+/** Permit types offered as inline chips ("other" carries no refinement). */
+export const INLINE_PERMIT_TYPES: PermitType[] = [
+  "student",
+  "employee",
+  "pluriannual",
+  "visitor",
+  "private_family",
+  "receipt",
 ];
 
 /** ISO-3166 alpha-2 code sent as `nationality_code` for bilateral-agreement regimes. */
@@ -97,6 +128,7 @@ export interface AskResponse {
   sentences: AnswerSentence[];
   blocks?: AnswerBlock[];
   follow_ups?: string[];
+  missing_context?: MissingContext[];
   next_question?: string | null;
   local_office?: LocalOffice | null;
   tool_cards?: ToolCard[];
@@ -138,7 +170,6 @@ export interface Copy {
   tagline: string;
   trustPoints: [string, string, string];
   newThread: string;
-  sourcesBadge: string;
   sessionThreads: string;
   sessionPrivacyHint: string;
   emptyThreads: string;
@@ -175,6 +206,12 @@ export interface Copy {
   officeFallbackLabel: string;
   officeAttribution: string;
   nextStepPickCity: string;
+  missingContextHeading: string;
+  missingContextHint: string;
+  rerunButton: string;
+  permitTypeLabel: string;
+  permitTypeAny: string;
+  permitTypeOptions: Record<PermitType, string>;
   modelLabel: string;
   modelHint: string;
   modelOptions: Record<ModelId, string>;
@@ -223,7 +260,6 @@ export const COPY: Record<Lang, Copy> = {
       "Historique local · stocké uniquement dans votre navigateur",
     ],
     newThread: "Nouveau fil",
-    sourcesBadge: "Sources officielles",
     sessionThreads: "Fils de la session",
     sessionPrivacyHint:
       "Historique stocké localement dans votre navigateur · rien n'est envoyé au serveur",
@@ -536,6 +572,21 @@ export const COPY: Record<Lang, Copy> = {
     officeFallbackLabel: "Préfecture de département",
     officeAttribution: "Source : API Géo & Annuaire de l'administration / DILA (Licence Ouverte 2.0)",
     nextStepPickCity: "Choisir ma ville",
+    missingContextHeading: "Préciser votre situation",
+    missingContextHint:
+      "Sélectionnez une ou plusieurs informations, puis relancez la même question pour une réponse ciblée.",
+    rerunButton: "Relancer la question",
+    permitTypeLabel: "Type de titre",
+    permitTypeAny: "Peu importe",
+    permitTypeOptions: {
+      student: "Étudiant",
+      employee: "Salarié",
+      pluriannual: "Pluriannuel",
+      visitor: "Visiteur",
+      private_family: "Vie privée et familiale",
+      receipt: "Récépissé",
+      other: "Autre",
+    },
   },
   en: {
     heroTitle: "Where should we start?",
@@ -547,7 +598,6 @@ export const COPY: Record<Lang, Copy> = {
       "Local history · stored only in your browser",
     ],
     newThread: "New thread",
-    sourcesBadge: "Official sources",
     sessionThreads: "Session threads",
     sessionPrivacyHint: "History stored locally in your browser · nothing sent to the server",
     emptyThreads: "Your threads from this session will appear here.",
@@ -859,6 +909,21 @@ export const COPY: Record<Lang, Copy> = {
     officeFallbackLabel: "Departmental prefecture",
     officeAttribution: "Source: API Géo & Annuaire de l'administration / DILA (Licence Ouverte 2.0)",
     nextStepPickCity: "Pick my city",
+    missingContextHeading: "Refine your situation",
+    missingContextHint:
+      "Pick one or more details, then re-run the same question for a targeted answer.",
+    rerunButton: "Re-run the question",
+    permitTypeLabel: "Permit type",
+    permitTypeAny: "Any",
+    permitTypeOptions: {
+      student: "Student",
+      employee: "Employee",
+      pluriannual: "Multi-year",
+      visitor: "Visitor",
+      private_family: "Private and family life",
+      receipt: "Receipt",
+      other: "Other",
+    },
   },
 };
 

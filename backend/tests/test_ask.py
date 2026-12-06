@@ -52,6 +52,24 @@ def test_ask_returns_a_cited_answer_with_notices(client: TestClient) -> None:
     assert body["sentences"][0] == {"text": "La carte est valable 7 lunes.", "sources": [1]}
     assert body["sources"][0]["url"] == "https://example.test/F1"
     assert body["notices"][0].startswith("Information générale")
+    # Backward-compatible default: no missing context unless the model flags it.
+    assert body["missing_context"] == []
+
+
+def test_explicit_permit_type_is_accepted_and_wins_over_extraction(client: TestClient) -> None:
+    """A vague renewal with the permit type set must NOT take the orientation branch (the
+    explicit request field always wins), so the answer path runs and no context is requested."""
+    body = client.post(
+        "/ask",
+        json={
+            "question": "Comment renouveler mon titre de séjour ?",
+            "permit_type": "student",
+            "nationality": "algerian",
+        },
+    ).json()
+    assert body["kind"] == "answer"
+    assert body.get("reason") != "vague_renewal"
+    assert body["missing_context"] == []
 
 
 def test_logs_hold_metadata_only(client: TestClient, logs: list[dict[str, Any]]) -> None:
@@ -79,6 +97,7 @@ def test_requested_language_wins_over_detection(client: TestClient) -> None:
         {"question": QUESTION, "lang": "de"},
         {"question": QUESTION, "stage": "retired"},
         {"question": QUESTION, "nationality": "martian"},
+        {"question": QUESTION, "permit_type": "gold_card"},
         {},
     ],
 )

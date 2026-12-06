@@ -8,12 +8,16 @@ import {
   AskResponse,
   CommuneOption,
   COPY,
+  INLINE_NATIONALITY_ORDER,
+  INLINE_PERMIT_TYPES,
   isTreatyNationality,
   JourneyStage,
   Lang,
   Nationality,
+  PermitType,
   SourceItem,
 } from "./i18n";
+import { LocationPicker } from "./location-picker";
 
 import { ToolCards } from "./tool-cards";
 
@@ -23,10 +27,19 @@ export interface ThreadTurn {
   nationality: Nationality;
   stage: JourneyStage | "";
   location?: CommuneOption | null;
+  permitType?: PermitType | "";
   lang: Lang;
   status: "loading" | "done" | "error";
   response?: AskResponse;
   error?: string;
+}
+
+/** Context the user picked in the inline missing-context panel (values default to the
+ *  turn's own context, so an untouched field re-sends what was already sent). */
+export interface ContextPatch {
+  nationality: Nationality;
+  permitType: PermitType | "";
+  location: CommuneOption | null;
 }
 
 const SOURCE_TYPE_DOT: Record<string, string> = {
@@ -102,6 +115,172 @@ interface TurnCardProps {
   disabled: boolean;
   onFollowUp: (question: string) => void;
   onRetry: (turn: ThreadTurn) => void;
+  onRerunWithContext: (turn: ThreadTurn, patch: ContextPatch) => void;
+}
+
+/** One clickable chip row used by the missing-context panel. */
+function ContextChips<T extends string>({
+  values,
+  selected,
+  labels,
+  disabled,
+  onPick,
+}: {
+  values: T[];
+  selected: T | "";
+  labels: Record<T, string>;
+  disabled: boolean;
+  onPick: (value: T) => void;
+}) {
+  return (
+    <div className="flex flex-wrap gap-1">
+      {values.map((value) => {
+        const active = selected === value;
+        return (
+          <button
+            key={value}
+            type="button"
+            disabled={disabled}
+            onClick={() => onPick(value)}
+            className={`rounded-full px-2.5 py-0.5 text-[11px] transition-colors disabled:opacity-50 ${
+              active
+                ? "bg-[#E8F0FE] font-medium text-[#174EA6] dark:bg-[#1A56DB]/20 dark:text-[#8AB4F8]"
+                : "bg-white text-[#5F6368] hover:bg-black/[0.04] dark:bg-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-800"
+            }`}
+          >
+            {labels[value]}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * Structured context collection: one-click chips that re-run the SAME question with the
+ * selected context — no broken intake-question loop. Mounted with a `key` derived from
+ * the turn's context, so an in-place re-run (same turn id, new context) remounts the
+ * panel and the chips start from the newly provided values.
+ */
+function MissingContextPanel({
+  turn,
+  missing,
+  disabled,
+  uiLang,
+  onRerun,
+}: {
+  turn: ThreadTurn;
+  missing: string[];
+  disabled: boolean;
+  uiLang: Lang;
+  onRerun: (patch: ContextPatch) => void;
+}) {
+  const t = COPY[uiLang];
+  const [ctxNationality, setCtxNationality] = useState<Nationality>(turn.nationality);
+  const [ctxPermitType, setCtxPermitType] = useState<PermitType | "">(turn.permitType ?? "");
+  const [ctxLocation, setCtxLocation] = useState<CommuneOption | null>(turn.location ?? null);
+
+  const rerunReady =
+    (missing.includes("nationality") &&
+      ctxNationality !== "unknown" &&
+      ctxNationality !== turn.nationality) ||
+    (missing.includes("permit_type") &&
+      ctxPermitType !== "" &&
+      ctxPermitType !== (turn.permitType ?? "")) ||
+    (missing.includes("city") &&
+      (ctxLocation?.code ?? null) !== (turn.location?.code ?? null));
+
+  return (
+    <section
+      aria-label={t.missingContextHeading}
+      className="flex flex-col gap-3 rounded-2xl border border-primary-200/80 bg-primary-50/40 p-4 dark:border-primary-900/60 dark:bg-primary-950/20"
+    >
+      <div className="flex flex-col gap-1">
+        <span className="text-xs font-semibold text-primary-900 dark:text-primary-200">
+          {t.missingContextHeading}
+        </span>
+        <span className="text-[11px] leading-relaxed text-slate-700 dark:text-zinc-400">
+          {t.missingContextHint}
+        </span>
+      </div>
+
+      {missing.includes("permit_type") && (
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[10px] font-medium uppercase tracking-wide text-slate-500 dark:text-zinc-500">
+            {t.permitTypeLabel}
+          </span>
+          <ContextChips
+            values={INLINE_PERMIT_TYPES}
+            selected={ctxPermitType}
+            labels={t.permitTypeOptions}
+            disabled={disabled}
+            onPick={(pt) => setCtxPermitType((prev) => (prev === pt ? "" : pt))}
+          />
+        </div>
+      )}
+
+      {missing.includes("nationality") && (
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[10px] font-medium uppercase tracking-wide text-slate-500 dark:text-zinc-500">
+            {t.nationalityLabel}
+          </span>
+          {/* "unknown" is excluded: it would re-run the same underspecified query. */}
+          <ContextChips
+            values={INLINE_NATIONALITY_ORDER}
+            selected={ctxNationality === "unknown" ? "" : ctxNationality}
+            labels={t.nationalityOptions}
+            disabled={disabled}
+            onPick={setCtxNationality}
+          />
+        </div>
+      )}
+
+      {missing.includes("city") && (
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[10px] font-medium uppercase tracking-wide text-slate-500 dark:text-zinc-500">
+            {t.cityLabel}
+          </span>
+          <LocationPicker
+            lang={uiLang}
+            value={ctxLocation}
+            disabled={disabled}
+            onChange={setCtxLocation}
+          />
+        </div>
+      )}
+
+      <div>
+        <button
+          type="button"
+          onClick={() =>
+            onRerun({
+              nationality: ctxNationality,
+              permitType: ctxPermitType,
+              location: ctxLocation,
+            })
+          }
+          disabled={disabled || !rerunReady}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-[#1A56DB] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:bg-black/[0.06] disabled:text-[#5F6368] dark:disabled:bg-zinc-800 dark:disabled:text-zinc-600"
+        >
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="h-3.5 w-3.5"
+            aria-hidden="true"
+          >
+            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+            <path d="M3 3v5h5" />
+          </svg>
+          {t.rerunButton}
+        </button>
+      </div>
+    </section>
+  );
 }
 
 export function TurnCard({
@@ -110,6 +289,7 @@ export function TurnCard({
   disabled,
   onFollowUp,
   onRetry,
+  onRerunWithContext,
 }: TurnCardProps) {
   const [activeSource, setActiveSource] = useState<number | null>(null);
   const [showAllSources, setShowAllSources] = useState(false);
@@ -159,6 +339,14 @@ export function TurnCard({
       .slice(0, 3);
   })();
 
+  // Structured context collection: shown only when the backend says decisive context is
+  // missing. Replaces the prose next-question box (both ask for the same thing).
+  const missing: string[] = res?.missing_context ?? [];
+  const showContextPanel = isLatest && res?.kind === "answer" && missing.length > 0;
+  // Remount the panel when the turn's context changes (in-place re-run): the chips then
+  // start from the newly provided values.
+  const contextKey = `${turn.nationality}|${turn.permitType ?? ""}|${turn.location?.code ?? ""}`;
+
   function handleCitationClick(n: number) {
     setActiveSource((prev) => (prev === n ? null : n));
   }
@@ -207,7 +395,10 @@ export function TurnCard({
         <h2 className="text-xl font-semibold leading-snug tracking-tight text-slate-950 sm:text-2xl dark:text-zinc-50">
           {turn.question}
         </h2>
-        {(turn.nationality !== "unknown" || turn.stage !== "" || turn.location) && (
+        {(turn.nationality !== "unknown" ||
+          turn.stage !== "" ||
+          turn.location ||
+          turn.permitType) && (
           <div className="flex flex-wrap items-center gap-1.5">
             {turn.nationality !== "unknown" && (
               <span
@@ -223,6 +414,11 @@ export function TurnCard({
             {turn.stage !== "" && (
               <span className="inline-flex items-center rounded-full border border-slate-300 bg-white px-2.5 py-0.5 text-[11px] font-medium text-slate-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300">
                 {t.stages[turn.stage]}
+              </span>
+            )}
+            {turn.permitType && (
+              <span className="inline-flex items-center rounded-full border border-slate-300 bg-white px-2.5 py-0.5 text-[11px] font-medium text-slate-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300">
+                {t.permitTypeOptions[turn.permitType]}
               </span>
             )}
             {turn.location && (
@@ -727,10 +923,22 @@ export function TurnCard({
             </section>
           )}
 
-          {/* Conversational next-step prompt: a single prose question, no input widgets.
-              Location/nationality/purpose are collected gracefully in the question text itself;
-              the dedicated location picker stays in the sidebar composer. */}
-          {isLatest && !res.local_office && res.next_question && (
+          {/* Structured missing-context panel: one-click chips that re-run the same
+              question with the selected context (no broken intake-question loop). */}
+          {showContextPanel && (
+            <MissingContextPanel
+              key={contextKey}
+              turn={turn}
+              missing={missing}
+              disabled={disabled}
+              uiLang={uiLang}
+              onRerun={(patch) => onRerunWithContext(turn, patch)}
+            />
+          )}
+
+          {/* Conversational next-step prompt: hidden when the structured context panel
+              already collects the missing variables (no double question). */}
+          {isLatest && !res.local_office && res.next_question && !showContextPanel && (
             <div className="rounded-xl border border-primary-200/70 bg-primary-50/40 px-4 py-3 text-xs text-slate-700 dark:border-primary-900/60 dark:bg-primary-950/20 dark:text-zinc-300">
               <p className="leading-relaxed">{res.next_question}</p>
             </div>

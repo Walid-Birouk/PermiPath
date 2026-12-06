@@ -166,6 +166,7 @@ def load_agent(milestone: Milestone, results_dir: Path) -> dict[str, Any]:
         "expected_source_cited": _round3(summary["expected_source_cited"]),
         "citation_precision": _round3(summary["citation_precision"]),
         "key_fact_figure_recall": _round3(summary["key_fact_figure_recall"]),
+        "follow_up_voice": _round3(summary.get("follow_up_voice")),
         "items_citing_rules": int(summary.get("items_citing_rules", 0)),
         "removed_sentence_rate": _round3(summary["removed_sentence_rate"]),
         "faithfulness": _round3(summary.get("faithfulness")),

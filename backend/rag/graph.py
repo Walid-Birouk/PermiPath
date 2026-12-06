@@ -42,7 +42,7 @@ from guardrails.pii import scrub_pii
 from guardrails.scope import ScopeDecision, classify
 from ingestion.annuaire.client import LocalOffice
 from rag.abstain import abstain_reason
-from rag.answer import Answerer, DraftAnswer
+from rag.answer import MISSING_CONTEXT_KEYS, Answerer, DraftAnswer
 from rag.citations import AnswerSentence, CheckedAnswer, check
 from rag.extract import IntentExtractor
 from rag.faithfulness import citable_texts
@@ -59,6 +59,11 @@ from tools.tension import JobTensionInput, _normalize_label
 
 Kind = Literal["answer", "refuse", "handoff", "abstain"]
 Nationality = Literal["algerian", "tunisian", "moroccan", "other", "unknown"]
+MissingContext = Literal["nationality", "permit_type", "city"]
+
+# Fixed display order: the most decisive variable first (prompt priority: permit type,
+# then nationality, then city).
+_MISSING_CONTEXT_ORDER: tuple[MissingContext, ...] = ("permit_type", "nationality", "city")
 
 _NATIONALITY_REGIME: dict[Nationality, str] = {
     "algerian": "algerian_1968",
@@ -198,6 +203,23 @@ def _retrieval_query(question: str, history: Sequence[tuple[str, str]]) -> str:
         return question
     prev_q = history[-1][0].strip()
     return f"{prev_q} {question}" if prev_q else question
+
+
+def _missing_context(
+    state: AskState, flagged: Sequence[str] = (), forced: Sequence[str] = ()
+) -> list[str]:
+    """Context variables the UI should offer to collect inline. The state is ground truth for
+    what the user already provided (explicit request fields, extraction, history detection):
+    a variable flagged by the model or the orient branch but already present is never asked
+    for again. `forced` adds candidates regardless of the model (used by the orient branch,
+    where the permit type is missing by construction)."""
+    provided = {
+        "nationality": state.get("nationality", "unknown") != "unknown",
+        "permit_type": bool(state.get("permit_type")),
+        "city": bool(state.get("commune_code")),
+    }
+    wanted = {k for k in (*flagged, *forced) if k in MISSING_CONTEXT_KEYS}
+    return [k for k in _MISSING_CONTEXT_ORDER if k in wanted and not provided[k]]
 
 
 def _group_blocks(
@@ -565,6 +587,7 @@ def build_graph(deps: Deps) -> Any:
             response = _fixed(state, "abstain", None)
             response["abstain_reason"] = "no_retrieval"
             response["next_question"] = _ORIENT_QUESTION[lang]
+            response["missing_context"] = _missing_context(state, forced=_MISSING_CONTEXT_ORDER)
             return {"response": response, "search": found}
         sources = [_source(c, i + 1, state["on"]) for i, c in enumerate(found.chunks[:2])]
         refs = list(range(1, len(sources) + 1))
@@ -578,6 +601,7 @@ def build_graph(deps: Deps) -> Any:
             "sentences": sentences,
             "blocks": [{"heading": None, "style": "prose", "items": sentences}],
             "follow_ups": [],
+            "missing_context": _missing_context(state, forced=_MISSING_CONTEXT_ORDER),
             "next_question": _ORIENT_QUESTION[lang],
             "local_office": None,
             "tool_cards": [],
@@ -910,6 +934,7 @@ def build_graph(deps: Deps) -> Any:
                     if classify(scrub_pii(fu).text, enabled_topics=deps.enabled_topics).route
                     == "in_scope"
                 ],
+                "missing_context": _missing_context(state, state["draft"].missing_context),
                 "next_question": next_question,
                 "local_office": office_to_dict(office) if office else None,
                 "tool_cards": [
@@ -987,6 +1012,7 @@ def _fixed(state: AskState, kind: Kind, topic: str | None) -> dict[str, Any]:
         "sentences": [{"text": texts.response(kind, state["lang"], topic), "sources": []}],
         "blocks": [],
         "follow_ups": [],
+        "missing_context": [],
         "next_question": None,
         "local_office": None,
         "tool_cards": [],
