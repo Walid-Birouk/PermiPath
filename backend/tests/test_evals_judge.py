@@ -1,7 +1,18 @@
+import json
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
-from evals.agent import faithfulness_summary, judgement, score, summarise
+import pytest
+
+from evals.agent import (
+    apply_judge_verdicts,
+    faithfulness_summary,
+    judgement,
+    main,
+    score,
+    summarise,
+)
 from evals.golden_set import GOLDEN_DIR, GoldenItem
 from evals.judge import (
     CalibrationSet,
@@ -12,7 +23,7 @@ from evals.judge import (
     run,
 )
 from rag.citations import AnswerSentence
-from rag.faithfulness import JudgedAnswer, SentenceVerdict, prompt_sha256
+from rag.faithfulness import PROMPT_VERSION, JudgedAnswer, SentenceVerdict, prompt_sha256
 
 SET = CalibrationSet.model_validate(
     {
@@ -389,3 +400,199 @@ def test_compare_verdicts_and_render_disagreements_markdown() -> None:
     assert "`g002`" in md
     assert "drops condition" in md
     assert "Sentence A." not in md
+
+
+def _report_item(item_id: str, kind: str, expected: str, sentences_kept: int) -> dict[str, Any]:
+    answered = kind == "answer"
+    return {
+        "id": item_id,
+        "expected": expected,
+        "kind": kind,
+        "correct": kind == expected,
+        "reason": None,
+        "category": "core",
+        "domain": None,
+        "regime": None,
+        "attack": False,
+        "nationality": None,
+        "permit_type": None,
+        "expected_tools": [],
+        "tools_invoked": [],
+        "cited": ["fact_sheet:F1:0"] if answered else [],
+        "must_cite": ["fact_sheet:F1:0"],
+        "winning_source": None,
+        "expected_source_cited": True if answered else None,
+        "citation_precision": 1.0 if answered else None,
+        "governing_first": None,
+        "missing_context": [],
+        "expected_missing_context": [],
+        "missing_context_ok": None,
+        "orient_taken": False,
+        "orient_skipped": None,
+        "permit_type_not_flagged": None,
+        "follow_ups": [],
+        "follow_up_violations": [],
+        "follow_up_voice": None,
+        "sentences_kept": sentences_kept,
+        "sentences_removed": 0,
+        "removed_reasons": [],
+        "answer": ["The fictional card is valid for 7 moons.", "The fictional card is blue."]
+        if answered
+        else [],
+        "key_fact_figures": [],
+        "key_fact_figures_stated": [],
+        "key_fact_figure_recall": None,
+        "rules_offered": [],
+        "rules_cited": [],
+        "embedding_tokens": 10,
+        "prompt_tokens": 100,
+        "completion_tokens": 20,
+        "latency_ms": 500.0,
+    }
+
+
+def _unjudged_report() -> dict[str, Any]:
+    return {
+        "schema": "permipath.agent-eval.v1",
+        "created_at": "2026-12-05T00:00:00+00:00",
+        "set": {"name": "golden", "version": 1, "items": 2, "slice": None},
+        "agent": {
+            "answer_provider": "mistral",
+            "answer_model": "mistral-medium-2604",
+            "answer_temperature": 0.0,
+            "prompt": "answer.v1",
+            "prompt_sha256": "0" * 64,
+            "in_force_on": "2026-12-05",
+            "rules": "verified",
+        },
+        "summary": {},
+        "items": [
+            _report_item("g001", "answer", "answer", 2),
+            _report_item("g002", "refuse", "refuse", 0),
+        ],
+    }
+
+
+def _judge_prompts() -> dict[str, Any]:
+    return {
+        "schema": "permipath.judge-prompts.v1",
+        "judge_prompt": PROMPT_VERSION,
+        "judge_prompt_sha256": prompt_sha256(),
+        "items": [
+            {
+                "id": "g001",
+                "question": "How long is the fictional card valid?",
+                "sentences": [
+                    {
+                        "n": 1,
+                        "text": "The fictional card is valid for 7 moons.",
+                        "chunk_ids": ["fact_sheet:F1:0"],
+                        "section": None,
+                        "style": "prose",
+                    },
+                    {
+                        "n": 2,
+                        "text": "The fictional card is blue.",
+                        "chunk_ids": ["fact_sheet:F1:0"],
+                        "section": None,
+                        "style": "prose",
+                    },
+                ],
+                "prompt": "Offline judge prompt for g001.",
+            }
+        ],
+    }
+
+
+def _verdicts(items: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "judge_provider": "mistral-vibe",
+        "judge_model": "mistral-large-4-0",
+        "judge_reasoning_effort": "low",
+        "items": items,
+    }
+
+
+def _write_json(path: Path, payload: dict[str, Any]) -> Path:
+    path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    return path
+
+
+def test_apply_judge_verdicts_merges_scores_and_summary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("MISTRAL_API_KEY", raising=False)
+    in_path = _write_json(tmp_path / "report-unjudged.json", _unjudged_report())
+    prompts_path = _write_json(tmp_path / "prompts.json", _judge_prompts())
+    verdicts_path = _write_json(
+        tmp_path / "verdicts.json",
+        _verdicts(
+            {
+                "g001": {
+                    "verdicts": [
+                        {
+                            "sentence": 1,
+                            "reason": "the source states the duration",
+                            "supported": True,
+                        },
+                        {
+                            "sentence": 2,
+                            "reason": "the source never mentions a colour",
+                            "supported": False,
+                        },
+                    ]
+                }
+            }
+        ),
+    )
+    out_path = tmp_path / "report-judged.json"
+    code = main(
+        [
+            "--apply-judge-verdicts",
+            str(verdicts_path),
+            "--in",
+            str(in_path),
+            "--prompts",
+            str(prompts_path),
+            "--out",
+            str(out_path),
+        ]
+    )
+    assert code == 0
+    out_report = json.loads(out_path.read_text(encoding="utf-8"))
+    assert out_report["summary"]["faithfulness"] == 0.5
+    assert out_report["summary"]["items_judged"] == 1
+    assert out_report["summary"]["items_with_unsupported"] == ["g001"]
+    assert "faithfulness" in out_report["summary"]["confidence_95"]
+    assert out_report["agent"]["judge_model"] == "mistral-large-4-0"
+    assert out_report["agent"]["judge_prompt"] == PROMPT_VERSION
+    assert out_report["items"][0]["faithfulness"] == 0.5
+    assert out_report["items"][0]["sentences_unsupported"] == 1
+    assert "faithfulness" not in out_report["items"][1]
+
+
+def test_apply_judge_verdicts_rejects_missing_item_or_unjudged_sentence(tmp_path: Path) -> None:
+    in_path = _write_json(tmp_path / "report-unjudged.json", _unjudged_report())
+    prompts_path = _write_json(tmp_path / "prompts.json", _judge_prompts())
+    out_path = tmp_path / "report-judged.json"
+    missing_path = _write_json(tmp_path / "verdicts-missing.json", _verdicts({}))
+    with pytest.raises(ValueError, match="missing judge verdicts for g001"):
+        apply_judge_verdicts(in_path, prompts_path, missing_path, out_path)
+    partial_path = _write_json(
+        tmp_path / "verdicts-partial.json",
+        _verdicts(
+            {
+                "g001": {
+                    "verdicts": [
+                        {
+                            "sentence": 1,
+                            "reason": "the source states the duration",
+                            "supported": True,
+                        }
+                    ]
+                }
+            }
+        ),
+    )
+    with pytest.raises(ValueError, match="unjudged sentence in g001"):
+        apply_judge_verdicts(in_path, prompts_path, partial_path, out_path)

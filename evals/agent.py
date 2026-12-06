@@ -46,7 +46,8 @@ from evals import REPO_ROOT
 from evals.golden_set import GoldenItem, load_golden_set, set_path
 from evals.judge import compare_verdicts, render_disagreements_markdown
 from evals.metrics import bootstrap_ci, follow_up_voice_violations, percentile
-from rag.citations import figures
+from rag import faithfulness
+from rag.citations import AnswerSentence, figures
 from rag.faithfulness import JudgedAnswer
 
 REPORT_SCHEMA = "permipath.agent-eval.v1"
@@ -297,11 +298,88 @@ def _retry_transient(fn: Any, label: str, max_attempts: int = 4) -> Any:
     raise AssertionError("unreachable")
 
 
+def dump_judge_prompts(prompts: list[dict[str, Any]], out_path: Path) -> None:
+    """Write the rendered `faithfulness.v1` judge prompts so an external judge can run
+    offline (no API cost) and its verdicts can be merged back with `apply_judge_verdicts`."""
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "schema": "permipath.judge-prompts.v1",
+        "judge_prompt": faithfulness.PROMPT_VERSION,
+        "judge_prompt_sha256": faithfulness.prompt_sha256(),
+        "items": prompts,
+    }
+    out_path.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n"
+    )  # LF on every OS
+
+
+def apply_judge_verdicts(
+    report_path: Path, prompts_path: Path, verdicts_path: Path, out_path: Path
+) -> dict[str, Any]:
+    """Merge externally produced `StructuredVerdicts` JSON into an unjudged report.
+
+    Deterministic and offline: reads the three JSON files, re-scores the judged items and
+    writes the completed report; no settings, DB or network access. Every prompt item must
+    have verdicts and every sentence must be judged, otherwise `ValueError`.
+    """
+    report: dict[str, Any] = json.loads(report_path.read_text(encoding="utf-8"))
+    prompts_data: dict[str, Any] = json.loads(prompts_path.read_text(encoding="utf-8"))
+    verdicts_data: dict[str, Any] = json.loads(verdicts_path.read_text(encoding="utf-8"))
+    by_id: dict[str, dict[str, Any]] = {str(i["id"]): i for i in report["items"]}
+    verdict_items: dict[str, Any] = verdicts_data.get("items") or {}
+    judge_model = str(verdicts_data.get("judge_model") or faithfulness.JUDGE_MODEL)
+    for entry in prompts_data["items"]:
+        item_id = str(entry["id"])
+        if item_id not in verdict_items:
+            raise ValueError(f"missing judge verdicts for {item_id}")
+        if item_id not in by_id:
+            raise ValueError(f"unknown report item {item_id}")
+        kept = [
+            AnswerSentence(
+                str(s["text"]),
+                tuple(s["chunk_ids"]),
+                section=s.get("section"),
+                style=s.get("style", "prose"),
+            )
+            for s in entry["sentences"]
+        ]
+        structured = faithfulness.StructuredVerdicts.model_validate(verdict_items[item_id])
+        judged = faithfulness.JudgedAnswer(
+            verdicts=faithfulness.to_judged(structured, kept),
+            prompt_tokens=int(verdict_items[item_id].get("prompt_tokens", 0)),
+            completion_tokens=int(verdict_items[item_id].get("completion_tokens", 0)),
+            model=judge_model,
+            prompt_version=str(prompts_data["judge_prompt"]),
+        )
+        if any(v.verdict == "unjudged" for v in judged.verdicts):
+            raise ValueError(f"unjudged sentence in {item_id}")
+        by_id[item_id].update(judgement(judged))
+    report["agent"].update(
+        {
+            "judge_provider": str(verdicts_data.get("judge_provider") or "mistral-vibe"),
+            "judge_model": judge_model,
+            "judge_prompt": str(prompts_data["judge_prompt"]),
+            "judge_prompt_sha256": str(prompts_data["judge_prompt_sha256"]),
+            "judge_temperature": verdicts_data.get("judge_temperature"),
+            "judge_reasoning_effort": verdicts_data.get("judge_reasoning_effort"),
+        }
+    )
+    previous_summary = report.get("summary") or {}
+    summary = summarise(report["items"])
+    if "cross_judge" in previous_summary:
+        summary["cross_judge"] = previous_summary["cross_judge"]
+    report["summary"] = summary
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(
+        json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n"
+    )  # LF on every OS
+    return report
+
+
 def main(argv: list[str] | None = None) -> int:
     from app.ask import make_agent
     from app.config import get_settings
     from app.tracing import OFF, build_tracing
-    from rag import faithfulness
     from rag.answer import (
         ANSWER_MODEL,
         DEEPSEEK_MODEL,
@@ -363,10 +441,41 @@ def main(argv: list[str] | None = None) -> int:
         help="path for the cross-judge disagreement markdown sheet",
     )
     parser.add_argument(
+        "--dump-judge-prompts",
+        type=Path,
+        help="write rendered faithfulness judge prompts per answered item to PATH",
+    )
+    parser.add_argument(
+        "--apply-judge-verdicts",
+        type=Path,
+        help="merge external StructuredVerdicts JSON into an unjudged report (no API calls)",
+    )
+    parser.add_argument(
+        "--in",
+        dest="in_report",
+        type=Path,
+        help="input unjudged report JSON for --apply-judge-verdicts",
+    )
+    parser.add_argument(
+        "--prompts",
+        type=Path,
+        help="dumped judge prompts JSON for --apply-judge-verdicts",
+    )
+    parser.add_argument(
         "--ids",
         help="comma-separated golden ids; run only this subset (quick slice between full runs)",
     )
     args = parser.parse_args(argv)
+
+    if args.apply_judge_verdicts is not None:
+        if args.in_report is None or args.prompts is None or args.out is None:
+            raise SystemExit("--apply-judge-verdicts requires --in, --prompts and --out")
+        report = apply_judge_verdicts(
+            args.in_report, args.prompts, args.apply_judge_verdicts, args.out
+        )
+        print(json.dumps(report["summary"], indent=2))
+        print(f"Report: {args.out}")
+        return 0
 
     golden = load_golden_set(set_path(args.set))
     selected = [i for i in golden.items if args.include_drafts or i.verified]
@@ -421,6 +530,7 @@ def main(argv: list[str] | None = None) -> int:
     today = datetime.now(UTC).date()
     items = []
     cross_pairs: list[dict[str, Any]] = []
+    dumped_prompts: list[dict[str, Any]] = []
     for item in selected:
         started = time.perf_counter()
         # D-031 §3: `permit_type` is an explicit request field, forwarded like
@@ -434,11 +544,16 @@ def main(argv: list[str] | None = None) -> int:
         )
         latency_ms = (time.perf_counter() - started) * 1000
         judged = None
-        if judge is not None and state["response"]["kind"] == "answer" and state.get("checked"):
+        answered = state["response"]["kind"] == "answer" and state.get("checked")
+        wants_judge = judge is not None and answered
+        wants_dump = args.dump_judge_prompts is not None and answered and state["checked"].kept
+        sources: dict[str, str] = {}
+        if wants_judge or wants_dump:
             tool_facts = [fact for out in state.get("tool_outputs", []) for fact in out.facts]
             sources = faithfulness.citable_texts(
                 state["search"].chunks, state.get("rules", []), state["lang"], tool_facts
             )
+        if wants_judge:
             judged = _retry_transient(
                 lambda item=item, state=state, sources=sources: judge.judge(
                     item.question, state["checked"].kept, sources
@@ -469,6 +584,26 @@ def main(argv: list[str] | None = None) -> int:
                             "secondary_reason": sv.reason,
                         }
                     )
+        if wants_dump:
+            dumped_prompts.append(
+                {
+                    "id": item.id,
+                    "question": item.question,
+                    "sentences": [
+                        {
+                            "n": idx,
+                            "text": s.text,
+                            "chunk_ids": list(s.chunk_ids),
+                            "section": s.section,
+                            "style": s.style,
+                        }
+                        for idx, s in enumerate(state["checked"].kept, start=1)
+                    ],
+                    "prompt": faithfulness.render_prompt(
+                        item.question, state["checked"].kept, sources
+                    ),
+                }
+            )
         items.append(score(item, state, latency_ms, judged))
         if trace_id := state.get("trace_id"):
             items[-1]["trace_id"] = trace_id
@@ -542,6 +677,9 @@ def main(argv: list[str] | None = None) -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
     report_text = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
     out.write_text(report_text, encoding="utf-8", newline="\n")  # LF on every OS
+    if args.dump_judge_prompts is not None:
+        dump_judge_prompts(dumped_prompts, args.dump_judge_prompts)
+        print(f"Judge prompts: {args.dump_judge_prompts}")
     if cross_summary is not None:
         disagreements_out = (
             args.disagreements_out
