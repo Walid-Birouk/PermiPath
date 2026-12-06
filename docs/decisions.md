@@ -856,4 +856,11 @@ and re-run the same query.
 with more context or are absent. API consumers see a new optional response field and may send
 the new optional `permit_type` request field; both default to pre-change behaviour. The answer
 prompt changed (user-voice `follow_ups`, `missing_context` semantics), so the golden-set eval
-diff must be re-run before merging (needs live keys; owner-only).
+diff was re-run on 2026-12-06 after tightening `answer.md` (75 lines) and adding
+`_strip_inline_labels` (`rag/answer.py`): on the 1,315-chunk corpus
+(`evals/results/current/2026-12-06-agent-deepseek-flash-judge.json`, `deepseek-v4-1-flash-1017`
+via the Mistral EU API, judge `mistral-large-4-0`), `faithfulness` recovered from `0.844`
+(pre-trim v10, `reports/2026-12-05-agent-v10-grounding2.json`) to **`1.000`** (`180 / 180`
+sentences supported across the 23 answered items), `behaviour_accuracy` **`0.969`** (`31 / 32`),
+`expected_source_cited` **`1.000`**, `follow_up_voice` **`1.000`** (`0` violations), and
+`latency_ms_p50` dropped from `5,369 ms` to **`3,686 ms`**.

@@ -1,26 +1,28 @@
 # Architecture
 
 PermiPath answers questions about French residence permits for international students from
-official sources only, with article-level citations. This document describes the request path
-of the agent (build step 4). Decisions and their reasons are in `decisions.md`; measured
-results are in `eval-results.md`.
+official sources only, with article-level citations. This document describes the production
+engine — one engine, two surfaces (`POST /ask` and `POST /eligibility/check`). Decisions and
+their reasons are in `decisions.md`; measured results are in `eval-results.md`.
 
 ## Components
 
 | Component | Module | Role |
 |---|---|---|
-| API | `backend/app/ask.py` | `POST /ask`: validates the request, enforces rate/spend guards and an upstream circuit breaker, runs the graph, writes a metadata-only log row. |
+| API `/ask` | `backend/app/ask.py` | `POST /ask`: validates the request, enforces rate/spend guards and an upstream circuit breaker, runs the graph, writes a metadata-only log row. |
+| API `/eligibility/check` & brand auth | `backend/app/eligibility.py`, `app/brands.py`, `app/schemas/eligibility.py` | Brand-scoped structured eligibility verdict on the same engine (constant-time `X-API-Key` check when `BRAND_API_KEYS` is set; D-030). |
 | Agent graph | `backend/rag/graph.py` | LangGraph `StateGraph`; wires the nodes below. |
+| Silent intent extractor | `backend/rag/extract.py` (`extract.md` prompt) | `mistral-small-2506` extracts nationality, location, salary, employer, job and permit type; explicit request fields always win. |
 | Scope & PII guardrails | `backend/guardrails/scope.py`, `guardrails/injection.py`, `guardrails/pii.py` | Pre-API PII redaction, prompt-injection detection (with NFKC/`Cf` normalisation and echo-command checks), scope routing (refuse/handoff), personal-question flag. |
-| Nationality | `backend/guardrails/nationality.py` | Algerian only on an explicit mention. |
-| Retrieval | `backend/rag/retrieval.py`, `rag/fusion.py` | Full-text and vector rankings (`hnsw.ef_search >= 100`) fused with RRF, metadata filters (D-016). |
-| Precedence | `backend/rag/precedence.py`, `rag/search.py` | Which source governs; order of sources (D-017). |
+| Nationality / regimes | `backend/guardrails/nationality.py`, `rag/precedence.py`, `sources/regimes.yaml` | Data-driven regime precedence (DZ/TN/MA/EU/CESEDA): which source governs and the order of sources (D-017, D-029). Algerian only on an explicit mention. |
+| Retrieval | `backend/rag/retrieval.py`, `rag/search.py`, `rag/fusion.py` | Full-text and vector rankings (`hnsw.ef_search >= 100`) fused with RRF, metadata filters (D-016), acronym expansion (statutory French terms for VLS-TS, RECE, …), per-source diversity cap (`MAX_PER_SOURCE = 4`) and separate case-law fetch (`CASE_LAW_CANDIDATES`). |
 | Rules tool | `backend/rag/rules.py`, `ingestion/rules.py`, `sources/rules.yaml` | Read-only lookup of verified, sourced figures, deadlines, fees and documents (D-019, D-027). |
-| Answer | `backend/rag/answer.py`, `rag/prompts/` | Structured answer from `mistral-medium-2604` (`answer.v6`); system/user role separation with XML-escaped data blocks (D-026, D-028). |
-| Citation check | `backend/rag/citations.py` | Removes sentences without valid citations or with figures absent from the cited chunks. |
+| Deterministic zero-auth tools | `backend/tools/salary.py` (URSSAF Publicodes), `tools/tension.py` (Arrêté 21 mai 2025), `tools/employer.py` (Recherche d'Entreprises), `rag/local_office.py` (API Géo + Annuaire), `tools/runtime.py` (payload quarantine) | Cached, circuit-broken official-API facts (D-029). |
+| Answer | `backend/rag/answer.py`, `rag/prompts/answer.md` | Structured answer from the answer model (default `mistral-medium-2604`); system/user role separation with XML-escaped data blocks; strips inline `(S*)` labels before display (`_strip_inline_labels`). |
+| Citation check | `backend/rag/citations.py` | Mechanical citation matching and figure check: removes sentences without valid citations or with figures absent from the cited chunks (digits or French number words in the source). |
 | Abstain gate | `backend/rag/abstain.py` | No retrieval, model declined, or no supported sentence. |
 | Tracing | `backend/app/tracing.py`, `rag/tracing.py` | One typed Langfuse observation per node; no text exported in production (`TRACING_MODE=metadata`, D-021). |
-| Guardrails | `backend/app/limits.py` | Per-visitor daily limit and monthly spend cap before any model call (D-020). |
+| Rate & spend guardrails | `backend/app/limits.py` | Per-visitor daily limit and monthly spend cap before any model call (D-020); `(brand, client IP)` counter isolation on `/eligibility/check` (D-030). |
 | Fixed texts | `backend/guardrails/texts.yaml` | Notices and refuse / handoff / abstain responses (FR, EN; wording approved by the maintainer). |
 
 ## Request flow
@@ -30,7 +32,9 @@ flowchart TD
     Q([POST /ask]) --> route
     route -- out of scope --> refuse([refuse])
     route -- urgent or personal-legal --> handoff([handoff])
-    route -- in scope --> clarify
+    route -- in scope --> extract
+    extract --> clarify
+    clarify -- vague renewal --> orient([orient])
     clarify --> eligibility
     eligibility --> retrieve
     retrieve -- nothing found --> abstain([abstain])
@@ -43,10 +47,12 @@ flowchart TD
 | Node | Input | Output |
 |---|---|---|
 | `route` | question | scope decision; answer language (requested, else detected) |
+| `extract` | question, request fields | silent `mistral-small-2506` extraction: nationality, location, salary, employer, job, permit type (explicit request fields always win) |
 | `clarify` | question, requested nationality | nationality: `algerian`, `other` or `unknown` |
-| `eligibility` | question, nationality | up to 5 verified rows of the rules table |
-| `retrieve` | question, nationality, date | up to 10 chunks after precedence; governing source |
-| `answer` | question, chunks, rules, precedence decision | sentences, each citing source labels (`S1`..) or rule labels (`R1`..) |
+| `orient` | question, requested fields | orientation reply for a vague renewal, with structured `missing_context` (D-031) |
+| `eligibility` | question, nationality | verified rows of the rules table |
+| `retrieve` | question, nationality, date | chunks after precedence and per-source diversity; governing source |
+| `answer` | question, chunks, rules, precedence decision | sentences, each citing source labels (`S1`..) or rule labels (`R1`..); optional `missing_context` and user-voice `follow_ups` (D-031) |
 | `check_citations` | sentences, chunks | kept and removed sentences; abstain reason |
 | `respond` | kept sentences | numbered sources with links, in-force date, date checked; notices |
 | `refuse`, `handoff`, `abstain` | scope reason or abstain reason | fixed text; for `abstain`, the best official page found |
@@ -59,20 +65,41 @@ nationals fall under the agreement.
 
 1. The question is embedded once with `mistral-embed`.
 2. Two rankings over `chunks`, 50 candidates each: Postgres full-text (`french`, stemmed terms
-   joined with OR) and pgvector cosine. Both apply the filters: nationality scope, in force on
-   the question date, prefecture.
+   joined with OR, plus acronym expansion) and pgvector cosine. Both apply the filters:
+   nationality scope, in force on the question date, prefecture.
 3. Reciprocal Rank Fusion, k = 60, lexical weight 0.5, vector weight 1.0.
-4. Algerian residence-rights question: the best 3 chunks of the agreement and the case law are
-   retrieved separately and merged; the agreement and case law are ranked first. Algerian
-   procedure question: fact sheets first. Other questions: fused order.
+4. Precedence and diversity (`rag/precedence.py`, `rag/search.py`): a treaty-regime
+   residence-rights question retrieves the governing treaty and case law separately and ranks
+   them first; a per-source cap (`MAX_PER_SOURCE = 4`) keeps one source from crowding out the
+   rest. Which source governs comes from `sources/regimes.yaml` (DZ/TN/MA/EU/CESEDA), not
+   hardcoded rules.
 
 ## Answer and citation check
 
 The model receives the question and the sources labelled `S1` to `S10`, and returns
-`{declined, sentences: [{text, source_ids}]}` (`json_schema` structured output). Labels are
-mapped back to chunk ids. A sentence is shown only if it cites retrieved chunks and every
+`{declined, sentences: [{text, source_ids}], missing_context, follow_ups}` (`json_schema`
+structured output). Labels are mapped back to chunk ids and stripped from the displayed
+sentences (`rag/answer.py`). A sentence is shown only if it cites retrieved chunks and every
 figure it states appears in the title or text of a cited chunk (digits, or French number words
 in the source). Removed sentences are counted in the log, never shown.
+
+## `POST /eligibility/check` — one engine, two surfaces
+
+`backend/app/eligibility.py` serves the structured Hiring Pre-Check used by the frontend
+`/check` page (`/api/check` proxy). A check runs the same pipeline as `/ask` — PII and
+injection guardrails first, then data-driven regime precedence (`sources/regimes.yaml`),
+hybrid retrieval, the verified rules table and the deterministic tools — and returns a
+schema-stable verdict (governing regime, recommended permit, per-check outcomes for salary
+thresholds, job tension, employer and local office, sources with in-force dates).
+
+- **Brand auth:** when `BRAND_API_KEYS` is set, the route requires a valid `X-API-Key`
+  (constant-time compare, `app/brands.py`) and runs as the matching brand; local dev runs as
+  `brand_id="dev"`. `POST /ask` stays anonymous (`brand_id="b2c"`).
+- **Rate limits:** the daily counter is scoped to `HMAC(day_key, "{brand}:{ip}")`, so B2B and
+  B2C traffic never collide and no brand id or IP is stored raw; eligibility tokens count
+  through the same `query_logs` row and spend cap as `/ask` (D-030).
+- **Privacy:** one metadata-only log row per check (brand, regime, verdict, latency, tokens,
+  retrieved chunk ids) — never salary, SIREN, location, job title or the raw payload.
 
 ## Data and privacy
 
@@ -81,5 +108,11 @@ in the source). Removed sentences are counted in the log, never shown.
 | `chunks` | Official sources: text, metadata, `tsv`, `embedding` (Postgres + pgvector). |
 | `rules` | Sourced facts (`sources/rules.yaml`): value, verbatim quote, source, verification. |
 | `query_logs` | Per request: journey stage, retrieved chunk ids, latency, token counts, eval flags. No question text (AGENTS.md, rule 5). |
+| `usage_counters` | Daily per-visitor / per-brand HMAC counters and spend-cap state. |
+| `office_cache` | Cached prefecture office lookups (API Géo + Annuaire). |
+| `tool_cache` | Cached deterministic-tool payloads (quarantined and sanitised, `tools/runtime.py`). |
+| `tension_jobs` | Regional shortage jobs from *Arrêté du 21 mai 2025* (1,300 rows, D-029). |
 
-The agent has no write action outside `query_logs`; the rules tool runs one SELECT.
+No user text or PII is stored anywhere: the visitor identity is a daily-salted HMAC of the IP,
+never the IP itself. The agent has no write action outside `query_logs`; the rules tool runs
+one SELECT.
