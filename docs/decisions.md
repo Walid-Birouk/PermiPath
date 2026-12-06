@@ -920,8 +920,10 @@ injoignable / en cours de réveil"). Local testing was impossible until the budg
    eligibility engine retry once with a `DeepSeekAnswerer` on the **direct** DeepSeek API
    (separate budget from Mistral's), logging a warning and marking the trace
    `fallback_answerer: true`. The response carries the model actually used.
-3. **Off in production by default:** `render.yaml` does not set it; local `docker-compose.yml`
-   sets `FALLBACK_ANSWER_MODEL=deepseek`. Prod behaviour is unchanged unless the env is set.
+3. **Off in production by default:** `render.yaml` does not set it. The local stack (root
+   `compose.yaml` includes `infra/docker-compose.yml`) sets `FALLBACK_ANSWER_MODEL=deepseek` on
+   the backend service in `infra/docker-compose.yml`. Prod behaviour is unchanged unless the
+   env is set.
 
 **Consequences.** During a Mistral outage the app keeps answering (lexical retrieval + DeepSeek
 answers + deterministic tools, which call URSSAF/DINUM/API Géo, not Mistral). The circuit breaker

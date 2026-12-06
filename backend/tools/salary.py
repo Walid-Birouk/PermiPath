@@ -29,7 +29,7 @@ SALARY_CACHE_TTL = timedelta(hours=24)
 
 # Verified regulatory floors (sources/rules.yaml & F16922 / F17319); callers may inject live DB
 # rules overrides at construction time.
-DEFAULT_RECE_MONTHLY_GROSS = 2800.53
+DEFAULT_RECE_MONTHLY_GROSS = 2846.02
 DEFAULT_TALENT_ANNUAL_GROSS = 39582.0
 DEFAULT_BLUE_CARD_ANNUAL_GROSS = 59373.0
 

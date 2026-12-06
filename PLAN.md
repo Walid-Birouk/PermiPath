@@ -70,6 +70,19 @@ AGENTS.md rule (official sources, privacy, no advice).
 - Server-side `/api/check` proxy forwarding `X-Forwarded-For` and the server-only
   `PERMIPATH_API_KEY`; the brand API key never reaches the browser.
 
+## Phase 5 — Scope widening & provider-outage resilience ✅ (completed, D-032/D-033)
+
+- Scope widened to the full indexed residence-permit perimeter (D-032): production
+  `ENABLED_TOPICS=naturalisation,family_reunification,other_permit` set in `render.yaml`,
+  `.env.example` and the local compose stack; routing pinned by all 50 `golden_v2` items in
+  `test_scope.py`. HANDOFF and injection refusals remain non-disableable.
+- `golden_v2` held-out eval (50 items) benchmarked on the PROD corpus and published on
+  `/metrics`, `README.md` and `docs/eval-results.md`.
+- Provider-outage resilience (D-033): retrieval degrades to lexical-only ranking when
+  `mistral-embed` fails instead of hard-failing; optional `FALLBACK_ANSWER_MODEL=deepseek`
+  (local stack only) retries `/ask` and `/eligibility/check` once against the direct DeepSeek
+  API when the Mistral answerer raises. Production behaviour unchanged unless the env is set.
+
 ## Later / optional
 
 - Expanded Judilibre (case law) coverage via PISTE.

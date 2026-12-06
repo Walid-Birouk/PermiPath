@@ -313,6 +313,35 @@ def test_agent_score_flags_intake_phrasing_in_follow_ups() -> None:
     assert row["missing_context_ok"] is False
 
 
+def test_agent_score_marks_governing_first_for_any_declared_winning_source() -> None:
+    # golden_v2 carries winning-source expectations for Tunisian, Moroccan and EU precedence
+    # items too: the metric applies to every item declaring `winning_source`, not only
+    # Algerian ones.
+    answer_response = {
+        "kind": "answer",
+        "sentences": [{"text": "Une phrase.", "sources": [1]}],
+        "sources": [{"ref": "fact_sheet:F1"}],
+        "follow_ups": [],
+        "missing_context": [],
+        "reason": None,
+    }
+    for i, nationality in enumerate(("algerian", "tunisian", "moroccan", "eu_eea"), start=37):
+        row = score(
+            _intake_item(
+                id=f"g0{i}",
+                nationality=nationality,
+                must_cite=["fact_sheet:F1"],
+                winning_source="fact_sheet:F1",
+            ),
+            _state(answer_response),
+            5.0,
+        )
+        assert row["governing_first"] is True
+    # No declared winning source: the metric stays null instead of guessing.
+    row = score(_intake_item(id="g041", must_cite=["fact_sheet:F1"]), _state(answer_response), 5.0)
+    assert row["governing_first"] is None
+
+
 def test_agent_summarise_reports_d031_intake_metrics() -> None:
     base: dict[str, Any] = {
         "id": "g034",

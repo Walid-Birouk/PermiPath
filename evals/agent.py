@@ -13,7 +13,7 @@ Metrics:
 - Expected source cited: answered answer items citing at least one `must_cite` source.
 - Citation precision: share of cited sources that are in `must_cite`, over answered answer
   items. Strict: a relevant source the maintainer did not list counts as imprecise.
-- Governing source cited first: answered Algerian answer items whose first cited source is
+- Governing source cited first: answered answer items whose first cited source is
   `winning_source`.
 - Removed sentences: sentences removed by the citation checker, over generated sentences.
 - Key-fact figure recall: answered answer items: share of the figures in `key_facts` (digits)
@@ -99,7 +99,7 @@ def score(
         if answered and cited
         else None,
         "governing_first": (cited[0] == item.winning_source)
-        if answered and item.winning_source and item.nationality == "algerian" and cited
+        if answered and item.winning_source and cited
         else None,
         "missing_context": missing_context,
         "expected_missing_context": list(item.expected_missing_context),

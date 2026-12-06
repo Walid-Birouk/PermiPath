@@ -226,6 +226,22 @@ def test_algerian_rights_question_puts_the_agreement_first() -> None:
     assert texts.notice("algerian_rules_differ", "fr") not in response["notices"]
 
 
+@pytest.mark.parametrize(
+    ("mention", "notice_expected"),
+    [("algérien", True), ("tunisien", False), ("marocain", False)],
+)
+def test_agreement_governs_notice_is_algerian_only(mention: str, notice_expected: bool) -> None:
+    # All three bilateral regimes can govern rights questions, but the notice wording is
+    # Algerian-specific: only the 1968 agreement carries `notice_key: algerian_agreement`.
+    draft = DraftAnswer(
+        False, [AnswerSentence("La carte fictive est valable 7 lunes.", ("fact_sheet:F1:0",))]
+    )
+    response = run(f"Un étudiant {mention} peut-il travailler ?", [SHEET, SHEET_2], draft)
+    assert response["_answerer"].seen[0].governing == "agreement"
+    notice = texts.notice("agreement_governs", "fr")
+    assert (notice in response["notices"]) is notice_expected
+
+
 def test_algerian_sources_are_excluded_for_other_nationalities() -> None:
     response = run("Quelle est la durée ?", [AGREEMENT, SHEET], SUPPORTED, nationality="other")
     assert "treaty:accord:article-x" not in response["_answerer"].seen_chunks[0]
@@ -985,6 +1001,57 @@ def test_non_treaty_nationality_iso_sets_other_and_skips_algerian_disclaimer() -
     assert texts.notice("algerian_rules_differ", "fr") not in state["response"]["notices"]
 
 
+def test_extracted_eu_iso_resolves_free_movement_regime_without_algerian_disclaimer() -> None:
+    # "Je suis allemand" with the UI selector on "unknown": ISO "DE" resolves to the
+    # eu_eea_swiss regime. The nationality is known, so the Algerian disclaimer must not
+    # fire and "nationality" must never be flagged as missing context.
+    from rag.extract import ExtractedIntent
+
+    extractor = FakeExtractor(ExtractedIntent(nationality_iso="de"))
+    draft = DraftAnswer(
+        False,
+        [AnswerSentence("La demande fictive se fait en ligne.", ("fact_sheet:F2:0",))],
+        missing_context=("nationality",),
+    )
+    graph = build_graph(
+        Deps(FakeRetriever([SHEET, SHEET_2]), FakeAnswerer(draft), extractor=extractor)
+    )
+    state = graph.invoke(
+        {
+            "question": (
+                "Je suis allemand, quels sont les délais pour déposer une demande de "
+                "carte de séjour salarié en préfecture ?"
+            ),
+            "on": ON,
+        }
+    )
+    assert state["nationality"] == "other"
+    assert state["regime_id"] == "eu_eea_swiss"
+    assert state["nationality_code"] == "DE"
+    response = state["response"]
+    assert response["kind"] == "answer"
+    assert texts.notice("algerian_rules_differ", "fr") not in response["notices"]
+    assert "nationality" not in response["missing_context"]
+
+
+def test_text_detected_eu_citizen_resolves_free_movement_regime() -> None:
+    graph = build_graph(Deps(FakeRetriever([SHEET, SHEET_2]), FakeAnswerer(SUPPORTED)))
+    state = graph.invoke(
+        {
+            "question": (
+                "Je suis citoyen européen, quels sont les délais pour déposer une demande "
+                "de carte de séjour salarié en préfecture ?"
+            ),
+            "on": ON,
+        }
+    )
+    assert state["nationality"] == "other"
+    assert state["regime_id"] == "eu_eea_swiss"
+    response = state["response"]
+    assert texts.notice("algerian_rules_differ", "fr") not in response["notices"]
+    assert "nationality" not in response["missing_context"]
+
+
 def test_group_blocks_renders_a_reused_heading_only_once() -> None:
     from rag.graph import _group_blocks
 
@@ -1037,7 +1104,7 @@ def test_answer_falls_back_when_primary_answerer_raises() -> None:
     graph = build_graph(
         Deps(
             FakeRetriever([SHEET]),
-            RaisingAnswerer(),  # type: ignore[arg-type]
+            RaisingAnswerer(),
             fallback_answerer=FakeAnswerer(SUPPORTED),
         )
     )
@@ -1051,6 +1118,6 @@ def test_answer_without_fallback_propagates_answerer_error() -> None:
         def answer(self, *args: Any, **kwargs: Any) -> DraftAnswer:
             raise RuntimeError("provider 402")
 
-    graph = build_graph(Deps(FakeRetriever([SHEET]), RaisingAnswerer()))  # type: ignore[arg-type]
+    graph = build_graph(Deps(FakeRetriever([SHEET]), RaisingAnswerer()))
     with pytest.raises(RuntimeError, match="provider 402"):
         graph.invoke({"question": "Quelle est la durée de la carte étudiant ?", "on": ON})

@@ -48,7 +48,7 @@ from rag.citations import AnswerSentence, CheckedAnswer, check
 from rag.extract import IntentExtractor
 from rag.faithfulness import citable_texts
 from rag.local_office import LocalOfficeLookup, office_to_dict
-from rag.precedence import regime_for_iso
+from rag.precedence import get_regime, regime_for_iso
 from rag.retrieval import RetrievedChunk
 from rag.rules import RuleRow
 from rag.search import Retriever, SearchResult, search
@@ -510,6 +510,11 @@ def build_graph(deps: Deps) -> Any:
                 nat_label = _REGIME_NATIONALITY.get(regime.id)
                 if nat_label is not None:
                     updates["nationality"] = nat_label
+                else:
+                    # EU/EEA/Swiss: the free-movement regime resolves but has no treaty
+                    # nationality label; the nationality is known, so the Algerian
+                    # disclaimer must not fire.
+                    updates["nationality"] = "other"
             else:
                 # Known nationality outside the three treaty regimes: not "unknown" anymore,
                 # so the Algerian disclaimer must not fire.
@@ -576,6 +581,10 @@ def build_graph(deps: Deps) -> Any:
         if given == "unknown":
             if regime_id in _REGIME_NATIONALITY:
                 given = _REGIME_NATIONALITY[regime_id]
+            elif regime_id == "eu_eea_swiss":
+                # Text-detected EU/EEA/Swiss citizen: nationality known, free-movement
+                # regime — not "unknown", so no Algerian disclaimer or intake flag.
+                given = "other"
             elif detect_nationality(state["question"]) == "algerian":
                 given = "algerian"
         updates: AskState = {"nationality": given, "regime_id": regime_id}
@@ -926,7 +935,12 @@ def build_graph(deps: Deps) -> Any:
             sentences.append(item)
             block_inputs.append((sentence.section, sentence.style, item))
         extra = []
-        if found.decision.governing == "agreement":
+        # Only the Algerian agreement carries the notice (`notice_key` in regimes.yaml):
+        # Tunisian and Moroccan agreements govern partially, without that wording.
+        if (
+            found.decision.governing == "agreement"
+            and get_regime(found.decision.regime_id).notice_key == "algerian_agreement"
+        ):
             extra.append("agreement_governs")
         if state["nationality"] == "unknown":
             extra.append("algerian_rules_differ")

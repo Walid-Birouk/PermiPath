@@ -99,11 +99,27 @@ PRECEDENCE_INSTRUCTIONS = {
         "agreement regime. General procedure sources apply alongside the applicable bilateral "
         "agreement."
     ),
+    "eu_free_movement": (
+        "The question is about an EU/EEA/Swiss citizen. EU free-movement rules govern "
+        "residence and work rights: base the answer on the EU/EEA free-movement sources and "
+        "state that the CESEDA permits for non-EU nationals do not apply to them. Name only "
+        "the sources you cite."
+    ),
+    "eu_procedure": (
+        "The question is about an EU/EEA/Swiss citizen and about procedure (where, how, "
+        "documents, fees). General procedure sources apply; residence and work rights are "
+        "set by EU free-movement rules, not by the CESEDA permits for non-EU nationals. "
+        "Name only the sources you cite."
+    ),
     "general": "",
 }
 
 
 def _precedence_instruction(decision: PrecedenceDecision) -> str:
+    if decision.regime_id == "eu_eea_swiss":
+        if decision.topic == "procedure":
+            return PRECEDENCE_INSTRUCTIONS["eu_procedure"]
+        return PRECEDENCE_INSTRUCTIONS["eu_free_movement"]
     if decision.topic == "procedure":
         if decision.regime_id == "algerian_1968":
             return PRECEDENCE_INSTRUCTIONS["algerian_procedure"]

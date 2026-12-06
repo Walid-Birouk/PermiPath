@@ -54,7 +54,14 @@ def warm_up() -> None:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    if get_settings().warm_start:
+    settings = get_settings()
+    log.info(
+        "effective enabled_topics: %s",
+        ",".join(settings.enabled_topics) or "none",
+    )
+    if settings.fallback_answer_model:
+        log.info("fallback answer model enabled: %s", settings.fallback_answer_model)
+    if settings.warm_start:
         warm_up()
     yield
     # Sends traces still buffered (the SDK batches in the background).

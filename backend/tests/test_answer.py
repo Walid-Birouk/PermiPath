@@ -96,6 +96,20 @@ def test_procedure_question_without_regime_gets_the_general_instruction() -> Non
     assert _precedence_instruction(algerian) == PRECEDENCE_INSTRUCTIONS["algerian_procedure"]
 
 
+def test_eu_eea_swiss_gets_free_movement_instructions() -> None:
+    rights = PrecedenceDecision("general", "rights", regime_id="eu_eea_swiss")
+    assert _precedence_instruction(rights) == PRECEDENCE_INSTRUCTIONS["eu_free_movement"]
+    procedure = PrecedenceDecision("general", "procedure", regime_id="eu_eea_swiss")
+    assert _precedence_instruction(procedure) == PRECEDENCE_INSTRUCTIONS["eu_procedure"]
+    # EU queries never receive the bilateral-agreement prompts.
+    assert "bilateral" not in PRECEDENCE_INSTRUCTIONS["eu_procedure"]
+    assert "bilateral" not in PRECEDENCE_INSTRUCTIONS["eu_free_movement"]
+    assert (
+        "CESEDA permits for non-EU nationals do not apply"
+        in PRECEDENCE_INSTRUCTIONS["eu_free_movement"]
+    )
+
+
 def test_source_labels_map_back_to_chunk_ids_and_unknown_labels_stay() -> None:
     structured = StructuredAnswer.model_validate(
         {"declined": False, "sentences": [{"text": "A.", "source_ids": ["S1", "[S1]", "S7"]}]}
