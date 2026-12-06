@@ -11,7 +11,17 @@ Permit ids (`recommended_permit`) are the canonical rules-table ids (`cst_salari
 
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
+
+from guardrails.injection import detect_injection, normalise_text
+from guardrails.scope import IMMUTABLE_REFUSE
 
 Lang = Literal["fr", "en"]
 Verdict = Literal["eligible", "conditional", "ineligible", "needs_review"]
@@ -49,6 +59,20 @@ class EligibilityRequest(BaseModel):
     ] = Field(description="French city, postal code or region where the applicant lives.")
     employer_siren: Siren = Field(default=None, description="Optional 9-digit employer SIREN.")
     lang: Lang = "fr"
+
+    @field_validator("job_title", "location")
+    @classmethod
+    def _reject_injection(cls, value: str) -> str:
+        """Free-text fields are screened at validation (rule 10): prompt injection and
+        immutable-refuse patterns are rejected with a 422 before `guard.admit`, before any
+        deterministic tool or DB query, and before any model call."""
+        normalised = normalise_text(value)
+        if detect_injection(normalised).flagged:
+            raise ValueError("prompt injection detected")
+        for pattern in IMMUTABLE_REFUSE.values():
+            if pattern.search(normalised):
+                raise ValueError("disallowed request content")
+        return value
 
     @model_validator(mode="after")
     def _require_salary(self) -> "EligibilityRequest":

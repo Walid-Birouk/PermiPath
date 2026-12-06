@@ -30,6 +30,8 @@ services:
         sync: false
       - key: CORS_ORIGINS # the frontend origin, e.g. https://permipath.onrender.com (JSON list or comma-separated)
         sync: false
+      - key: BRAND_API_KEYS # e.g. permipath:<secret>; set the raw <secret> as PERMIPATH_API_KEY on the frontend
+        sync: false
       # --- generated once by Render ------------------------------------------------------
       - key: IP_HASH_SECRET
         generateValue: true

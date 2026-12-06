@@ -99,6 +99,8 @@ class CheckResult:
     completion_tokens: int
     chunk_ids: list[str]
     """Retrieved chunk ids, for the metadata-only query log (never any request text)."""
+    embedding_tokens: int = 0
+    model: str | None = None
 
 
 class EligibilityEngine:
@@ -119,8 +121,9 @@ def _safe[T](fn: Callable[[], T | None]) -> T | None:
 
 
 def _retrieval_query(request: EligibilityRequest, regime: RegimeSpec) -> str:
-    """A figure-free French retrieval query built from the structured input; scrubbed before
-    it reaches the retriever or the model, like any free-text input (rule 5)."""
+    """A figure-free French retrieval query built from the structured input. `EligibilityRequest`
+    already rejects prompt-injection and immutable-refuse patterns at validation, before any
+    model call; this query is scrubbed for PII (`scrub_pii`) like any free-text input (rule 5)."""
     parts = [
         "changement de statut vers salarié",
         _STATUS_FR[request.current_status],
@@ -443,6 +446,8 @@ def run_check(deps: EligibilityDeps, request: EligibilityRequest, on: date) -> C
         prompt_tokens=draft.prompt_tokens,
         completion_tokens=draft.completion_tokens,
         chunk_ids=[c.id for c in found.chunks],
+        embedding_tokens=found.embedding_tokens,
+        model=draft.model or None,
     )
 
 
@@ -497,6 +502,8 @@ def _log_entry(brand_id: str, result: CheckResult, latency_ms: int) -> dict[str,
             "regime": result.response.regime.code,
             "verdict": result.response.verdict,
             "recommended_permit": result.response.recommended_permit,
+            "model": result.model,
+            "embedding_tokens": result.embedding_tokens,
         },
     }
 
