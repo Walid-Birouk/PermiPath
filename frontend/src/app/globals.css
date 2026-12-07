@@ -2,14 +2,43 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Native form controls (scrollbars, <select> dropdowns, checkboxes) follow the
+   active theme instead of rendering bright white in dark mode. */
 :root {
+  color-scheme: light;
   --background: #ffffff;
   --foreground: #1f1f1f;
 }
 
 .dark {
+  color-scheme: dark;
   --background: #0b0e14;
   --foreground: #f4f4f5;
+}
+
+/* Thin, quiet scrollbars in dark mode (WebKit/Chromium; Firefox uses the
+   standard scrollbar-color/scrollbar-width pair below). */
+.dark {
+  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+  scrollbar-width: thin;
+}
+
+.dark ::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.dark ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 9999px;
+}
+
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.22);
 }
 
 @theme inline {

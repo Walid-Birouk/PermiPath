@@ -322,6 +322,7 @@ export function TurnCard({
   const [loadingStep, setLoadingStep] = useState(0);
   const [slowLoading, setSlowLoading] = useState(false);
   const [officeExpanded, setOfficeExpanded] = useState(false);
+  const [noticesOpen, setNoticesOpen] = useState(false);
 
   const isLoading = turn.status === "loading";
 
@@ -1045,30 +1046,57 @@ export function TurnCard({
             </div>
           )}
 
-          {/* Compact Legal Notice strip (always shown per Rule 1) */}
+          {/* Legal notices (incl. the "not legal advice" disclaimer, always present
+              per Rule 1) collapsed behind a disclosure so they don't repeat visually
+              after every message */}
           {res.notices.length > 0 && (
-            <aside className="flex items-start gap-2.5 rounded-xl border border-slate-300/85 bg-slate-100 px-3.5 py-2.5 text-xs leading-relaxed text-slate-700 dark:border-zinc-800/70 dark:bg-zinc-900/40 dark:text-zinc-400">
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-700 dark:text-zinc-500"
-                aria-hidden="true"
+            <div>
+              <button
+                type="button"
+                onClick={() => setNoticesOpen((v) => !v)}
+                aria-expanded={noticesOpen}
+                className="flex items-center gap-1.5 rounded-full px-2 py-1 text-[11px] font-medium text-slate-500 transition-colors hover:bg-black/[0.04] hover:text-slate-800 dark:text-zinc-500 dark:hover:bg-white/[0.06] dark:hover:text-zinc-200"
               >
-                <circle cx="12" cy="12" r="10" />
-                <path d="M12 16v-4" />
-                <path d="M12 8h.01" />
-              </svg>
-              <ul className="flex flex-col gap-1">
-                {res.notices.map((notice, idx) => (
-                  <li key={idx}>{notice}</li>
-                ))}
-              </ul>
-            </aside>
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="h-3.5 w-3.5 shrink-0"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="12" r="10" />
+                  <path d="M12 16v-4" />
+                  <path d="M12 8h.01" />
+                </svg>
+                <span>{t.noticesHeading}</span>
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className={`h-3 w-3 shrink-0 transition-transform duration-200 ${noticesOpen ? "rotate-180" : ""}`}
+                  aria-hidden="true"
+                >
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+              </button>
+              {noticesOpen && (
+                <aside className="mt-1 flex items-start gap-2.5 rounded-xl border border-slate-300/85 bg-slate-100 px-3.5 py-2.5 text-xs leading-relaxed text-slate-700 dark:border-zinc-800/70 dark:bg-zinc-900/40 dark:text-zinc-400">
+                  <ul className="flex flex-col gap-1">
+                    {res.notices.map((notice, idx) => (
+                      <li key={idx}>{notice}</li>
+                    ))}
+                  </ul>
+                </aside>
+              )}
+            </div>
           )}
 
           {/* Related / Follow-up Questions (Perplexity signature) */}
