@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     deepseek_api_key: SecretStr | None = None
     extractor_model: str = "mistral-small-2506"
     """EU-hosted Mistral model for the silent intent extractor (D-026); cheap and fast by design."""
+    context_model: str = "mistral-small-2506"
+    """Mistral model for ingestion-time contextual retrieval prefixes."""
     piste_client_id: str | None = None
     piste_client_secret: SecretStr | None = None
     daily_question_limit: int = Field(default=20, ge=1)

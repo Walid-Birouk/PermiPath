@@ -5,10 +5,10 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 
 import pytest
-from sqlalchemy import Engine
+from sqlalchemy import Engine, select, text
 from sqlalchemy.orm import Session
 
-from db.models import EMBEDDING_DIM, Chunk
+from db.models import EMBEDDING_DIM, Chunk, ChunkTerm
 from rag.embeddings import EmbeddingBatch, EmbeddingError
 from rag.retrieval import Filters, HybridRetriever
 
@@ -50,6 +50,11 @@ def _chunk(chunk_id: str, text: str, axis: int, **meta: object) -> Chunk:
     )
 
 
+def _refresh_bm25(engine: Engine) -> None:
+    with engine.begin() as conn:
+        conn.execute(text("SELECT refresh_bm25_stats()"))
+
+
 @pytest.fixture
 def engine(migrated_engine: Engine) -> Engine:
     with Session(migrated_engine) as session, session.begin():
@@ -72,6 +77,7 @@ def engine(migrated_engine: Engine) -> Engine:
                 _chunk("PREF", "Liste du voyageur imaginaire.", axis=0, prefecture="Nowhere"),
             ]
         )
+    _refresh_bm25(migrated_engine)
     return migrated_engine
 
 
@@ -254,6 +260,7 @@ def test_lexical_splits_slashes_prefers_distinct_coverage_and_handles_stopwords(
                 ),
             ]
         )
+    _refresh_bm25(migrated_engine)
     retriever = HybridRetriever(
         migrated_engine, AxisEmbedder(axis=0), weights={"lexical": 1.0, "vector": 0}
     )
@@ -349,6 +356,7 @@ def test_journey_stage_boost_reorders_without_filtering(migrated_engine: Engine)
                 _chunk("ARRIVE", "Le voyageur imaginaire arrive en France.", axis=0),
             ]
         )
+    _refresh_bm25(migrated_engine)
     retriever = HybridRetriever(
         migrated_engine, AxisEmbedder(axis=0), weights={"lexical": 1.0, "vector": 0}
     )
@@ -370,3 +378,50 @@ def test_journey_stage_boost_reorders_without_filtering(migrated_engine: Engine)
     assert boosted.chunks[0].source_id == "OFFER"
     plain_scores = {c.source_id: c.score for c in plain.chunks}
     assert boosted.chunks[0].score > plain_scores["OFFER"]
+
+
+def test_bm25_rare_term_outranks_boilerplate_terms(migrated_engine: Engine) -> None:
+    with Session(migrated_engine) as session, session.begin():
+        session.add_all(
+            [
+                _chunk("BOIL1", "Accord général sur le séjour des étrangers.", axis=0),
+                _chunk("BOIL2", "Accord bilatéral et procédure générale.", axis=0),
+                _chunk("BOIL3", "Accord accord accord accord sur les visas.", axis=0),
+                _chunk("RARE", "Disposition relative à l'époux d'un ressortissant.", axis=0),
+            ]
+        )
+    _refresh_bm25(migrated_engine)
+    retriever = HybridRetriever(
+        migrated_engine, AxisEmbedder(axis=0), weights={"lexical": 1.0, "vector": 0}
+    )
+    res = retriever.retrieve("accord époux", Filters(), depth=5)
+    assert [c.source_id for c in res.chunks][:2] == ["RARE", "BOIL3"]
+
+
+def test_bm25_uses_true_term_frequency_saturation(migrated_engine: Engine) -> None:
+    with Session(migrated_engine) as session, session.begin():
+        session.add_all(
+            [
+                _chunk("ONCE", "Le statut salarié demande un contrat.", axis=0),
+                _chunk(
+                    "MANY",
+                    "Le salarié salarié salarié salarié signe un contrat.",
+                    axis=0,
+                ),
+            ]
+        )
+    _refresh_bm25(migrated_engine)
+    with Session(migrated_engine) as session:
+        tfs = {
+            row.chunk_id: row.tf
+            for row in session.scalars(
+                select(ChunkTerm).where(ChunkTerm.lexeme == "salari")
+            ).all()
+        }
+    assert tfs["fact_sheet:ONCE:0"] == 1
+    assert tfs["fact_sheet:MANY:0"] == 4
+    retriever = HybridRetriever(
+        migrated_engine, AxisEmbedder(axis=0), weights={"lexical": 1.0, "vector": 0}
+    )
+    res = retriever.retrieve("salarié", Filters(), depth=5)
+    assert [c.source_id for c in res.chunks] == ["MANY", "ONCE"]

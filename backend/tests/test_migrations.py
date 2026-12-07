@@ -18,7 +18,15 @@ pytestmark = pytest.mark.db
 
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 BACKEND_DIR = Path(__file__).resolve().parents[1]
-EXPECTED_TABLES = {"chunks", "chunk_versions", "changelog", "query_logs"}
+EXPECTED_TABLES = {
+    "chunks",
+    "chunk_versions",
+    "changelog",
+    "query_logs",
+    "chunk_terms",
+    "term_idf",
+    "doc_stats",
+}
 
 
 def test_schema_has_expected_tables(migrated_engine: Engine) -> None:
@@ -188,3 +196,25 @@ def test_every_table_has_row_level_security(migrated_engine: Engine) -> None:
             .all()
         )
     assert without_rls == []
+
+
+def test_search_context_and_bm25_stats_migration(migrated_engine: Engine) -> None:
+    with migrated_engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO chunks (id, source_type, source_id, chunk_index, title, url,"
+                " search_context, text, lang, fetched_at, content_hash)"
+                " VALUES ('t:ctx:0', 'fact_sheet', 'F2209', 0, 'VPF', 'u',"
+                " 'Époux conjoint de français vie privée et familiale',"
+                " 'Carte de séjour pluriannuelle.', 'fr', now(), 'h1')"
+            )
+        )
+        matched = conn.execute(
+            text("SELECT count(*) FROM chunks WHERE tsv @@ plainto_tsquery('french', 'époux')")
+        ).scalar_one()
+        conn.execute(text("SELECT refresh_bm25_stats()"))
+        stats = conn.execute(text("SELECT n_docs, avg_len FROM doc_stats")).one()
+        tsv_len = conn.execute(text("SELECT tsv_len FROM chunks WHERE id = 't:ctx:0'")).scalar_one()
+    assert matched == 1
+    assert stats[0] == 1 and stats[1] > 0
+    assert tsv_len > 0

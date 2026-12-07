@@ -1,10 +1,10 @@
-"""Hybrid retrieval: Postgres full-text and pgvector rankings fused with RRF (`rag.fusion`).
+"""Hybrid retrieval: Postgres Okapi BM25 and pgvector rankings fused with RRF (`rag.fusion`).
 
 Both rankings apply the same metadata filters (nationality scope, source types, in force on a
-date, prefecture). The lexical query ORs the question's stemmed terms (`plainto_tsquery` would
-AND them, which almost never matches a whole question) and ranks with `ts_rank_cd`; the query
-is parsed with the `french` configuration, the language of the indexed text. The vector ranking
-is the cosine distance to the question embedded with the index's model.
+date, prefecture). The lexical query tokenizes the question with the `french` configuration
+(the language of the indexed text), scores matching `chunk_terms` with corpus-wide `term_idf`
+and `doc_stats` via Okapi BM25, and avoids `plainto_tsquery` AND-conjunction collapse. The
+vector ranking is the cosine distance to the question embedded with the index's model.
 """
 
 import logging
@@ -27,10 +27,10 @@ from sqlalchemy import (
     select,
     text,
 )
-from sqlalchemy.dialects.postgresql import REGCONFIG, TSQUERY
+from sqlalchemy.dialects.postgresql import REGCONFIG
 from sqlalchemy.orm import Session
 
-from db.models import Chunk
+from db.models import Chunk, ChunkTerm, DocStats, TermIdf
 from rag.embeddings import Embedder, EmbeddingError
 from rag.fusion import DEFAULT_K, rrf
 
@@ -38,13 +38,17 @@ log = logging.getLogger(__name__)
 
 CANDIDATES = 50
 """Depth of each ranking before fusion."""
+BM25_K1 = 1.2
+BM25_B = 0.4
+"""Okapi BM25 parameters: term-frequency saturation (`k1`) and passage-level length normalization
+(`b=0.4`, calibrated for uniform contextualized chunks)."""
 HNSW_EF_SEARCH = 100
 """Minimum `hnsw.ef_search` for pgvector scans. The pgvector default (40) is smaller than
 `CANDIDATES` (50) and can truncate results when metadata `WHERE` filters are selective."""
 QUERY_CONFIG = "french"
-DEFAULT_WEIGHTS = {"lexical": 0.5, "vector": 1.0}
-"""The lexical ranking alone is much weaker than the vector ranking on golden v1 (MRR 0.417 vs
-0.840) but finds governing sources the vector ranking misses; half weight (D-016)."""
+DEFAULT_WEIGHTS = {"lexical": 0.8, "vector": 1.0}
+"""RRF fusion weights: upgraded from D-016 (0.5) once Contextual Okapi BM25 replaced `ts_rank_cd`
+on contextualized chunks."""
 STAGE_BOOST = 1.25
 """Soft score multiplier for fused chunks whose `journey_stages` overlap the requested stage:
 re-ranks stage-relevant chunks upward without ever dropping the other candidates."""
@@ -184,9 +188,8 @@ class HybridRetriever:
     candidates: int = CANDIDATES
     k: int = DEFAULT_K
     weights: dict[str, float] = field(default_factory=lambda: dict(DEFAULT_WEIGHTS))
-    rank_normalization: int = 1
-    """`ts_rank_cd` normalization bitmask (0: none; 1: divide by 1 + log(length); 32: rank /
-    (rank + 1)). PostgreSQL documentation, "Ranking Search Results"."""
+    bm25_k1: float = BM25_K1
+    bm25_b: float = BM25_B
     hnsw_ef_search: int = HNSW_EF_SEARCH
     """Transaction-local `hnsw.ef_search` floor for filtered pgvector queries."""
 
@@ -326,30 +329,36 @@ class HybridRetriever:
         config = cast(literal(QUERY_CONFIG), REGCONFIG)
         clean_q = question.replace("/", " ")
         q_arr = func.tsvector_to_array(func.to_tsvector(config, clean_q))
-        arr_sub = select(q_arr.label("arr")).subquery("q_arr")
-        lex_u = func.unnest(arr_sub.c.arr).column_valued("lex")
-        tsq_str = select(
-            func.string_agg(func.quote_literal(lex_u), literal(" | "))
-        ).scalar_subquery()
-        q = (
-            select(
-                arr_sub.c.arr.label("arr"),
-                cast(func.to_tsquery(config, tsq_str), TSQUERY).label("tsq"),
-            )
-            .select_from(arr_sub)
-            .cte("q")
-        )
-        c_u = func.unnest(func.tsvector_to_array(Chunk.tsv)).column_valued("c_lex")
-        # Scalar subquery keeps PostgreSQL 12+ from inlining `q` into the per-row
-        # ORDER BY subplan and re-evaluating to_tsvector(question) for every candidate row.
+        q = select(q_arr.label("arr")).cte("q")
+        # Scalar subquery evaluates `q` once (InitPlan) for index lookup on `chunk_terms`.
         arr_once = cast(select(q.c.arr).scalar_subquery(), ARRAY(Text))
-        matched_terms = select(func.count()).where(c_u == func.any_(arr_once)).scalar_subquery()
-        rank = func.ts_rank_cd(Chunk.tsv, q.c.tsq, self.rank_normalization)
+        avg_dl = func.greatest(
+            func.coalesce(
+                select(DocStats.avg_len).where(DocStats.singleton.is_(True)).scalar_subquery(),
+                literal(1.0),
+            ),
+            literal(1.0),
+        )
+        idf_expr = func.coalesce(TermIdf.idf, literal(1.0))
+        dl_expr = func.greatest(Chunk.tsv_len, literal(1))
+        tf_expr = ChunkTerm.tf
+        k1 = float(self.bm25_k1)
+        b = float(self.bm25_b)
+        bm25 = func.sum(
+            idf_expr
+            * (tf_expr * (k1 + 1.0))
+            / (tf_expr + k1 * (1.0 - b + b * dl_expr / avg_dl))
+        )
         return (
             select(Chunk.id)
-            .join(q, and_(q.c.tsq.is_not(None), Chunk.tsv.op("@@")(q.c.tsq)))
+            .join(
+                ChunkTerm,
+                and_(ChunkTerm.chunk_id == Chunk.id, ChunkTerm.lexeme == func.any_(arr_once)),
+            )
+            .outerjoin(TermIdf, TermIdf.lexeme == ChunkTerm.lexeme)
             .where(*_conditions(filters))
-            .order_by(matched_terms.desc(), rank.desc(), Chunk.id)
+            .group_by(Chunk.id)
+            .order_by(bm25.desc(), Chunk.id)
             .limit(self.candidates)
         )
 
