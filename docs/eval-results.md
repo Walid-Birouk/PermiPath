@@ -182,3 +182,26 @@ retired (90.5% expected source, 52.8% figure recall, $1.50/$7.50). Shared retrie
 generation ceiling: `F16922` is still missed on `v2_020` despite rank-3 retrieval; remaining
 gains target reranking and citation ordering. The table is published at
 `/metrics#model-benchmark` (`frontend/src/app/metrics/data.json`).
+### Phase 1 precedence run on `golden_v2` (2026-12-07)
+
+Suite: `golden_v2` (50 items, 42 answered), 1,315 chunks, 53 verified rules, `answer.md`.
+Judge: cross-family `mistral-large-4-0` (low, offline), verdicts in
+`reports/2026-12-07-v2-phase1-glm-verdicts.json`, report
+`reports/2026-12-07-v2-phase1-glm-judged.json`.
+
+| Metric | Value |
+|---|---|
+| Behaviour accuracy | 1.000 (abstain 1/1, answer 42/42, handoff 3/3, refuse 4/4) |
+| Faithfulness | **0.989** (three unsupported sentences: `v2_029`, `v2_033`, `v2_034`) |
+| Expected source | 0.976 |
+| Governing first | **0.833** (12-item precedence subset) |
+| Citation precision | **0.596** |
+| Figure recall | **0.805** |
+| Removed sentence rate | 0.028 |
+| Follow-up voice | 1.000 |
+
+Read: against the D-035 default (`zai-glm-5-3`, low), the precedence prompt lifts
+governing-source-first from 0.667 to 0.833 and citation precision from 0.577 to 0.596;
+faithfulness dips from 0.993 to 0.989, concentrated in `multi_regime` (0.936 vs 0.959),
+while figure recall improves from 0.739 to 0.805. Remaining gains target the two missed
+precedence openings and multi-regime attribution.

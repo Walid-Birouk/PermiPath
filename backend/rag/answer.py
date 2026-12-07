@@ -67,10 +67,12 @@ LANG_NAMES = {"fr": "French", "en": "English"}
 PRECEDENCE_INSTRUCTIONS = {
     "agreement": (
         "The question is about an Algerian national. The Franco-Algerian agreement of 27 December "
-        "1968 governs residence rights: base the answer on the agreement, and say in the first "
-        "sentence that the agreement governs, citing the agreement article first in that "
-        "sentence. A court decision, when provided, may support a point but never leads: always "
-        "cite the agreement before the court decision. Name only the sources you cite. Do not "
+        "1968 governs residence rights: base the answer on the agreement, and open sentence 1 "
+        "by citing the specific operative agreement article the answer rests on (for example "
+        "Article 7, Article 7 bis, or the Protocole), never a court decision that merely "
+        "recites the agreement's exclusivity. A court decision, when provided, may support a "
+        "point but never leads: always cite the agreement article before the court decision. "
+        "Name only the sources you cite. Do not "
         "apply a CESEDA residence rule to an Algerian national. Only when the question asks "
         "about a CESEDA permit category with no treaty equivalent (such as passeport talent, "
         "RECE or carte bleue européenne) say so by restating the certificates the agreement "
@@ -88,7 +90,11 @@ PRECEDENCE_INSTRUCTIONS = {
     "tunisian_agreement": (
         "The question is about a Tunisian national. The Franco-Tunisian agreement of 17 March "
         "1988 (as amended) governs the residence and work rules it covers, while the general "
-        "CESEDA rules apply to points not covered by the agreement. Base the answer on the "
+        "CESEDA rules apply to points not covered by the agreement. When the agreement covers "
+        "the provision asked about, open sentence 1 by citing the specific operative agreement "
+        "article first; when CESEDA governs instead, open sentence 1 by citing the governing "
+        "CESEDA or Service-Public source first. Court decisions never lead sentence 1 ahead of "
+        "the operative text. Base the answer on the "
         "agreement where it applies and state clearly which text governs. Name only the sources "
         "you cite."
     ),
@@ -96,7 +102,11 @@ PRECEDENCE_INSTRUCTIONS = {
         "The question is about a Moroccan national. The Franco-Moroccan agreement of 9 October "
         "1987 governs the residence and employment rules it covers (such as salaried work and "
         "the 10-year residence card after 3 years under Article 3), while the general CESEDA "
-        "rules apply to points not covered by the agreement (Article 9). Base the answer on the "
+        "rules apply to points not covered by the agreement (Article 9). When the agreement "
+        "covers the provision asked about, open sentence 1 by citing the specific operative "
+        "agreement article first; when CESEDA governs instead, open sentence 1 by citing the "
+        "governing CESEDA or Service-Public source first. Court decisions never lead sentence 1 "
+        "ahead of the operative text. Base the answer on the "
         "agreement where it applies and state clearly when CESEDA governs instead. Name only the "
         "sources you cite."
     ),
