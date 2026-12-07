@@ -24,7 +24,7 @@ log = logging.getLogger(__name__)
 EXTRACT_PROMPT_VERSION = "extract"
 """Active extractor prompt (`prompts/extract.md`); the v2 content, which adds the `permit_type`
 slot extracted from the question AND the history (a permit type stated in an earlier turn still
-applies to follow-ups)."""
+applies to follow-ups) and the `search_query_fr` standalone French retrieval query."""
 EXTRACT_PROMPT_PATH = Path(__file__).parent / "prompts" / f"{EXTRACT_PROMPT_VERSION}.md"
 EXTRACTOR_MODEL = "mistral-small-2506"
 """EU-hosted Mistral model for extraction (D-026); overridable via `EXTRACTOR_MODEL`."""
@@ -64,6 +64,14 @@ class ExtractedIntent(BaseModel):
     tension_mode: Literal["exact_rome", "search_job", "list_region"] | None = None
     job_query: str | None = Field(
         default=None, max_length=80, description="Job title in natural language as stated."
+    )
+    search_query_fr: str | None = Field(
+        default=None,
+        max_length=160,
+        description=(
+            "Standalone French search query resolving follow-ups from history for French "
+            "legal/Service-Public retrieval."
+        ),
     )
 
 

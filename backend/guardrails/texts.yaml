@@ -2,11 +2,12 @@
 #
 # Wording approved by the maintainer (AGENTS.md, "Things only Walid does"); changes need his
 # approval again.
-# No legal figures (rule 6) and no links other than official ones already in the index.
+# No legal figures (rule 6). The official institutional recourse links in `handoff_links`
+# below are maintainer-approved.
 
 status: approved
 approved_by: Walid
-approved_at: 2026-11-27
+approved_at: 2026-12-06
 
 notices:
   not_legal_advice:
@@ -78,3 +79,19 @@ topics:
   refusal_appeal: {fr: "refus ou recours", en: "refusal or appeal"}
   expired_permit: {fr: "titre expiré ou séjour irrégulier", en: "expired permit or irregular stay"}
   detention: {fr: "rétention", en: "detention"}
+
+handoff_links:
+  oqtf:
+    - url: https://www.service-public.gouv.fr/particuliers/vosdroits/F18362
+      fr: "Service-Public — Obligation de quitter le territoire français (OQTF)"
+      en: "Service-Public — Order to leave French territory (OQTF)"
+  default:
+    - url: https://www.aidejuridictionnelle.justice.fr/
+      fr: "Aide juridictionnelle — demande en ligne (justice.fr)"
+      en: "Legal aid — online application (aidejuridictionnelle.justice.fr)"
+    - url: https://www.defenseurdesdroits.fr/
+      fr: "Défenseur des droits"
+      en: "Défenseur des droits (Rights Defender)"
+    - url: https://cnb.avocat.fr/annuaire-des-avocats-de-france
+      fr: "Annuaire des avocats de France (CNB)"
+      en: "French National Bar directory (CNB)"

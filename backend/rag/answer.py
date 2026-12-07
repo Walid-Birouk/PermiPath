@@ -69,10 +69,14 @@ PRECEDENCE_INSTRUCTIONS = {
         "sentence that the agreement governs, citing the agreement article first in that "
         "sentence. A court decision, when provided, may support a point but never leads: always "
         "cite the agreement before the court decision. Name only the sources you cite. Do not "
-        "apply a CESEDA residence rule to an Algerian national. If the agreement has no "
-        "equivalent of the permit asked about, say so by restating the certificates the "
-        "agreement provides (citing the source that lists them) and naming the requested "
-        "permit as not among them."
+        "apply a CESEDA residence rule to an Algerian national. Only when the question asks "
+        "about a CESEDA permit category with no treaty equivalent (such as passeport talent, "
+        "RECE or carte bleue européenne) say so by restating the certificates the agreement "
+        "provides (citing the source that lists them) and naming the requested permit as not "
+        "among them. NEVER treat a change of status (changement de statut) into a certificate "
+        "the agreement provides (such as salarié under Article 7) as an absent permit, and "
+        "never recite unrelated Article 7 / 7 bis categories when the question is about one "
+        "status change."
     ),
     "algerian_procedure": (
         "The question is about an Algerian national and about procedure (where, how, documents, "
@@ -375,18 +379,25 @@ class MistralAnswerer:
         temperature: float = 0.0,
         timeout_s: float = ANSWER_TIMEOUT_S,
         max_retries: int = ANSWER_MAX_RETRIES,
+        reasoning_effort: str | None = None,
     ) -> None:
         from langchain_mistralai import ChatMistralAI
 
-        chat = ChatMistralAI(
-            model=model,
-            api_key=api_key,
-            temperature=temperature,
-            timeout=timeout_s,
-            max_retries=max_retries,
-        )
+        # Inert by default: `reasoning_effort` is only sent when explicitly set, so
+        # production calls stay byte-identical and never hit an invalid-enum HTTP 400.
+        chat_kwargs: dict[str, Any] = {
+            "model": model,
+            "api_key": api_key,
+            "temperature": temperature,
+            "timeout": timeout_s,
+            "max_retries": max_retries,
+        }
+        if reasoning_effort is not None:
+            chat_kwargs["reasoning_effort"] = reasoning_effort
+        chat = ChatMistralAI(**chat_kwargs)
         self.model = model
         self.temperature = temperature
+        self.reasoning_effort = reasoning_effort
         self._structured = chat.with_structured_output(
             StructuredAnswer, method="json_schema", include_raw=True
         )

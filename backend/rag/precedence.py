@@ -169,6 +169,14 @@ class PrecedenceDecision:
     """Factual label of a France-<country> bilateral residence/work agreement that is not
     indexed in PermiPath's sources (D-033); set only under the general regime, so answers
     state the caveat instead of silently applying CESEDA unchanged."""
+    asks_non_applicable: bool = False
+    """True when the question names a CESEDA permit category the regime's agreement does not
+    provide (e.g. RECE or passeport talent for an Algerian national): residence rights then
+    always govern, even if the phrasing uses procedural words."""
+    exclusivity: Literal["complete", "partial", "none"] = "none"
+    """Treaty exclusivity of the matched regime (from `sources/regimes.yaml`): "complete"
+    (e.g. Algerian 1968), "partial" (Tunisian 1988 / Moroccan 1987), or "none" when no treaty
+    regime governs. Drives the per-treaty cap in `rag.search.diversify`."""
 
 
 def topic_of(question: str) -> Topic:
@@ -207,14 +215,20 @@ def decide(
     # Complete exclusivity: when a question asks about a CESEDA permit with no treaty
     # equivalent (e.g. RECE or passeport talent for an Algerian national), residence rights
     # under the agreement always govern, even if the phrasing uses procedural words.
-    topic: Topic = (
-        "rights"
-        if regime.exclusivity == "complete" and _asks_non_applicable_permit(question, regime)
-        else topic_of(question)
+    non_applicable = regime.exclusivity == "complete" and _asks_non_applicable_permit(
+        question, regime
     )
+    topic: Topic = "rights" if non_applicable else topic_of(question)
     if regime.exclusivity in ("complete", "partial"):
         governing: Governing = "agreement" if topic == "rights" else "general"
-        return PrecedenceDecision(governing, topic, regime.id, regime.nationality_scope)
+        return PrecedenceDecision(
+            governing,
+            topic,
+            regime.id,
+            regime.nationality_scope,
+            asks_non_applicable=non_applicable,
+            exclusivity=regime.exclusivity,
+        )
     # eu_free_movement: EU/EEA rules and directives govern without a bilateral treaty fetch.
     return PrecedenceDecision("general", topic, regime.id, regime.nationality_scope)
 

@@ -67,3 +67,22 @@ def response(kind: str, lang: Lang, topic: str | None = None) -> str:
     template = str(texts()["responses"][kind][lang]).strip()
     label = texts()["topics"].get(topic or "", {}).get(lang, topic or "")
     return template.format(topic=label)
+
+
+def handoff_links(topic: str | None, lang: Lang) -> list[dict[str, str]]:
+    """Official institutional recourse links shown on urgent handoffs: topic-specific
+    entries first (when the topic has any), then the shared default ones, deduplicated
+    by URL while preserving order."""
+    entries: list[dict[str, Any]] = []
+    for key in (topic, "default"):
+        if key and key in texts().get("handoff_links", {}):
+            entries.extend(texts()["handoff_links"][key])
+    links: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for entry in entries:
+        url = str(entry["url"])
+        if url in seen:
+            continue
+        seen.add(url)
+        links.append({"label": str(entry[lang]), "url": url})
+    return links

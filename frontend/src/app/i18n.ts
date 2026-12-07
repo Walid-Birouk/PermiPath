@@ -120,6 +120,11 @@ export interface LocalOffice {
 
 export type ToolCard = Record<string, unknown> & { tool?: string };
 
+export interface ResourceLink {
+  label: string;
+  url: string;
+}
+
 export interface AskResponse {
   kind: "answer" | "refuse" | "handoff" | "abstain";
   lang: Lang;
@@ -133,6 +138,7 @@ export interface AskResponse {
   local_office?: LocalOffice | null;
   tool_cards?: ToolCard[];
   sources: SourceItem[];
+  links?: ResourceLink[];
   notices: string[];
   governing: "agreement" | "general" | null;
   regime_id?: string | null;
@@ -185,6 +191,8 @@ export interface Copy {
   officeServicePublic: string;
   officeFallbackLabel: string;
   officeAttribution: string;
+  showOfficeDetails: string;
+  hideOfficeDetails: string;
   nextStepPickCity: string;
   missingContextHeading: string;
   missingContextHint: string;
@@ -217,6 +225,7 @@ export interface Copy {
   sourceTypes: Record<string, string>;
   secondaryBadge: string;
   noticesHeading: string;
+  handoffLinksHeading: string;
   fallbackFollowUps: Record<JourneyStage | "default", string[]>;
   errors: {
     tooShort: string;
@@ -281,8 +290,8 @@ export const COPY: Record<Lang, Copy> = {
     modelHint:
       "Tous les modèles sont hébergés sur l’API Mistral UE. DeepSeek Flash est ~5× moins cher.",
     modelOptions: {
-      "mistral-medium-2604": "Mistral Medium (défaut)",
-      "deepseek-v4-1-flash-1017": "DeepSeek Flash (UE · éco)",
+      "mistral-medium-2604": "Mistral Medium",
+      "deepseek-v4-1-flash-1017": "DeepSeek Flash (défaut · UE)",
     },
     askButton: "Envoyer",
     askingButton: "Recherche…",
@@ -363,6 +372,7 @@ export const COPY: Record<Lang, Copy> = {
     },
     secondaryBadge: "Source secondaire",
     noticesHeading: "Mentions importantes",
+    handoffLinksHeading: "Ressources officielles et aide juridique",
     fallbackFollowUps: {
       arriving: [
         "Que se passe-t-il si le VLS-TS n'est pas validé dans les délais ?",
@@ -433,6 +443,8 @@ export const COPY: Record<Lang, Copy> = {
     officeServicePublic: "Fiche Annuaire Service-Public",
     officeFallbackLabel: "Préfecture de département",
     officeAttribution: "Source : API Géo & Annuaire de l'administration / DILA (Licence Ouverte 2.0)",
+    showOfficeDetails: "Afficher la préfecture",
+    hideOfficeDetails: "Masquer",
     nextStepPickCity: "Choisir ma ville",
     missingContextHeading: "Préciser votre situation",
     missingContextHint:
@@ -499,8 +511,8 @@ export const COPY: Record<Lang, Copy> = {
     modelHint:
       "Both models run on Mistral's EU API. DeepSeek Flash is ~5× cheaper per question.",
     modelOptions: {
-      "mistral-medium-2604": "Mistral Medium (default)",
-      "deepseek-v4-1-flash-1017": "DeepSeek Flash (EU · eco)",
+      "mistral-medium-2604": "Mistral Medium",
+      "deepseek-v4-1-flash-1017": "DeepSeek Flash (default · EU)",
     },
     askButton: "Ask",
     askingButton: "Searching…",
@@ -581,6 +593,7 @@ export const COPY: Record<Lang, Copy> = {
     },
     secondaryBadge: "Secondary source",
     noticesHeading: "Important notices",
+    handoffLinksHeading: "Official resources and legal aid",
     fallbackFollowUps: {
       arriving: [
         "What happens if a student VLS-TS is not validated on time?",
@@ -651,6 +664,8 @@ export const COPY: Record<Lang, Copy> = {
     officeServicePublic: "Service-Public Directory",
     officeFallbackLabel: "Departmental prefecture",
     officeAttribution: "Source: API Géo & Annuaire de l'administration / DILA (Licence Ouverte 2.0)",
+    showOfficeDetails: "Show prefecture details",
+    hideOfficeDetails: "Hide",
     nextStepPickCity: "Pick my city",
     missingContextHeading: "Refine your situation",
     missingContextHint:

@@ -135,6 +135,13 @@ class SourceOut(BaseModel):
     rule: str | None = Field(default=None, description="Rules-table row behind this source.")
 
 
+class ResourceLinkOut(BaseModel):
+    """Official institutional recourse link attached to urgent handoff responses."""
+
+    label: str
+    url: str
+
+
 class OfficeFallbackOut(BaseModel):
     name: str
     service_public_url: str
@@ -179,6 +186,10 @@ class AskResponse(BaseModel):
     local_office: LocalOfficeOut | None = None
     tool_cards: list[dict[str, Any]] = Field(default_factory=list)
     sources: list[SourceOut]
+    links: list[ResourceLinkOut] = Field(
+        default_factory=list,
+        description="Official institutional recourse links, populated on handoff responses.",
+    )
     notices: list[str] = Field(description="Always starts with the 'not legal advice' notice.")
     governing: Literal["agreement", "general"] | None = None
     regime_id: str | None = None
@@ -510,6 +521,7 @@ def ask(
                     else {}
                 ),
                 **({"permit_type": request.permit_type} if request.permit_type else {}),
+                **({"stage": request.stage} if request.stage else {}),
                 **({"commune_code": request.commune_code} if request.commune_code else {}),
                 **(
                     {

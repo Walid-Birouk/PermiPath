@@ -27,6 +27,13 @@ Fields (all optional; use null when not explicitly stated):
   asks for the whole list of a region (e.g. "quels sont les métiers en tension en Bretagne ?",
   "liste tous les métiers en tension"); "exact_rome" only when it gives a ROME code
   (e.g. "M1805"). Also only from `<user_question>`, never from history.
+- `search_query_fr`: a concise standalone FRENCH search query (max ~15 words) resolving the
+  current question's follow-up references from `<conversation_history>` into French
+  administrative/legal terms (e.g. "changement de statut étudiant vers salarié",
+  "autorisation de travail employeur", "certificat de résidence algérien salarié"). Write it
+  when `<user_question>` is not in French OR is a short follow-up that depends on
+  `<conversation_history>`; return null when `<user_question>` is already a standalone French
+  question. Never invent facts not stated; only translate and resolve references.
 
 Rules:
 
