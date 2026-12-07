@@ -760,6 +760,15 @@ def build_graph(deps: Deps) -> Any:
         query = _retrieval_query(state["question"], state.get("history") or ())
         commune_code = state.get("commune_code")
         tool_tasks = _planned_tools(state)
+        # A standalone French question already lexically matches the French sources; the
+        # extractor's French query is only forwarded for English questions or follow-ups
+        # whose resolved context the raw question text does not carry.
+        search_query_fr = state.get("search_query_fr")
+        retrieval_query = (
+            search_query_fr
+            if search_query_fr and (state["lang"] != "fr" or bool(state.get("history")))
+            else None
+        )
 
         def _do_search() -> SearchResult:
             with tracer.observe("retrieve-sources", "retriever", input=text(tracer, query)) as obs:
@@ -772,7 +781,7 @@ def build_graph(deps: Deps) -> Any:
                     domains=state.get("domains"),
                     nationality_iso=state.get("nationality_code"),
                     stage=state.get("stage"),
-                    retrieval_query=state.get("search_query_fr"),
+                    retrieval_query=retrieval_query,
                 )
                 obs.update(
                     output=text(

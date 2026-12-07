@@ -401,6 +401,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--model", help="override the provider's default answer model")
     parser.add_argument(
+        "--reasoning-effort",
+        choices=("low", "medium", "high", "max"),
+        default=None,
+        help="reasoning_effort for the Mistral answer model (default: not sent; Mistral only)",
+    )
+    parser.add_argument(
         "--trace",
         action="store_true",
         help="send full traces to Langfuse (tag `eval`) with per-item scores (D-021)",
@@ -472,6 +478,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
+    if args.reasoning_effort is not None and args.provider != "mistral":
+        parser.error("--reasoning-effort requires --provider mistral")
+
     if args.apply_judge_verdicts is not None:
         if args.in_report is None or args.prompts is None or args.out is None:
             raise SystemExit("--apply-judge-verdicts requires --in, --prompts and --out")
@@ -504,7 +513,11 @@ def main(argv: list[str] | None = None) -> int:
         if settings.mistral_api_key is None:
             raise SystemExit("MISTRAL_API_KEY is not set")
         answer_model = args.model or ANSWER_MODEL
-        answerer = MistralAnswerer(settings.mistral_api_key.get_secret_value(), model=answer_model)
+        answerer = MistralAnswerer(
+            settings.mistral_api_key.get_secret_value(),
+            model=answer_model,
+            reasoning_effort=args.reasoning_effort,
+        )
     agent = make_agent(
         args.rules,
         tracing,
@@ -649,6 +662,7 @@ def main(argv: list[str] | None = None) -> int:
         "agent": {
             "answer_provider": args.provider,
             "answer_model": answer_model,
+            "answer_reasoning_effort": args.reasoning_effort,
             "answer_temperature": answerer.temperature,
             "prompt": PROMPT_VERSION,
             "prompt_sha256": prompt_sha256(),

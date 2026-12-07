@@ -58,6 +58,7 @@ class FakeRetriever:
         filters: Filters,
         depth: int = 10,
         query_vector: Sequence[float] | None = None,
+        lexical_query: str | None = None,
     ) -> RetrievalResult:
         self.calls.append(filters)
         found = [
@@ -1317,12 +1318,13 @@ def test_stage_flows_from_the_request_into_the_search_filters() -> None:
     assert all(f.journey_stages == ("job_offer",) for f in retriever.calls)
 
 
-def test_extracted_search_query_fr_replaces_the_retrieval_text() -> None:
+def test_standalone_french_query_does_not_forward_search_query_fr() -> None:
     from rag.extract import ExtractedIntent
 
     @dataclass
     class QuestionRetriever(FakeRetriever):
         questions: list[str] = field(default_factory=list)
+        lexical_queries: list[str | None] = field(default_factory=list)
 
         def retrieve(
             self,
@@ -1330,23 +1332,50 @@ def test_extracted_search_query_fr_replaces_the_retrieval_text() -> None:
             filters: Filters,
             depth: int = 10,
             query_vector: Sequence[float] | None = None,
+            lexical_query: str | None = None,
         ) -> RetrievalResult:
             self.questions.append(question)
-            return super().retrieve(question, filters, depth, query_vector)
+            self.lexical_queries.append(lexical_query)
+            return super().retrieve(question, filters, depth, query_vector, lexical_query)
 
     fr_query = "changement de statut étudiant vers salarié"
-    retriever = QuestionRetriever([SHEET, SHEET_2])
-    graph = build_graph(
-        Deps(
-            retriever,
-            FakeAnswerer(SUPPORTED),
-            extractor=FakeExtractor(ExtractedIntent(search_query_fr=fr_query)),
+
+    def _graph(recorder: "QuestionRetriever") -> Any:
+        return build_graph(
+            Deps(
+                recorder,
+                FakeAnswerer(SUPPORTED),
+                extractor=FakeExtractor(ExtractedIntent(search_query_fr=fr_query)),
+            )
         )
-    )
-    state = graph.invoke({"question": "Quels documents pour le changement de statut ?", "on": ON})
-    # The extractor's standalone French query flows into the state and replaces the text
-    # sent to the retriever (the question itself still reaches the answerer).
+
+    retriever = QuestionRetriever([SHEET, SHEET_2])
+    question = "Quels documents pour le changement de statut ?"
+    state = _graph(retriever).invoke({"question": question, "on": ON})
+    # The extractor's standalone French query reaches the state but is NOT forwarded: a
+    # standalone French question already lexically matches the French sources, so the
+    # retriever sees the question itself and no lexical override.
     assert state["search_query_fr"] == fr_query
     assert state["response"]["kind"] == "answer"
     assert retriever.questions
-    assert all(q == fr_query for q in retriever.questions)
+    assert all(q == question for q in retriever.questions)
+    assert all(q is None for q in retriever.lexical_queries)
+
+    # An English question, or a French follow-up with history, DOES forward the French
+    # query — only to the lexical side (the vector side keeps the question).
+    english = QuestionRetriever([SHEET, SHEET_2])
+    _graph(english).invoke(
+        {"question": "How do I switch from a student permit to a salaried one?", "on": ON}
+    )
+    followup = QuestionRetriever([SHEET, SHEET_2])
+    _graph(followup).invoke(
+        {
+            "question": "Et le certificat salarié ?",
+            "on": ON,
+            "history": [("Première question ?", "Première réponse.")],
+        }
+    )
+    assert english.lexical_queries and all(q == fr_query for q in english.lexical_queries)
+    assert all(q != fr_query for q in english.questions)
+    assert followup.lexical_queries and all(q == fr_query for q in followup.lexical_queries)
+    assert all(q != fr_query for q in followup.questions)

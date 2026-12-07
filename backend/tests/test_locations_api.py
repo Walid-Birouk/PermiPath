@@ -77,6 +77,7 @@ class _StubRetriever:
         filters: Filters,
         depth: int = 10,
         query_vector: Sequence[float] | None = None,
+        lexical_query: str | None = None,
     ) -> RetrievalResult:
         chunk = RetrievedChunk(
             id="fact_sheet:F2713:0",

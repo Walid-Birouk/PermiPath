@@ -194,8 +194,12 @@ class HybridRetriever:
         filters: Filters,
         depth: int = 10,
         query_vector: Sequence[float] | None = None,
+        lexical_query: str | None = None,
     ) -> RetrievalResult:
-        """`query_vector`: the question already embedded with the index's model (no API call)."""
+        """`query_vector`: the question already embedded with the index's model (no API call).
+        `lexical_query`: optional French FTS query; when set it replaces the question on the
+        lexical side only — the vector ranking always embeds `question` (the original user
+        question: multilingual `mistral-embed` handles English natively)."""
         if query_vector is not None:
             # Caller-provided vector (search.py reuses the first retrieval's); an empty one means
             # that retrieval already degraded to lexical-only — do not call the API again.
@@ -215,7 +219,10 @@ class HybridRetriever:
         with Session(self.engine) as session:
             session.execute(text(f"SET LOCAL hnsw.ef_search = {ef_search}"))
             lexical = [
-                r.id for r in session.execute(self._lexical(expand_query(question), filters))
+                r.id
+                for r in session.execute(
+                    self._lexical(expand_query(lexical_query or question), filters)
+                )
             ]
             by_vector = (
                 [r.id for r in session.execute(self._vector(vector, filters))]

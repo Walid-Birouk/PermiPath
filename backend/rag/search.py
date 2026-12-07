@@ -68,6 +68,7 @@ class Retriever(Protocol):
         filters: Filters,
         depth: int = 10,
         query_vector: Sequence[float] | None = None,
+        lexical_query: str | None = None,
     ) -> RetrievalResult: ...
 
 
@@ -95,29 +96,38 @@ def search(
     """Hybrid retrieval under data-driven precedence. `nationality_iso` (the user's
     country, ISO alpha-2) attaches the unindexed-bilateral-agreement caveat to the
     decision when that country has a non-indexed Franco-bilateral agreement (D-033).
-    `retrieval_query` overrides the text sent to the retriever (a standalone French query
-    resolving follow-ups from history) while `precedence.decide` keeps running on `question`;
+    `retrieval_query` overrides only the French lexical query sent to the retriever (a
+    standalone French query resolving follow-ups from history) while `precedence.decide`
+    keeps running on `question` and the vector ranking keeps embedding `question`;
     `stage` softly boosts chunks tagged with that journey stage."""
     decision = precedence.decide(
         question, algerian, regime_id=regime_id, nationality_iso=nationality_iso
     )
-    effective_query = (
-        retrieval_query.strip() if retrieval_query and retrieval_query.strip() else question
-    )
+    # The retrieval override reaches only the French lexical ranking; the vector ranking
+    # always embeds the original question (multilingual mistral-embed handles English).
+    lexical = retrieval_query.strip() if retrieval_query and retrieval_query.strip() else None
+
+    def fetch(
+        filters: Filters, depth: int, query_vector: Sequence[float] | None = None
+    ) -> RetrievalResult:
+        if lexical is not None:
+            return retriever.retrieve(
+                question, filters, depth=depth, query_vector=query_vector, lexical_query=lexical
+            )
+        return retriever.retrieve(question, filters, depth=depth, query_vector=query_vector)
+
     stages = (stage,) if stage else None
     scopes: tuple[str, ...] = (
         ("all", decision.nationality_scope) if decision.nationality_scope != "all" else ("all",)
     )
-    result = retriever.retrieve(
-        effective_query,
+    result = fetch(
         Filters(nationality_scopes=scopes, domains=domains, in_force_on=on, journey_stages=stages),
-        depth=depth * 2,
+        depth * 2,
     )
     chunks = result.chunks
     tokens = result.embedding_tokens
     if decision.governing == "agreement":
-        treaty = retriever.retrieve(
-            effective_query,
+        treaty = fetch(
             Filters(
                 nationality_scopes=scopes,
                 source_types=("treaty",),
@@ -125,11 +135,10 @@ def search(
                 in_force_on=on,
                 journey_stages=stages,
             ),
-            depth=precedence.GOVERNING_CANDIDATES,
-            query_vector=result.query_vector,
+            precedence.GOVERNING_CANDIDATES,
+            result.query_vector,
         )
-        case_law = retriever.retrieve(
-            effective_query,
+        case_law = fetch(
             Filters(
                 nationality_scopes=scopes,
                 source_types=("case_law",),
@@ -137,17 +146,22 @@ def search(
                 in_force_on=on,
                 journey_stages=stages,
             ),
-            depth=precedence.CASE_LAW_CANDIDATES,
-            query_vector=result.query_vector,
+            precedence.CASE_LAW_CANDIDATES,
+            result.query_vector,
         )
         chunks = precedence.merge(chunks, [*treaty.chunks, *case_law.chunks])
         tokens += treaty.embedding_tokens + case_law.embedding_tokens
+    # Complete-exclusivity treaties (e.g. the Algerian agreement) flood the pool with many
+    # articles of one instrument: cap them so procedure sheets (F2733/F2728) keep slots.
+    # Partial-exclusivity treaties stay uncapped so a governing article (e.g. the
+    # franco-tunisian article-11) is never crowded out.
+    max_per_treaty = MAX_PER_TREATY if decision.exclusivity == "complete" else None
     return SearchResult(
         diversify(
             precedence.order(chunks, decision),
             depth,
-            max_per_source=3,
-            max_per_treaty=MAX_PER_TREATY,
+            max_per_source=MAX_PER_SOURCE,
+            max_per_treaty=max_per_treaty,
         ),
         decision,
         tokens,

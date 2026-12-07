@@ -948,10 +948,20 @@ model labels that no longer matched the frontend default.
    panel in `frontend/src/app/turn-card.tsx`.
 2. **Retrieval, extraction, and prompt precision.** `search_query_fr` in `rag/extract.py` and
    `rag/prompts/extract.md`; `STAGE_BOOST = 1.25` and EN→FR `_TERM_EXPANSIONS` in
-   `rag/retrieval.py`; `MAX_PER_TREATY = 2` and `stage`/`retrieval_query` in `rag/search.py`;
-   `PrecedenceDecision.asks_non_applicable` in `rag/precedence.py`; `F2215` `journey_stages`
-   narrowed to `[arriving, renewing]` in `sources/manifest.yaml`; tightened translation and
-   complete-exclusivity rules in `rag/prompts/answer.md` and `rag/answer.py`.
+   `rag/retrieval.py`; `PrecedenceDecision.exclusivity` (complete/partial/none, read from
+   `sources/regimes.yaml`) in `rag/precedence.py`, driving `MAX_PER_SOURCE = 4` and the
+   data-driven `MAX_PER_TREATY = 2` cap in `rag/search.py`, scoped strictly to
+   `decision.exclusivity == "complete"` — the Algerian 1968 agreement can no longer crowd out
+   CESEDA procedure sheets (F2733/F2728), while partial-treaty provisions such as the
+   Tunisian RECE `article-11` stay uncapped; `HybridRetriever.retrieve(..., lexical_query=...)`
+   in `rag/retrieval.py` splits the ranking so the extractor's French query reaches only the
+   French FTS side while multilingual `mistral-embed` vectors keep embedding the original
+   `question`, gated in `rag/graph.py` to `lang != "fr"` or follow-up history
+   (`bool(history)`); `PrecedenceDecision.asks_non_applicable` in `rag/precedence.py`;
+   `F2215` `journey_stages` narrowed to `[arriving, renewing]` in `sources/manifest.yaml`;
+   the anti-padding rule in `rag/prompts/answer.md` bans padding with unrelated categories or
+   procedures while explicitly retaining every cited figure, fee, threshold, deadline, and
+   condition for the asked situation.
 3. **Turn-card UI and default-model alignment.** Treaty provision clauses move to a dedicated
    line in source cards; duplicate local-office cards collapse per thread (`turn-card.tsx`,
    `ask-client.tsx`, `i18n.ts`); auto-detected nationality pills backfill and nationality resets on
@@ -959,7 +969,17 @@ model labels that no longer matched the frontend default.
    default (backed by `golden_v2` evals: `1.000` behaviour, `0.964` faithfulness vs
    `mistral-medium-2604` `0.809–0.814`).
 
+4. **Inert `reasoning_effort` knob.** Optional `reasoning_effort` on `MistralAnswerer`
+   (`rag/answer.py`) and `--reasoning-effort` in `evals/agent.py` (Mistral provider only):
+   sent to the API only when explicitly set (default `None`), so production requests stay
+   unchanged; eval-only latency/quality control.
+
 **Consequences.** Handoff answers now land the user on the correct official procedure with
 one click. English and mixed-language questions retrieve the same French corpus without loss,
-and treaty noise no longer displaces the governing CESEDA provisions. `F2215` requires a
-post-merge metadata re-ingest in prod Supabase; live golden evals should be run before merging.
+and treaty noise no longer displaces the governing CESEDA provisions. On the 50-item
+`golden_v2` suite, the fixed branch scores `1.000` behaviour for both `deepseek-v4-1-flash-1017`
+and `zai-glm-5-3 --reasoning-effort low`, with faithfulness `0.997` / `0.993`
+(one resp. two unsupported sentences) against `0.964` before the fix; `mistral-large-4-0
+--reasoning-effort low` and `mistral-medium-2604` remain slower for equal or lower quality.
+`F2215` requires a post-merge metadata re-ingest in prod Supabase; live golden evals should
+be run before merging.

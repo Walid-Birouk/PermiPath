@@ -173,6 +173,10 @@ class PrecedenceDecision:
     """True when the question names a CESEDA permit category the regime's agreement does not
     provide (e.g. RECE or passeport talent for an Algerian national): residence rights then
     always govern, even if the phrasing uses procedural words."""
+    exclusivity: Literal["complete", "partial", "none"] = "none"
+    """Treaty exclusivity of the matched regime (from `sources/regimes.yaml`): "complete"
+    (e.g. Algerian 1968), "partial" (Tunisian 1988 / Moroccan 1987), or "none" when no treaty
+    regime governs. Drives the per-treaty cap in `rag.search.diversify`."""
 
 
 def topic_of(question: str) -> Topic:
@@ -223,6 +227,7 @@ def decide(
             regime.id,
             regime.nationality_scope,
             asks_non_applicable=non_applicable,
+            exclusivity=regime.exclusivity,
         )
     # eu_free_movement: EU/EEA rules and directives govern without a bilateral treaty fetch.
     return PrecedenceDecision("general", topic, regime.id, regime.nationality_scope)

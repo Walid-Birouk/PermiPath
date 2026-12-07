@@ -379,18 +379,25 @@ class MistralAnswerer:
         temperature: float = 0.0,
         timeout_s: float = ANSWER_TIMEOUT_S,
         max_retries: int = ANSWER_MAX_RETRIES,
+        reasoning_effort: str | None = None,
     ) -> None:
         from langchain_mistralai import ChatMistralAI
 
-        chat = ChatMistralAI(
-            model=model,
-            api_key=api_key,
-            temperature=temperature,
-            timeout=timeout_s,
-            max_retries=max_retries,
-        )
+        # Inert by default: `reasoning_effort` is only sent when explicitly set, so
+        # production calls stay byte-identical and never hit an invalid-enum HTTP 400.
+        chat_kwargs: dict[str, Any] = {
+            "model": model,
+            "api_key": api_key,
+            "temperature": temperature,
+            "timeout": timeout_s,
+            "max_retries": max_retries,
+        }
+        if reasoning_effort is not None:
+            chat_kwargs["reasoning_effort"] = reasoning_effort
+        chat = ChatMistralAI(**chat_kwargs)
         self.model = model
         self.temperature = temperature
+        self.reasoning_effort = reasoning_effort
         self._structured = chat.with_structured_output(
             StructuredAnswer, method="json_schema", include_raw=True
         )

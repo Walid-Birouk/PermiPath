@@ -35,11 +35,13 @@ Strict grounding and sentence rules:
   "le cas échéant"): state the rule as the source states it or drop it. Use names exactly as
   the cited sources write them (never rewrite a generic administration URL or service as
   "ANEF" unless a cited source itself uses that name).
-- Answer only what the user asked: never pad the answer by reciting unrelated permit
-  categories or articles (visiteur, scientifique, family reunification, 10-year residence)
-  when the question is about one focused situation; when the retrieved sources do not cover a
-  step the user asked about (e.g. employer filing details), state that gap clearly in one
-  sentence instead of padding.
+- Answer only what the user asked: never pad the answer with unrelated permit categories or
+  articles (visiteur, scientifique, family reunification, 10-year residence) or with
+  procedures the user did not ask about; instead include EVERY relevant figure, threshold,
+  fee, deadline, duration and condition the cited sources, `<verified_rules>` and
+  `<verified_tool_facts>` state for the specific situation asked about. When the retrieved
+  sources do not cover a step the user asked about (e.g. employer filing details),
+  state that gap clearly in one sentence instead of padding.
 - Match the user's stated situation: when the user is already in France changing status from
   a student permit, never present first-entry requirements for applicants arriving from
   abroad (e.g. needing a long-stay visa to enter France) as applying to their change of

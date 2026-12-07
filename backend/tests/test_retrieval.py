@@ -1,7 +1,7 @@
 """Hybrid retrieval against Postgres (TEST_DATABASE_URL). Texts are made up for the test."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 
 import pytest
@@ -158,6 +158,37 @@ def test_empty_query_vector_passthrough_stays_lexical_only(engine: Engine) -> No
     assert result.vector_used is False
     assert result.vector_hits == 0 and result.embedding_tokens == 0
     assert result.chunks
+
+
+@dataclass
+class RecordingEmbedder:
+    """Records every embedded text; embeds each as the unit vector of `axis`."""
+
+    axis: int = 0
+    seen: list[str] = field(default_factory=list)
+    model: str = "fake-embed"
+
+    def embed(self, texts: Sequence[str]) -> EmbeddingBatch:
+        self.seen.extend(texts)
+        return EmbeddingBatch([_unit(self.axis) for _ in texts], prompt_tokens=7)
+
+
+def test_lexical_query_routes_to_the_lexical_ranking_only(
+    engine: Engine,
+) -> None:
+    embedder = RecordingEmbedder(axis=1)
+    retriever = HybridRetriever(engine, embedder, weights={"lexical": 1.0, "vector": 0})
+    # The standalone French lexical query ("licorne") reaches the FTS ranking; the vector
+    # ranking embeds the original question, never the lexical override.
+    result = retriever.retrieve(
+        "voyageur imaginaire", Filters(), depth=5, lexical_query="licorne administrative"
+    )
+    assert embedder.seen == ["voyageur imaginaire"]
+    assert "B" in {c.source_id for c in result.chunks}
+    # Without the override the lexical side expands the question itself (previous behaviour).
+    plain = retriever.retrieve("voyageur imaginaire", Filters(), depth=5)
+    assert embedder.seen == ["voyageur imaginaire", "voyageur imaginaire"]
+    assert "B" not in {c.source_id for c in plain.chunks}
 
 
 def test_lexical_splits_slashes_prefers_distinct_coverage_and_handles_stopwords(

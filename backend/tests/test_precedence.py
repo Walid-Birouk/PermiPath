@@ -14,7 +14,7 @@ from rag.precedence import (
     unindexed_agreement_for_iso,
 )
 from rag.retrieval import Filters, RetrievalResult, RetrievedChunk
-from rag.search import MAX_PER_TREATY, diversify, search
+from rag.search import MAX_PER_SOURCE, MAX_PER_TREATY, diversify, search
 
 
 @dataclass(frozen=True)
@@ -282,7 +282,7 @@ def test_conjunction_ou_does_not_demote_treaty_queries_to_general_procedure() ->
 # -------------------------------------------------------------------------------------------
 
 
-def _treaty_chunk(article: str) -> RetrievedChunk:
+def _treaty_chunk(article: str, scope: str = "algerian") -> RetrievedChunk:
     return RetrievedChunk(
         f"treaty:accord:{article}",
         "treaty",
@@ -290,7 +290,7 @@ def _treaty_chunk(article: str) -> RetrievedChunk:
         "Accord franco-algérien",
         "https://example.test/accord",
         "Texte fictif.",
-        "algerian",
+        scope,
         "official",
         0.9,
         1,
@@ -330,10 +330,11 @@ def test_diversify_caps_treaty_chunks_per_instrument_and_backfills() -> None:
 
 @dataclass
 class _SearchRetriever:
-    """Records every (question, filters) fetch; returns chunks filtered like the real one."""
+    """Records every (question, lexical_query, filters) fetch; returns chunks like the real one."""
 
     chunks: list[RetrievedChunk]
     questions: list[str] = field(default_factory=list)
+    lexical_queries: list[str | None] = field(default_factory=list)
     filters: list[Filters] = field(default_factory=list)
 
     def retrieve(
@@ -342,8 +343,10 @@ class _SearchRetriever:
         filters: Filters,
         depth: int = 10,
         query_vector: object = None,
+        lexical_query: str | None = None,
     ) -> RetrievalResult:
         self.questions.append(question)
+        self.lexical_queries.append(lexical_query)
         self.filters.append(filters)
         found = [
             c
@@ -361,26 +364,42 @@ def _search_pool() -> list[RetrievedChunk]:
     ]
 
 
-def test_search_sends_the_retrieval_query_to_every_fetch_and_the_stage_to_every_filter() -> None:
+def test_search_sends_question_to_fetches_and_lexical_query_to_lexical_side() -> None:
+    question = "Can an Algerian student switch from a student permit to a salaried one?"
     fr_query = "changement de statut étudiant vers salarié"
     retriever = _SearchRetriever(_search_pool())
     result = search(
         retriever,
-        "Can an Algerian student switch from a student permit to a salaried one?",
+        question,
         algerian=True,
         on=date(2026, 12, 6),
         regime_id="algerian_1968",
         stage="job_offer",
         retrieval_query=fr_query,
     )
-    # The agreement branch fetches main + treaty top-up + case-law top-up: all three carry the
-    # French retrieval query and the journey stage, never the raw English question.
-    assert retriever.questions == [fr_query, fr_query, fr_query]
+    # The agreement branch fetches main + treaty top-up + case-law top-up: all three carry
+    # the original question (the vector side always embeds it) and the French retrieval
+    # query goes only to the lexical side, never as the main query.
+    assert retriever.questions == [question, question, question]
+    assert retriever.lexical_queries == [fr_query, fr_query, fr_query]
     assert len(retriever.filters) == 3
     assert all(f.journey_stages == ("job_offer",) for f in retriever.filters)
     # The precedence decision still runs on the question itself (rights -> agreement).
     assert result.decision.governing == "agreement"
     assert result.decision.topic == "rights"
+
+
+def test_search_without_a_retrieval_query_never_passes_the_lexical_keyword() -> None:
+    question = "Un étudiant peut-il travailler ?"
+    retriever = _SearchRetriever(_search_pool())
+    search(retriever, question, algerian=False, on=date(2026, 12, 6))
+    # No lexical_query keyword at all: backward-compatible with fakes that do not accept it.
+    assert retriever.questions == [question]
+    assert retriever.lexical_queries == [None]
+    blank = _SearchRetriever(_search_pool())
+    search(blank, question, algerian=False, on=date(2026, 12, 6), retrieval_query="   ")
+    assert blank.questions == [question]
+    assert blank.lexical_queries == [None]
 
 
 def test_search_caps_treaty_provisions_in_the_final_pool() -> None:
@@ -393,8 +412,79 @@ def test_search_caps_treaty_provisions_in_the_final_pool() -> None:
         regime_id="algerian_1968",
     )
     assert result.decision.governing == "agreement"
+    assert result.decision.exclusivity == "complete"
     # The five provisions of the same instrument cannot crowd out the procedure sheets.
     assert sum(c.source_type == "treaty" for c in result.chunks) == MAX_PER_TREATY
+
+
+def test_search_leaves_partial_exclusivity_treaties_uncapped() -> None:
+    # A partial-exclusivity agreement (Tunisia 1988) has far fewer articles: the governing
+    # article (e.g. article-11) must never be crowded out, so no per-treaty cap applies.
+    pool = [
+        *[_treaty_chunk(f"article-{i}", "tunisian") for i in range(5)],
+        *[_sheet_chunk(f"F{i}") for i in range(8)],
+    ]
+    retriever = _SearchRetriever(pool)
+    result = search(
+        retriever,
+        "Un ressortissant tunisien peut-il changer de statut vers salarié ?",
+        algerian=False,
+        on=date(2026, 12, 6),
+        regime_id="tunisian_1988",
+    )
+    assert result.decision.governing == "agreement"
+    assert result.decision.exclusivity == "partial"
+    assert sum(c.source_type == "treaty" for c in result.chunks) > MAX_PER_TREATY
+
+
+def test_search_applies_max_per_source_four_in_the_final_pool() -> None:
+    def flood(source_id: str, count: int) -> list[RetrievedChunk]:
+        return [
+            RetrievedChunk(
+                f"fact_sheet:{source_id}:{i}",
+                "fact_sheet",
+                source_id,
+                f"Titre {source_id}",
+                f"https://example.test/{source_id}",
+                "Texte fictif.",
+                "all",
+                "official",
+                0.9 - i * 0.01,
+                i + 1,
+                i + 1,
+            )
+            for i in range(count)
+        ]
+
+    # A large fact sheet (F2728) floods the ranking; with enough other sources available the
+    # per-source cap keeps at most MAX_PER_SOURCE of its chunks in the final pool.
+    pool = [*flood("F2728", 6), *[_sheet_chunk(f"F{i}") for i in range(10)]]
+    retriever = _SearchRetriever(pool)
+    result = search(
+        retriever,
+        "Comment renouveler un titre de séjour ?",
+        algerian=False,
+        on=date(2026, 12, 6),
+    )
+    per_source = [c for c in result.chunks if c.source_id == "F2728"]
+    assert len(per_source) == MAX_PER_SOURCE
+    assert MAX_PER_SOURCE == 4
+
+
+def test_decision_exclusivity_is_data_driven_from_the_regime() -> None:
+    complete = decide("Un Algérien peut-il travailler ?", regime_id="algerian_1968")
+    assert complete.exclusivity == "complete"
+    partial = decide("Un ressortissant tunisien peut-il travailler ?", regime_id="tunisian_1988")
+    assert partial.exclusivity == "partial"
+    moroccan = decide("Un Marocain peut-il travailler ?", regime_id="moroccan_1987")
+    assert moroccan.exclusivity == "partial"
+    # No treaty regime matches: the default is "none" (also for EU free movement).
+    general = decide("Un étudiant peut-il travailler ?", algerian=False)
+    assert general.exclusivity == "none"
+    eu = decide("Does an EU citizen need a permit?", regime_id="eu_eea_swiss")
+    assert eu.exclusivity == "none"
+    plain = PrecedenceDecision("general", None)
+    assert plain.exclusivity == "none"
 
 
 def test_search_without_stage_or_retrieval_query_keeps_the_previous_behaviour() -> None:
