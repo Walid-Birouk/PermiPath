@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Lang } from "../i18n";
 import { ThemeToggle } from "../theme-toggle";
 import { BrandMark } from "../../components/brand-mark";
+import { LangToggle } from "../../components/lang-toggle";
 
 export interface RetrievalRun {
   id: string;
@@ -609,7 +610,7 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground">
       {/* Top Bar */}
-      <nav className="sticky top-0 z-20 border-b border-slate-300/90 bg-background/85 backdrop-blur-md dark:border-zinc-800/80">
+      <nav className="sticky top-0 z-20 border-b border-black/[0.05] bg-background/85 backdrop-blur-md dark:border-white/[0.06]">
         <div className="mx-auto flex h-14 w-full max-w-5xl items-center justify-between gap-4 px-5 sm:px-8">
           <div className="flex items-center gap-4">
             <Link href="/" className="flex items-center gap-2.5">
@@ -636,27 +637,7 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
           </div>
 
           <div className="flex items-center gap-2">
-            <div
-              role="group"
-              aria-label="Language"
-              className="inline-flex rounded-lg border border-slate-300 bg-slate-200/70 p-0.5 dark:border-zinc-800 dark:bg-zinc-900"
-            >
-              {(["fr", "en"] as const).map((code) => (
-                <button
-                  key={code}
-                  type="button"
-                  onClick={() => setLang(code)}
-                  aria-pressed={lang === code}
-                  className={`rounded-md px-2.5 py-1 text-xs font-semibold uppercase transition-colors ${
-                    lang === code
-                      ? "bg-white text-slate-950 shadow-xs dark:bg-zinc-800 dark:text-zinc-50"
-                      : "text-slate-700 hover:text-slate-950 dark:text-zinc-400 dark:hover:text-zinc-100"
-                  }`}
-                >
-                  {code}
-                </button>
-              ))}
-            </div>
+            <LangToggle lang={lang} onChange={setLang} />
             <ThemeToggle />
           </div>
         </div>

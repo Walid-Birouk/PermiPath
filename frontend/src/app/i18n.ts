@@ -53,6 +53,8 @@ export function isTreatyNationality(nat: Nationality): boolean {
   return nat in NATIONALITY_ISO;
 }
 export type ModelId = "zai-glm-5-3" | "deepseek-v4-1-flash-1017";
+/** Selector order for the model switcher. */
+export const MODEL_IDS = ["zai-glm-5-3", "deepseek-v4-1-flash-1017"] as const;
 export type JourneyStage =
   | "arriving"
   | "renewing"
@@ -148,6 +150,8 @@ export interface AskResponse {
 
 export interface StarterExample {
   category: string;
+  short: string;
+  icon: "briefcase" | "family" | "scale" | "treaty" | "graduation" | "residence";
   question: string;
   nationality?: Nationality;
   stage?: JourneyStage;
@@ -160,6 +164,7 @@ export interface SidebarSections {
 
 export interface Copy {
   heroTitle: string;
+  heroCaption: string;
   tagline: string;
   newThread: string;
   sessionThreads: string;
@@ -170,6 +175,7 @@ export interface Copy {
   deleteThread: string;
   questionPlaceholder: string;
   followUpPlaceholder: string;
+  contextTriggerLabel: string;
   nationalityLabel: string;
   nationalityHint: string;
   nationalityOptions: Record<Nationality, string>;
@@ -203,8 +209,11 @@ export interface Copy {
   modelLabel: string;
   modelHint: string;
   modelOptions: Record<ModelId, string>;
+  modelShortOptions: Record<ModelId, string>;
+  modelDescriptions: Record<ModelId, string>;
   modelWhy: string;
   modelWhyTitle: string;
+  modelWhyLabel: string;
   askButton: string;
   askingButton: string;
   loadingSteps: [string, string, string];
@@ -239,11 +248,14 @@ export interface Copy {
     retryButton: string;
   };
   licenceFooter: string;
+  licenceFooterCompact: string;
+  metricsLabel: string;
 }
 
 export const COPY: Record<Lang, Copy> = {
   fr: {
-    heroTitle: "Par quoi commencez-vous ?",
+    heroTitle: "Par quoi commencez-vous ?",
+    heroCaption: "CESEDA · Service-Public · accords bilatéraux",
     tagline:
       "Réponses sourcées sur les titres de séjour et l’autorisation de travail en France, citées à l’article.",
     newThread: "Nouveau fil",
@@ -257,11 +269,12 @@ export const COPY: Record<Lang, Copy> = {
     },
     contextHeading: "Contexte",
     deleteThread: "Supprimer ce fil",
-    questionPlaceholder: "Posez une question sur votre titre de séjour...",
+    questionPlaceholder: "Poser une question…",
     followUpPlaceholder: "Poser une question de suivi…",
+    contextTriggerLabel: "Définir votre contexte",
     nationalityLabel: "Nationalité",
     nationalityHint:
-      "Algérie, Tunisie et Maroc disposent d’accords bilatéraux (1968, 1988, 1987) qui priment, en tout ou en partie, sur le CESEDA ; les autres nationalités suivent le droit commun.",
+      "Algérie, Tunisie et Maroc disposent d’accords bilatéraux (1968, 1988, 1987) qui priment, en tout ou en partie, sur le CESEDA ; les autres nationalités suivent le droit commun.",
     nationalityOptions: {
       unknown: "Non précisée (auto)",
       algerian: "Algérienne (Accord 1968)",
@@ -270,14 +283,14 @@ export const COPY: Record<Lang, Copy> = {
       other: "Autre hors UE/EEE (CESEDA)",
     },
     nationalityShort: {
-      unknown: "Nationalité : Auto",
+      unknown: "Nationalité : Auto",
       algerian: "Algérienne · Accord 1968",
       tunisian: "Tunisienne · Accord 1988",
       moroccan: "Marocaine · Accord 1987",
       other: "CESEDA",
     },
     langFallbackNotice:
-      "Langue du message non détectée — réponse affichée en français par défaut. PermiPath répond en français et en anglais : écrivez dans l’une de ces langues ou changez la langue par défaut avec le bouton FR / EN en haut à droite.",
+      "Langue du message non détectée — réponse affichée en français par défaut. PermiPath répond en français et en anglais : écrivez dans l’une de ces langues ou changez la langue par défaut avec le bouton FR / EN en haut à droite.",
     stageLabel: "Étape",
     stageAny: "Toutes étapes",
     stages: {
@@ -295,8 +308,17 @@ export const COPY: Record<Lang, Copy> = {
       "zai-glm-5-3": "GLM 5.3 (défaut · UE)",
       "deepseek-v4-1-flash-1017": "DeepSeek Flash (UE · éco)",
     },
+    modelShortOptions: {
+      "zai-glm-5-3": "GLM 5.3",
+      "deepseek-v4-1-flash-1017": "DeepSeek Flash",
+    },
+    modelDescriptions: {
+      "zai-glm-5-3": "Par défaut · précision maximale · UE",
+      "deepseek-v4-1-flash-1017": "Rapide · ~5× moins cher · UE",
+    },
     modelWhy: "Pourquoi",
     modelWhyTitle: "Voir le benchmark des modèles sur /metrics",
+    modelWhyLabel: "Pourquoi ces modèles ?",
     askButton: "Envoyer",
     askingButton: "Recherche…",
     loadingSteps: [
@@ -309,35 +331,47 @@ export const COPY: Record<Lang, Copy> = {
     examples: [
       {
         category: "Travail & talent",
+        short: "Passer d’étudiant à salarié",
+        icon: "briefcase",
         question:
-          "J'ai une promesse d'embauche à Lyon : comment passer d'un titre étudiant au statut salarié ?",
+          "J'ai une promesse d'embauche à Lyon : comment passer d'un titre étudiant au statut salarié ?",
         stage: "job_offer",
       },
       {
         category: "Vie privée et familiale",
+        short: "Carte vie privée et familiale",
+        icon: "family",
         question:
-          "Quelles conditions pour la carte de séjour « vie privée et familiale » en tant que conjoint de Français ?",
+          "Quelles conditions pour la carte de séjour « vie privée et familiale » en tant que conjoint de Français ?",
       },
       {
         category: "Naturalisation",
-        question: "Quelles conditions pour demander la naturalisation par décret ?",
+        short: "Naturalisation par décret",
+        icon: "scale",
+        question: "Quelles conditions pour demander la naturalisation par décret ?",
         stage: "settling",
       },
       {
         category: "Résident longue durée",
-        question: "Quelles conditions pour la carte de résident longue durée-UE ?",
+        short: "Carte de résident longue durée",
+        icon: "residence",
+        question: "Quelles conditions pour la carte de résident longue durée-UE ?",
         stage: "settling",
       },
       {
         category: "Après le diplôme",
+        short: "Titre RECE après le diplôme",
+        icon: "graduation",
         question:
-          "Comment obtenir la carte recherche d'emploi ou création d'entreprise (RECE) après un master ?",
+          "Comment obtenir la carte recherche d'emploi ou création d'entreprise (RECE) après un master ?",
         stage: "finishing",
       },
       {
         category: "Accord bilatéral",
+        short: "Accord franco-algérien de 1968",
+        icon: "treaty",
         question:
-          "Ressortissant algérien : quelles règles de l'accord de 1968 s'appliquent à mon certificat de résidence ?",
+          "Ressortissant algérien : quelles règles de l'accord de 1968 s'appliquent à mon certificat de résidence ?",
         nationality: "algerian",
       },
     ],
@@ -379,39 +413,39 @@ export const COPY: Record<Lang, Copy> = {
     handoffLinksHeading: "Ressources officielles et aide juridique",
     fallbackFollowUps: {
       arriving: [
-        "Que se passe-t-il si le VLS-TS n'est pas validé dans les délais ?",
-        "Comment demander une première carte de séjour avant l'expiration du visa ?",
-        "Un étudiant peut-il travailler dès la validation de son VLS-TS ?",
+        "Que se passe-t-il si le VLS-TS n'est pas validé dans les délais ?",
+        "Comment demander une première carte de séjour avant l'expiration du visa ?",
+        "Un étudiant peut-il travailler dès la validation de son VLS-TS ?",
       ],
       renewing: [
-        "Quelles sont les conditions pour obtenir une carte de séjour pluriannuelle étudiant ?",
-        "Quand faut-il déposer la demande de renouvellement en ligne ?",
-        "Quels justificatifs de ressources sont acceptés pour le renouvellement ?",
+        "Quelles sont les conditions pour obtenir une carte de séjour pluriannuelle étudiant ?",
+        "Quand faut-il déposer la demande de renouvellement en ligne ?",
+        "Quels justificatifs de ressources sont acceptés pour le renouvellement ?",
       ],
       working: [
-        "Une autorisation de travail est-elle nécessaire pour un étudiant ?",
-        "Qu'est-ce qui change pour un étudiant de nationalité algérienne ?",
-        "Les stages obligatoires comptent-ils dans le temps de travail étudiant ?",
+        "Une autorisation de travail est-elle nécessaire pour un étudiant ?",
+        "Qu'est-ce qui change pour un étudiant de nationalité algérienne ?",
+        "Les stages obligatoires comptent-ils dans le temps de travail étudiant ?",
       ],
       finishing: [
-        "Quels diplômes donnent droit à la carte recherche d'emploi ou création d'entreprise ?",
-        "Peut-on travailler à temps plein avec une carte RECE ?",
-        "La carte RECE existe-t-elle pour les ressortissants algériens ?",
+        "Quels diplômes donnent droit à la carte recherche d'emploi ou création d'entreprise ?",
+        "Peut-on travailler à temps plein avec une carte RECE ?",
+        "La carte RECE existe-t-elle pour les ressortissants algériens ?",
       ],
       job_offer: [
-        "Comment passer d'un titre étudiant à un titre salarié après une promesse d'embauche ?",
-        "Quelles sont les conditions du passeport talent salarié qualifié ?",
-        "L'employeur doit-il demander une autorisation de travail ?",
+        "Comment passer d'un titre étudiant à un titre salarié après une promesse d'embauche ?",
+        "Quelles sont les conditions du passeport talent salarié qualifié ?",
+        "L'employeur doit-il demander une autorisation de travail ?",
       ],
       settling: [
-        "Quelles sont les conditions d'accès à une carte de séjour pluriannuelle salarié ?",
-        "Comment fonctionne le certificat de résidence algérien de longue durée ?",
-        "Quelles démarches faire en cas de changement d'employeur ?",
+        "Quelles sont les conditions d'accès à une carte de séjour pluriannuelle salarié ?",
+        "Comment fonctionne le certificat de résidence algérien de longue durée ?",
+        "Quelles démarches faire en cas de changement d'employeur ?",
       ],
       default: [
-        "Quels documents fournir pour le renouvellement d'un titre étudiant ?",
-        "Un étudiant étranger peut-il travailler pendant ses études ?",
-        "Quelles règles s'appliquent aux étudiants de nationalité algérienne ?",
+        "Quels documents fournir pour le renouvellement d'un titre étudiant ?",
+        "Un étudiant étranger peut-il travailler pendant ses études ?",
+        "Quelles règles s'appliquent aux étudiants de nationalité algérienne ?",
       ],
     },
     errors: {
@@ -428,11 +462,13 @@ export const COPY: Record<Lang, Copy> = {
       retryButton: "Réessayer",
     },
     licenceFooter:
-      "Sources publiques sous Licence Ouverte 2.0 : Service-Public.gouv.fr / DILA, Légifrance / DILA et Annuaire de l'administration / DILA.",
+      "Sources publiques sous Licence Ouverte 2.0 : Service-Public.gouv.fr / DILA, Légifrance / DILA et Annuaire de l'administration / DILA.",
+    licenceFooterCompact: "Service-Public · Légifrance / DILA · Licence Ouverte 2.0",
+    metricsLabel: "Métriques",
     cityLabel: "Ville",
     cityPlaceholder: "Ville ou code postal…",
     cityHint:
-      "Optionnel : affiche la préfecture ou sous-préfecture compétente (adresse, horaires, lien de rendez-vous).",
+      "Optionnel : affiche la préfecture ou sous-préfecture compétente (adresse, horaires, lien de rendez-vous).",
     cityClear: "Effacer la ville",
     cityNoResults: "Aucune commune trouvée",
     citySearching: "Recherche…",
@@ -446,7 +482,7 @@ export const COPY: Record<Lang, Copy> = {
     officeWebsite: "Site officiel",
     officeServicePublic: "Fiche Annuaire Service-Public",
     officeFallbackLabel: "Préfecture de département",
-    officeAttribution: "Source : API Géo & Annuaire de l'administration / DILA (Licence Ouverte 2.0)",
+    officeAttribution: "Source : API Géo & Annuaire de l'administration / DILA (Licence Ouverte 2.0)",
     showOfficeDetails: "Afficher la préfecture",
     hideOfficeDetails: "Masquer",
     nextStepPickCity: "Choisir ma ville",
@@ -468,6 +504,7 @@ export const COPY: Record<Lang, Copy> = {
   },
   en: {
     heroTitle: "Where should we start?",
+    heroCaption: "CESEDA · Service-Public · bilateral treaties",
     tagline:
       "Sourced answers on French residence permits and work authorisation, cited at article level.",
     newThread: "New thread",
@@ -480,8 +517,9 @@ export const COPY: Record<Lang, Copy> = {
     },
     contextHeading: "Context",
     deleteThread: "Delete thread",
-    questionPlaceholder: "Ask about your French residence permit...",
-    followUpPlaceholder: "Ask a follow-up question…",
+    questionPlaceholder: "Ask a question…",
+    followUpPlaceholder: "Ask a follow-up…",
+    contextTriggerLabel: "Set your context",
     nationalityLabel: "Nationality",
     nationalityHint:
       "Algeria, Tunisia and Morocco have bilateral agreements (1968, 1988, 1987) that override the CESEDA in whole or in part; other nationalities follow the general rules.",
@@ -518,8 +556,17 @@ export const COPY: Record<Lang, Copy> = {
       "zai-glm-5-3": "GLM 5.3 (default · EU)",
       "deepseek-v4-1-flash-1017": "DeepSeek Flash (EU · eco)",
     },
+    modelShortOptions: {
+      "zai-glm-5-3": "GLM 5.3",
+      "deepseek-v4-1-flash-1017": "DeepSeek Flash",
+    },
+    modelDescriptions: {
+      "zai-glm-5-3": "Default · highest accuracy · EU",
+      "deepseek-v4-1-flash-1017": "Fast · ~5× cheaper · EU",
+    },
     modelWhy: "Why",
     modelWhyTitle: "View model benchmark on /metrics",
+    modelWhyLabel: "Why these models?",
     askButton: "Ask",
     askingButton: "Searching…",
     loadingSteps: [
@@ -532,33 +579,45 @@ export const COPY: Record<Lang, Copy> = {
     examples: [
       {
         category: "Work & talent",
+        short: "Switch from student to salaried",
+        icon: "briefcase",
         question:
           "I have a job offer in Lyon — how do I switch from a student permit to salaried status?",
         stage: "job_offer",
       },
       {
         category: "Private & family life",
+        short: "Private & family life permit",
+        icon: "family",
         question:
           "What are the conditions for a private and family life permit as the spouse of a French national?",
       },
       {
         category: "Naturalisation",
+        short: "Naturalisation by decree",
+        icon: "scale",
         question: "What are the conditions for naturalisation by decree?",
         stage: "settling",
       },
       {
         category: "Long-term residence",
+        short: "Long-term residence card",
+        icon: "residence",
         question: "What are the conditions for the EU long-term resident card?",
         stage: "settling",
       },
       {
         category: "After graduation",
+        short: "RECE job-search permit",
+        icon: "graduation",
         question:
           "How do I get the job-search / business-creation (RECE) permit after a master's degree?",
         stage: "finishing",
       },
       {
         category: "Bilateral agreement",
+        short: "1968 Franco-Algerian agreement",
+        icon: "treaty",
         question:
           "As an Algerian national, which rules of the 1968 Agreement apply to my residence certificate?",
         nationality: "algerian",
@@ -652,6 +711,8 @@ export const COPY: Record<Lang, Copy> = {
     },
     licenceFooter:
       "Public sources under Licence Ouverte 2.0: Service-Public.gouv.fr / DILA, Légifrance / DILA, and Annuaire de l'administration / DILA.",
+    licenceFooterCompact: "Service-Public · Légifrance / DILA · Licence Ouverte 2.0",
+    metricsLabel: "Metrics",
     cityLabel: "City",
     cityPlaceholder: "City or postal code…",
     cityHint:
