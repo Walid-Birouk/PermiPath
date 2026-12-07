@@ -206,13 +206,21 @@ def build_tracing(mode: TracingMode | None = None) -> Tracing:
         environment=settings.langfuse_environment,
         mask_otel_spans=metadata_only_mask if mode == "metadata" else None,
     )
+    from app.limits import MODEL_CHAT_RATES, Prices, rates_for_model
     from rag.answer import ANSWER_MODEL
     from rag.embeddings import EMBEDDING_MODEL
 
+    default_prices = Prices(
+        settings.price_chat_input_per_m,
+        settings.price_chat_output_per_m,
+        settings.price_embed_input_per_m,
+    )
+    # Price each selectable model (and the retired one still present in logs) with its own
+    # list rate; per-request model names resolve through the same map (D-035).
     prices: ModelPrices = {
-        ANSWER_MODEL: (settings.price_chat_input_per_m, settings.price_chat_output_per_m),
-        EMBEDDING_MODEL: (settings.price_embed_input_per_m, 0.0),
+        model: rates_for_model(model, default_prices) for model in (ANSWER_MODEL, *MODEL_CHAT_RATES)
     }
+    prices[EMBEDDING_MODEL] = (settings.price_embed_input_per_m, 0.0)
     return Tracing(LangfuseTracer(client, capture=mode == "full", prices=prices), client)
 
 

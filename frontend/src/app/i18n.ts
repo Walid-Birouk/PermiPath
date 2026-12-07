@@ -52,7 +52,7 @@ export const NATIONALITY_ISO: Partial<Record<Nationality, string>> = {
 export function isTreatyNationality(nat: Nationality): boolean {
   return nat in NATIONALITY_ISO;
 }
-export type ModelId = "mistral-medium-2604" | "deepseek-v4-1-flash-1017";
+export type ModelId = "zai-glm-5-3" | "deepseek-v4-1-flash-1017";
 export type JourneyStage =
   | "arriving"
   | "renewing"
@@ -203,6 +203,8 @@ export interface Copy {
   modelLabel: string;
   modelHint: string;
   modelOptions: Record<ModelId, string>;
+  modelWhy: string;
+  modelWhyTitle: string;
   askButton: string;
   askingButton: string;
   loadingSteps: [string, string, string];
@@ -290,9 +292,11 @@ export const COPY: Record<Lang, Copy> = {
     modelHint:
       "Tous les modèles sont hébergés sur l’API Mistral UE. DeepSeek Flash est ~5× moins cher.",
     modelOptions: {
-      "mistral-medium-2604": "Mistral Medium",
-      "deepseek-v4-1-flash-1017": "DeepSeek Flash (défaut · UE)",
+      "zai-glm-5-3": "GLM 5.3 (défaut · UE)",
+      "deepseek-v4-1-flash-1017": "DeepSeek Flash (UE · éco)",
     },
+    modelWhy: "Pourquoi",
+    modelWhyTitle: "Voir le benchmark des modèles sur /metrics",
     askButton: "Envoyer",
     askingButton: "Recherche…",
     loadingSteps: [
@@ -511,9 +515,11 @@ export const COPY: Record<Lang, Copy> = {
     modelHint:
       "Both models run on Mistral's EU API. DeepSeek Flash is ~5× cheaper per question.",
     modelOptions: {
-      "mistral-medium-2604": "Mistral Medium",
-      "deepseek-v4-1-flash-1017": "DeepSeek Flash (default · EU)",
+      "zai-glm-5-3": "GLM 5.3 (default · EU)",
+      "deepseek-v4-1-flash-1017": "DeepSeek Flash (EU · eco)",
     },
+    modelWhy: "Why",
+    modelWhyTitle: "View model benchmark on /metrics",
     askButton: "Ask",
     askingButton: "Searching…",
     loadingSteps: [

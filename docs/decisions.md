@@ -983,3 +983,37 @@ and `zai-glm-5-3 --reasoning-effort low`, with faithfulness `0.997` / `0.993`
 --reasoning-effort low` and `mistral-medium-2604` remain slower for equal or lower quality.
 `F2215` requires a post-merge metadata re-ingest in prod Supabase; live golden evals should
 be run before merging.
+
+## D-035 — Default model `zai-glm-5-3` (reasoning `low`) and public model benchmark
+
+**Context.** The 2026-12-07 four-model `golden_v2` evaluation (50 items, 1,315 chunks,
+53 verified rules, cross-family judge `mistral-large-4-0` at `low`) shows `zai-glm-5-3`
+leading on governing-source-first (0.667), citation precision (0.577) and latency
+(p50 4.3 s / p95 6.3 s) at 0.993 faithfulness, while `mistral-medium-2604` trails on every
+axis (0.905 expected source, 0.528 figure recall, $1.50/$7.50 per million tokens).
+
+**Decision.**
+
+1. **Default model.** `ANSWER_MODEL = "zai-glm-5-3"` (`rag/answer.py`) and
+   `AllowedModel = Literal["zai-glm-5-3", "deepseek-v4-1-flash-1017"]` (`app/ask.py`);
+   `MODEL_DEFAULT_REASONING_EFFORT = {"zai-glm-5-3": "low"}` sends `reasoning_effort="low"`
+   for the default model only (an explicit `reasoning_effort` still wins;
+   `deepseek-v4-1-flash-1017` keeps sending no effort parameter).
+2. **Selectable economy option.** `deepseek-v4-1-flash-1017` stays selectable in the
+   frontend model selector: highest faithfulness (0.997) and figure recall (0.773) at
+   roughly 4.5x lower token cost ($0.30/$1.20).
+3. **Retirement and pricing.** `mistral-medium-2604` leaves `AllowedModel` but keeps its
+   historical entry in `MODEL_CHAT_RATES` (`app/limits.py`) so past `query_logs` rows price
+   correctly. `price_chat_input_per_m = 1.4` and `price_chat_output_per_m = 4.4`
+   (`app/config.py`), matching the Mistral EU list rates
+   (https://docs.mistral.ai/models/zai-glm-5-3); tracing prices each per-request model
+   through `rates_for_model` (`app/tracing.py`).
+4. **Public benchmark and Why link.** `/metrics#model-benchmark` renders the four-model
+   table (default row highlighted, status badges, unjudged models shown as `—`) with a
+   bilingual interpretation; the composer model selector gains an `(i) Why` link to that
+   anchor (`ask-client.tsx`, `i18n.ts`, `metrics/metrics-client.tsx`, `metrics/data.json`).
+
+**Consequences.** Production answers run on the model with the best precedence, citation and
+latency profile at a lower list price than the retired tier; the spend cap and `/api/usage`
+price the default and selectable models from one rate table, and users can check the basis
+for the default from the ask page.

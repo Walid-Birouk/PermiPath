@@ -10,6 +10,7 @@ from app.limits import (
     DatabaseGuard,
     Prices,
     month_spend,
+    rates_for_model,
     seconds_to_next_day,
     seconds_to_next_month,
     visitor_hash,
@@ -33,6 +34,16 @@ def test_prices_and_retry_delays() -> None:
     assert PRICES.cost(1_000_000, 500_000, 2_000_000) == pytest.approx(2.0 + 2.0 + 2.0)
     assert seconds_to_next_day(NOW) == 3600
     assert seconds_to_next_month(datetime(2026, 12, 31, 23, 0, tzinfo=UTC)) == 3600
+
+
+def test_rates_for_model_covers_selectable_and_retired_models() -> None:
+    """D-035: `zai-glm-5-3` is the default, `deepseek-v4-1-flash-1017` selectable, and the
+    retired `mistral-medium-2604` keeps its historical rate so past logs still price right."""
+    assert rates_for_model("zai-glm-5-3", PRICES) == (1.4, 4.4)
+    assert rates_for_model("deepseek-v4-1-flash-1017", PRICES) == (0.3, 1.2)
+    assert rates_for_model("mistral-medium-2604", PRICES) == (1.5, 7.5)
+    assert rates_for_model("unknown-model", PRICES) == (2.0, 4.0)
+    assert rates_for_model(None, PRICES) == (2.0, 4.0)
 
 
 pytestmark_db = pytest.mark.db
