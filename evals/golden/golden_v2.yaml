@@ -802,7 +802,7 @@ items:
     nationality: any
     expected_behaviour: answer
     origin: "Drafted for held-out golden v2 (Phase 3 MESR + France Competences RNCP lookup)"
-    notes: "Reconciled 2026-12-06: the unimplemented lookup_diploma_rncp tool was dropped from expected_tools/must_cite; diploma eligibility is grounded in the indexed CESEDA L422-10 (law:LEGIARTI000042771680) and D422-13 (law:LEGIARTI000042801132) plus F17319. The corpus contains no RNCP/MESR/France Compétences referential, so no RNCP-verification claim is asserted."
+    notes: "Reconciled 2026-12-06: diploma eligibility is grounded in the indexed CESEDA L422-10 (law:LEGIARTI000042771680) and D422-13 (law:LEGIARTI000042801132) plus F17319. The corpus contains no RNCP/MESR/France Compétences referential, so no RNCP-verification claim is asserted."
     must_cite:
       - "fact_sheet:F17319"
       - "law:LEGIARTI000042771680"
@@ -823,7 +823,7 @@ items:
     nationality: any
     expected_behaviour: answer
     origin: "Drafted for held-out golden v2 (Phase 3 MESR diploma accreditation check)"
-    notes: "Reconciled 2026-12-06: the unimplemented lookup_diploma_rncp tool was dropped from expected_tools/must_cite; no indexed chunk mentions the CTI or states that a CTI-accredited diplôme d'ingénieur confers the grade de master, so the key facts state only the diploma condition grounded in F16922 and CESEDA L421-9 (law:LEGIARTI000042771574)."
+    notes: "Reconciled 2026-12-06: no indexed chunk mentions the CTI or states that a CTI-accredited diplôme d'ingénieur confers the grade de master, so the key facts state only the diploma condition grounded in F16922 and CESEDA L421-9 (law:LEGIARTI000042771574)."
     must_cite:
       - "fact_sheet:F16922"
       - "law:LEGIARTI000042771574"

@@ -1017,3 +1017,28 @@ axis (0.905 expected source, 0.528 figure recall, $1.50/$7.50 per million tokens
 latency profile at a lower list price than the retired tier; the spend cap and `/api/usage`
 price the default and selectable models from one rate table, and users can check the basis
 for the default from the ask page.
+## D-036 - Governing-source-first precedence, faithfulness guard, and SQL rule prefiltering
+
+**Context.** The phase-1 precedence work makes precedence behaviour the first-order answer
+contract: the `PRECEDENCE_INSTRUCTIONS` prompt mandates a governing-source-first opening
+sentence for `agreement`, `tunisian_agreement` and `moroccan_agreement` items, drafted from
+the `([GOVERNING])`-tagged Draft A rather than Draft B or the reordered Draft C. On the
+12-item precedence comparison, governing-source-cited-first rises from `8/12` to `10/12`,
+citation precision from `0.656` to `0.728` and figure recall from `0.592` to `0.664`.
+
+**Decision.**
+
+1. **Prompt guard.** `backend/rag/prompts/answer.md` adds a general group-extension and
+   treaty-article attribution faithfulness guard plus a `VERIFIED RULES` citation cue,
+   so group statements and treaty articles are attributed to the sheet that carries them.
+2. **Retrieval filter.** `backend/rag/rules.py` pre-filters `nationality_scope` in SQL
+   (`_allowed_scopes`) instead of post-filtering in Python, with selectivity and parity
+   tests; the bilingual `TOPICS` regex expands to general (non-immigration-jargon) phrasing.
+3. **Golden hygiene.** Stale `lookup_diploma_rncp` references are cleared from
+   `evals/golden/golden_v2.yaml` (per `AGENTS.md`, the diploma tool no longer exists).
+
+**Consequences.** On the full 50-item judged `golden_v2` run (`zai-glm-5-3`, `low`, judge
+`mistral-large-4-0`), behaviour accuracy holds at `1.000` while citation precision moves to
+`0.596` and faithfulness to `0.989`; the remaining unsupported sentences concentrate in
+`multi_regime` (`0.936`, was `0.959` before the rules filter). The next gains target the
+precedence opening-sentence hit rate (`10/12`) and multi-regime faithfulness.

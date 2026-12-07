@@ -20,6 +20,7 @@ from ingestion.rules import (
 from rag.rules import (
     RuleRow,
     RulesTool,
+    _allowed_scopes,
     match,
     resolve_scope,
     scoped_lookup,
@@ -403,3 +404,149 @@ def test_sync_loads_checked_rows_and_the_tool_reads_only_verified_ones(
         assert loaded == 0 and errors
     with Session(migrated_engine) as session:
         assert len(session.execute(select(Rule)).scalars().all()) == 2
+
+
+@pytest.mark.parametrize(
+    ("question", "topics"),
+    [
+        ("Combien de temps la carte visiteur est-elle valable ?", {"duration"}),
+        ("How long is the multi-year residence card valid?", {"duration"}),
+        ("Le titre de séjour est valable 12 mois ?", {"duration"}),
+        ("For how many years is the student card issued?", {"duration"}),
+        ("Faut-il résider en France pour demander la nationalité ?", {"residence_requirement"}),
+        (
+            "Do I need to live in France before applying for citizenship?",
+            {"residence_requirement"},
+        ),
+        ("Quel salaire minimum pour la carte talent ?", {"salary_threshold"}),
+        (
+            "What is the SMIC-based salary threshold for the blue card?",
+            {"salary_threshold"},
+        ),
+        ("Combien coûte le timbre fiscal ?", {"fee"}),
+        ("How much does the residence permit cost?", {"fee"}),
+        ("Quand dois-je faire la demande avant la fin ?", {"deadline"}),
+        ("By when should I apply before my permit expires?", {"deadline"}),
+        ("Un étudiant peut-il travailler à mi-temps ?", {"work_limit"}),
+        ("Can a student work part-time for 20 hours a week?", {"work_limit"}),
+    ],
+)
+def test_bilingual_topic_matching(question: str, topics: set[str]) -> None:
+    assert topics <= match(question).topics
+
+
+@pytest.mark.parametrize(
+    ("scope", "allowed"),
+    [
+        ("all", ("all",)),
+        ("algerian", ("algerian",)),
+        ("tunisian", ("tunisian", "all")),
+        ("moroccan", ("moroccan", "all")),
+        ("eu_eea", ("eu_eea",)),
+        ("general_legacy", ("all",)),
+    ],
+)
+def test_allowed_scopes_mirror_the_scoped_rows_doctrine(
+    scope: str, allowed: tuple[str, ...]
+) -> None:
+    """The SQL prefilter doctrine equals `_scoped_rows` for every regime, including the
+    legacy fallback (unknown/unindexed scope resolved to `all` or `algerian`)."""
+    resolved = resolve_scope(False, None if scope == "general_legacy" else scope)
+    assert _allowed_scopes(resolved) == allowed
+
+
+def test_scope_selectivity_across_the_six_regimes() -> None:
+    """General, Algerian, Tunisian, Moroccan, EU/EEA and an unindexed bilateral national
+    each see exactly the rows their regime doctrine allows, nothing more."""
+    rows = [
+        _row(id="gen", topic="duration"),
+        _row(id="alg", topic="duration", nationality_scope="algerian"),
+        _row(id="tn", topic="duration", nationality_scope="tunisian"),
+        _row(id="ma", topic="duration", nationality_scope="moroccan"),
+        _row(id="eu", topic="duration", nationality_scope="eu_eea"),
+    ]
+    question = "Quelle est la durée du titre de séjour ?"
+    found = match(question)
+    cases = {
+        "general": (False, None, ["gen"]),
+        "algerian_1968": (True, None, ["alg"]),
+        "tunisian_1988": (False, "tunisian", ["tn", "gen"]),
+        "moroccan_1987": (False, "moroccan", ["ma", "gen"]),
+        "eu_eea_swiss": (False, "eu_eea", ["eu"]),
+        "unindexed_bilateral": (False, "senegal", ["gen"]),
+    }
+    for regime, (algerian, scope, expected) in cases.items():
+        selected = select_rows(rows, found, algerian, question, nationality_scope=scope)
+        assert [r.id for r in selected] == expected, regime
+
+
+@pytest.mark.db
+def test_lookup_sql_prefilter_has_parity_with_the_python_doctrine(migrated_engine: Engine) -> None:
+    """The SQL `WHERE` prefilter in `RulesTool.lookup` selects exactly the rows the
+    in-Python `_scoped_rows` doctrine keeps, for every regime scope."""
+    with Session(migrated_engine) as session, session.begin():
+        for scope in ("all", "algerian", "tunisian", "moroccan", "eu_eea"):
+            session.add(
+                Rule(
+                    id=f"dur-{scope}",
+                    permit="cst_etudiant",
+                    nationality_scope=scope,
+                    topic="duration",
+                    stage="renewing",
+                    label_fr="Durée fictive",
+                    label_en="Fictive duration",
+                    value="1 an fictif",
+                    quote="valable un an fictif",
+                    source_type="fact_sheet",
+                    source_id="F1",
+                    source_title="Titre F1",
+                    url="https://example.test/F1",
+                    source_checked_at=NOW,
+                    verified_by="Walid",
+                    verified_at=date(2026, 11, 27),
+                    loaded_at=NOW,
+                )
+            )
+    with Session(migrated_engine) as session:
+        every = session.execute(select(Rule).order_by(Rule.id)).scalars().all()
+        rows = [
+            RuleRow(
+                id=r.id,
+                permit=r.permit,
+                nationality_scope=r.nationality_scope,
+                topic=r.topic,
+                label_fr=r.label_fr,
+                label_en=r.label_en,
+                value=r.value,
+                quote=r.quote,
+                source_type=r.source_type,
+                source_id=r.source_id,
+                source_title=r.source_title,
+                url=r.url,
+                source_checked_at=r.source_checked_at,
+                verified_at=r.verified_at,
+            )
+            for r in every
+        ]
+    question = "Quelle est la durée du titre de séjour étudiant ?"
+    found = match(question)
+    cases = [
+        (False, None),
+        (True, None),
+        (False, "algerian"),
+        (False, "tunisian"),
+        (False, "moroccan"),
+        (False, "eu_eea"),
+    ]
+    tool = RulesTool(migrated_engine)
+    for algerian, nat_scope in cases:
+        sql = tool.lookup(question, algerian, nationality_scope=nat_scope)
+        python = select_rows(rows, found, algerian, question, nationality_scope=nat_scope)
+        assert [r.id for r in sql] == [r.id for r in python], (algerian, nat_scope)
+    assert [r.id for r in tool.lookup(question, False, nationality_scope="tunisian")] == [
+        "dur-tunisian",
+        "dur-all",
+    ]
+    assert [r.id for r in tool.lookup(question, False, nationality_scope="eu_eea")] == [
+        "dur-eu_eea"
+    ]

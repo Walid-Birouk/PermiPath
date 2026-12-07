@@ -51,9 +51,23 @@ def _rx(*patterns: str) -> re.Pattern[str]:
 
 
 TOPICS: dict[str, re.Pattern[str]] = {
-    "work_limit": _rx(r"\bheures?\b", r"\bhours?\b", r"\btravaill", r"\bwork(ing)?\b"),
+    "work_limit": _rx(
+        r"\bheures?\b",
+        r"\bhours?\b",
+        r"\btravaill",
+        r"\bwork(ing)?\b",
+        r"mi-temps",
+        r"temps partiel",
+        r"part-time",
+        r"(work|working) time",
+    ),
     "resources": _rx(
-        r"\bressources\b", r"\bresources\b", r"moyens d'existence", r"\bfinanc", r"\bmoney\b"
+        r"\bressources\b",
+        r"\bresources\b",
+        r"moyens d'existence",
+        r"\bfinanc",
+        r"\bmoney\b",
+        r"\bmoyens\b",
     ),
     "deadline": _rx(
         r"\bquand\b",
@@ -64,6 +78,9 @@ TOPICS: dict[str, re.Pattern[str]] = {
         r"\bavant (la )?fin\b",
         r"\bbefore\b",
         r"\bexpir",
+        r"jusqu'à quand",
+        r"\bby when\b",
+        r"\bhow soon\b",
     ),
     "fee": _rx(
         r"\bco[ûu]t",
@@ -75,20 +92,57 @@ TOPICS: dict[str, re.Pattern[str]] = {
         r"\bfees?\b",
         r"\bcosts?\b",
         r"\bprice\b",
+        r"\bfrais\b",
+        r"\bhow much\b",
     ),
     "duration": _rx(
-        r"\bdur[ée]e\b", r"\bvalable\b", r"\bvalidit", r"how long", r"\bduration\b", r"valid for"
+        r"\bdur[ée]e",
+        r"\bvalable\b",
+        r"\bvalide\b",
+        r"\bvalidit",
+        r"combien de temps",
+        r"how long",
+        r"\bduration\b",
+        r"valid for",
+        r"validity",
+        r"\bann[ée]es?\b",
+        r"\byears?\b",
+        r"\bans\b",
+        r"\bmois\b",
+        r"\bmonths?\b",
     ),
     "salary_threshold": _rx(
-        r"\bsalaire", r"\br[ée]mun[ée]ration", r"\bsalary", r"\bminimum\b", r"\bseuil", r"threshold"
+        r"\bsalaire",
+        r"\br[ée]mun[ée]ration",
+        r"\bsmic\b",
+        r"\bsalary",
+        r"\bminimum\b",
+        r"\bseuil",
+        r"threshold",
+        r"\bincome\b",
+        r"\bressources?\b",
     ),
     "residence_requirement": _rx(
         r"r[ée]sidence ininterrompue",
         r"certificat de r[ée]sidence de 10 ans",
+        r"r[ée]sider",
+        r"r[ée]sidence",
+        r"vivre en france",
+        r"live in france",
+        r"stay(?:ed)? in france",
+        r"\bann[ée]e",
         r"\b10 ans\b",
         r"\bdix ans\b",
         r"10-year",
         r"ten-year",
+        r"naturalis",
+        r"nationalit[ée]",
+        r"citoyennet[ée]",
+        r"citizenship",
+        r"\bmaster\b",
+        r"dipl[ôo]me",
+        r"long[- ]term",
+        r"carte de r[ée]sident",
     ),
     "internship": _rx(r"\bstages?\b", r"\binternships?\b", r"\bstagiaire", r"\bgratification"),
     "documents": _rx(r"\bdocuments?\b", r"\bpi[èe]ces\b", r"\bjustificatifs?\b", r"\bpapers\b"),
@@ -296,6 +350,14 @@ def select_rows(
     return ranked[:MAX_ROWS]
 
 
+def _allowed_scopes(scope: str) -> tuple[str, ...]:
+    """Nationality scopes a lookup may select rows from: the exact `_scoped_rows` doctrine,
+    applied as a SQL `WHERE` prefilter so invisible rows are never even fetched."""
+    if scope in ("all", "algerian", "eu_eea"):
+        return (scope,)
+    return (scope, "all")
+
+
 class RulesLookup(Protocol):
     """What the graph and the eligibility endpoint need from a rules tool."""
 
@@ -334,9 +396,11 @@ class RulesTool:
         found = match(question)
         if not found.topics and not found.permits:
             return []
+        scope = resolve_scope(algerian, nationality_scope)
         query = select(Rule).order_by(Rule.id)
         if not self.include_unverified:
             query = query.where(Rule.verified_at.is_not(None))
+        query = query.where(Rule.nationality_scope.in_(_allowed_scopes(scope)))
         with Session(self.engine) as session:
             rows = [_row(r) for r in session.execute(query).scalars()]
         return select_rows(rows, found, algerian, question, nationality_scope=nationality_scope)

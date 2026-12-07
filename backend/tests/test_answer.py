@@ -130,6 +130,26 @@ def test_eu_eea_swiss_gets_free_movement_instructions() -> None:
     )
 
 
+def test_agreement_instructions_open_sentence_1_with_the_operative_article() -> None:
+    # Draft A (Step 1): sentence 1 opens with the operative article / governing source and
+    # a court decision never leads it.
+    agreement = PRECEDENCE_INSTRUCTIONS["agreement"]
+    assert "open sentence 1 by citing the specific operative agreement article" in agreement
+    assert "never a court decision that merely recites the agreement's exclusivity" in agreement
+    assert "always cite the agreement article before the court decision" in agreement
+    for key in ("tunisian_agreement", "moroccan_agreement"):
+        instruction = PRECEDENCE_INSTRUCTIONS[key]
+        assert (
+            "open sentence 1 by citing the specific operative agreement article first"
+            in instruction
+        )
+        assert (
+            "when CESEDA governs instead, open sentence 1 by citing the governing "
+            "CESEDA or Service-Public source first" in instruction
+        )
+        assert "Court decisions never lead sentence 1 ahead of the operative text" in instruction
+
+
 def test_source_labels_map_back_to_chunk_ids_and_unknown_labels_stay() -> None:
     structured = StructuredAnswer.model_validate(
         {"declined": False, "sentences": [{"text": "A.", "source_ids": ["S1", "[S1]", "S7"]}]}
