@@ -1042,3 +1042,62 @@ citation precision from `0.656` to `0.728` and figure recall from `0.592` to `0.
 `0.596` and faithfulness to `0.989`; the remaining unsupported sentences concentrate in
 `multi_regime` (`0.936`, was `0.959` before the rules filter). The next gains target the
 precedence opening-sentence hit rate (`10/12`) and multi-regime faithfulness.
+
+## D-037 - Corpus expansion, lexical SQL CTE materialization, and Step B isolated retrieval (2026-12-07)
+
+**Context.** Step B of the corpus-expansion track widens the indexed residence-permit
+perimeter and removes a query-planner latency regression exposed by the larger index.
+Isolated `evals.run_evals --set golden_v2 --pipeline hybrid-precedence` (50 items,
+42 scored, 12 precedence) quantifies the change before and after.
+
+**Decision.**
+
+1. **Corpus expansion (`sources/manifest.yaml`).** Added 12 verified live DILA
+   Service-Public fact sheets (`F2208` Carte de résident de 10 ans `[settling]`,
+   `F2726` Déclaration de nationalité par mariage `civil_status` pulling Code civil
+   art. `21-2`, `F2718` DCEM, `F21032` perte, `F22312` vol, `F35807` changement
+   d'adresse, `F35808` changement d'état civil, `F11892` retrait de titre, `F17048`
+   CIR, `F39530` examen civique, `F34501` niveau de français, `F35792` talent-famille),
+   refreshed 2 drifted live titles (`F2209`, `F19315`), and expanded CESEDA Annexe 10
+   from 11 to 35 regular-stay points (+24 points: `3, 7-15, 24, 27, 29-30, 33-35, 37,
+   49, 52, 55, 59, 63, 65`). Dead feed IDs are explicitly excluded (`F35797`, `F2731`
+   absent from live DILA `vosdroits-latest.zip`), as are out-of-scope Annexe 10 point 66
+   (*admission exceptionnelle au séjour* - irregular-stay regularisation outside
+   `AGENTS.md` scope), asylum/protection (`38-43`) and overseas territories (`67-69`).
+2. **Stage assignments.** Expanded/transversal sheets and non-core Annexe 10 points
+   carry `journey_stages: []` (only `F2208`/`52` -> `[settling]` and `27` ->
+   `[finishing]`), because `STAGE_BOOST = 1.25` in `backend/rag/retrieval.py` is a
+   post-fusion soft rank multiplier rather than a hard filter; empty stages keep these
+   sources fully retrievable without crowding core student/job-offer sheets (notably
+   keeping `F16922` at rank 3 on `v2_020` while surfacing `F35792` at rank 4).
+3. **Lexical SQL CTE materialization (`backend/rag/retrieval.py`).** Profiling the
+   expanded index exposed a PostgreSQL 12+ query-planner regression in
+   `HybridRetriever._lexical`: because the `q` CTE was referenced once, PostgreSQL
+   inlined `tsvector_to_array(to_tsvector('french', question))` inside the per-row
+   `ORDER BY` `matched_terms` correlated subplan, re-parsing the question tsvector for
+   every matching candidate row (~80% of retrieval latency). Wrapping `q.c.arr` in
+   `cast(select(q.c.arr).scalar_subquery(), ARRAY(Text))` introduces a second CTE
+   reference so PostgreSQL evaluates `q` once (InitPlan/materialized CTE), producing
+   bit-for-bit identical rankings across all 50 `golden_v2` items while cutting
+   `hybrid-precedence` latency from `p50 1,892.2 ms / p95 2,860.8 ms` (and BEFORE
+   `1,547.8 ms / 2,223.8 ms`) to `p50 357.5 ms / p95 942.6 ms` (5.3x p50 speedup vs
+   pre-fix; 4.3x vs BEFORE). Guarded by compiled-SQL unit tests in
+   `backend/tests/test_retrieval_sql.py`.
+4. **Evaluation trade-off.** The single rank movement on `v2_042` (`tool_verification`,
+   generic Lyon prefecture question with `stage: null`) is accepted: student sheet
+   `F2231` moved from rank 10 to rank 12 behind newly indexed `F2208` and a new law
+   chunk (`tool_verification` `recall@10` `0.5625 -> 0.5000`); all `25/25` previously
+   passing `recall@10 == 1.0` items remained `1.0` and global `recall@5`, `ndcg@10`,
+   and `mrr` all improved.
+5. **Deployment.** Render auto-deploys the `backend/rag/retrieval.py` latency fix;
+   `.github/workflows/nightly.yml` (`dry_run=false`) must be triggered after merge to
+   ingest the expanded manifest into production Supabase.
+
+**Consequences.** The local index grows from `1,315` to `1,621` chunks (`+306`: `+196`
+`fact_sheet` across 41 sheets, `+110` `law` across 474 sources including Code civil
+art. `21-2` `LEGIARTI000006419780` and 75 Annexe 10 chunks across 35 points; 560
+distinct sources, 0 null embeddings). Isolated `hybrid-precedence` retrieval improves on
+`recall@5`, `ndcg@10` and `mrr` while p50 latency drops 4.3x below the pre-expansion
+baseline; the one `recall@10` regression is confined to a `tool_verification` item
+whose answers come from deterministic tools and the rules table, not chunk retrieval.
+Full BEFORE vs AFTER numbers are recorded in `docs/eval-results.md`.
