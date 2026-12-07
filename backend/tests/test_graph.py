@@ -340,6 +340,32 @@ def test_personal_question_and_english_detection() -> None:
     assert texts.notice("personal", "en") in response["notices"]
 
 
+def test_non_eu_question_keeps_the_bilateral_caveat_notice() -> None:
+    """A "non-EU" mention is a negation, not an EU/EEA/Swiss phrasing: the regime stays
+    general with an unknown nationality, so the bilateral-agreement caveat still applies."""
+    response = run(
+        "I'm a non-EU student graduating with a Master's in France, which permit do I need?",
+        [SHEET, SHEET_2],
+        SUPPORTED,
+    )
+    assert response["kind"] == "answer"
+    assert response["regime_id"] == "general"
+    assert texts.notice("algerian_rules_differ", "en") in response["notices"]
+
+
+def test_eu_citizen_question_drops_the_bilateral_caveat_notice() -> None:
+    """An EU citizen falls under the free-movement regime: the nationality is known, so the
+    bilateral-agreement caveat no longer applies."""
+    response = run(
+        "I'm an EU citizen graduating with a Master's in Paris, do I need a residence permit?",
+        [SHEET, SHEET_2],
+        SUPPORTED,
+    )
+    assert response["kind"] == "answer"
+    assert response["regime_id"] == "eu_eea_swiss"
+    assert texts.notice("algerian_rules_differ", "en") not in response["notices"]
+
+
 def test_eligibility_rules_are_passed_cited_and_shown_as_their_source() -> None:
     draft = DraftAnswer(
         False,

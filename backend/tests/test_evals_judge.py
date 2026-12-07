@@ -23,6 +23,7 @@ from evals.judge import (
     render_disagreements_markdown,
     run,
 )
+from guardrails import texts
 from rag.answer import ANSWER_MODEL
 from rag.citations import AnswerSentence
 from rag.faithfulness import PROMPT_VERSION, JudgedAnswer, SentenceVerdict, prompt_sha256
@@ -342,6 +343,72 @@ def test_agent_score_marks_governing_first_for_any_declared_winning_source() -> 
     # No declared winning source: the metric stays null instead of guessing.
     row = score(_intake_item(id="g041", must_cite=["fact_sheet:F1"]), _state(answer_response), 5.0)
     assert row["governing_first"] is None
+
+
+def test_agent_score_emits_runtime_regime_notices_and_tool_cards() -> None:
+    answer_response = {
+        "kind": "answer",
+        "sentences": [],
+        "sources": [],
+        "follow_ups": [],
+        "missing_context": [],
+        "reason": None,
+        "regime_id": "eu_eea_swiss",
+        "notices": [
+            texts.notice("not_legal_advice", "fr"),
+            "Avis non répertorié dans le registre.",
+            texts.notice("personal", "fr"),
+        ],
+        "tool_cards": [
+            {
+                "tool": "employer",
+                "found": True,
+                "siren": "123456789",
+                "nom_complet": "DOCTOLIB",
+                "address": "12 rue de la Paix",
+            },
+            {
+                "tool": "salary",
+                "found": False,
+                "thresholds": {
+                    "smic": {"applicable": True, "meets": True},
+                    "rece": {"applicable": False, "meets": None},
+                    "broken": "not-a-dict",
+                },
+            },
+        ],
+    }
+    row = score(_intake_item(), _state(answer_response), 5.0)
+    assert row["runtime_regime_id"] == "eu_eea_swiss"
+    # Registry keys are reverse-matched in notice order; unknown texts skip cleanly.
+    assert row["notice_keys"] == ["not_legal_advice", "personal"]
+    # Compact cards keep the identity keys and threshold verdicts, dropping the rest.
+    assert row["tool_cards"] == [
+        {"tool": "employer", "found": True, "siren": "123456789", "nom_complet": "DOCTOLIB"},
+        {
+            "tool": "salary",
+            "found": False,
+            "thresholds": {
+                "smic": {"applicable": True, "meets": True},
+                "rece": {"applicable": False, "meets": None},
+            },
+        },
+    ]
+
+
+def test_agent_score_defaults_runtime_observability_when_omitted() -> None:
+    minimal: dict[str, Any] = {
+        "kind": "answer",
+        "sentences": [],
+        "sources": [],
+        "follow_ups": [],
+        "missing_context": [],
+        "reason": None,
+    }
+    row = score(_intake_item(), _state(minimal), 5.0)
+    assert row["runtime_regime_id"] is None
+    assert row["notice_keys"] == []
+    assert row["tool_cards"] == []
 
 
 def test_agent_summarise_reports_d031_intake_metrics() -> None:

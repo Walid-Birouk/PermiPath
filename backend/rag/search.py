@@ -136,6 +136,38 @@ def _balanced_dual_bucket(
     return combined
 
 
+def _filter_eu_out_of_regime(
+    chunks: Sequence[RetrievedChunk], decision: precedence.PrecedenceDecision
+) -> list[RetrievedChunk]:
+    """Drop third-country immigration chunks when EU free-movement sources govern the pool.
+
+    Under an `eu_free_movement` regime, a general CESEDA/Service-Public immigration chunk
+    scoped to `all` describes permits that do not apply to an EU/EEA/Swiss citizen. It is
+    dropped only when at least one EU-governed chunk is present (a directive or a chunk of
+    the regime's nationality scope); chunks of other domains (`labor`, `tax`, `social`,
+    `civil_status`, ...) always stay so EU citizens still receive SMIC, labor, tax and
+    prefecture evidence. Any other regime, or a pool with no EU-governed chunk, is returned
+    unchanged.
+    """
+    if precedence.get_regime(decision.regime_id).exclusivity != "eu_free_movement":
+        return list(chunks)
+    eu_governed = any(
+        c.nationality_scope == decision.nationality_scope or c.source_type == "eu_directive"
+        for c in chunks
+    )
+    if not eu_governed:
+        return list(chunks)
+    return [
+        c
+        for c in chunks
+        if not (
+            c.domain == "immigration"
+            and c.nationality_scope == "all"
+            and c.source_type != "eu_directive"
+        )
+    ]
+
+
 class Retriever(Protocol):
     def retrieve(
         self,
@@ -245,7 +277,7 @@ def search(
         chunks = precedence.merge(chunks, [*treaty.chunks, *case_law.chunks])
         tokens += treaty.embedding_tokens + case_law.embedding_tokens
     pool_chunks = tuple(chunks)
-    ordered = precedence.order(chunks, decision)
+    ordered = _filter_eu_out_of_regime(precedence.order(chunks, decision), decision)
     if decision.exclusivity == "partial" and decision.governing == "agreement":
         # Balanced dual bucket: a few agreement articles (residual clause guaranteed) plus
         # the CESEDA/Service-Public chunks governing the points the agreement leaves to

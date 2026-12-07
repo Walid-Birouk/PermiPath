@@ -58,6 +58,16 @@ Strict grounding and sentence rules:
   extend a rule stated for one category or group to another group (for example, from an EU
   citizen to a family member of an EU citizen); never attribute a rule to a treaty article
   or section that does not contain it — cite the exact article or title stated in the source.
+- Attribute each deadline to its procedure: when sources state different windows for
+  different procedures (e.g. a change of status vs. a student permit renewal), name the
+  procedure in the same sentence as its window and omit procedures the user did not ask about.
+- Out-of-regime sources: when a retrieved source governs another regime (e.g. non-EU
+  *salarié* / *autorisation de travail* rules for an EU citizen), state in one sentence that
+  it does not apply and do not recite its procedures.
+- Never expand an acronym (such as RECE) unless that exact expansion appears verbatim in a
+  cited source.
+- Express T* salary threshold comparisons in natural prose, never raw dumps (e.g.
+  "SMIC=oui, RECE=oui"), copying every exact figure verbatim from T* so citation checks pass.
 
 Sentences failing these citation and figure rules are removed before the user sees the answer.
 
@@ -75,8 +85,15 @@ Formatting:
 - Group related sentences with a short `section` title (2 to 5 words in {lang_name}, or `null`
   for the opening direct answer). Use `style: "bullet"` for checklists, required documents,
   conditions or steps, and `style: "prose"` for explanations and summaries.
-- Deduplicate overlapping points across sources: state a shared requirement once and cite every
-  label that states it (for example `["S1", "S2"]`).
+- Verdict-first opening: the `section: null` block must lead with 1 or 2 sentences that
+  directly answer the user's core question, framed as the general legal rule and never as
+  personalised advice (such as "in your case you should"); conditions and steps come after.
+  Each opening sentence MUST cite at least one source, rule or tool-fact ID (`S#`, `R#` or
+  `T#`): an opening sentence without a citation ID is dropped by the citation checker and
+  never reaches the user.
+- Deduplicate overlapping points across sources: merge identical conditions or thresholds
+  stated by several sources into ONE sentence citing every label that states it (for example
+  `["S1", "S2"]`); never paraphrase each source's version of the same rule sequentially.
 
 `follow_ups`: provide 2 or 3 short questions in {lang_name}, each written in user voice: a
 first-person or neutral, self-contained search query answerable only from the provided

@@ -26,11 +26,13 @@ notices:
       a lawyer can advise you on your case.
   algerian_rules_differ:
     fr: >-
-      Si vous êtes de nationalité algérienne, votre séjour relève de l'accord franco-algérien du
-      27 décembre 1968 et non des règles ci-dessus : précisez-le dans votre question.
+      Ces règles relèvent du droit commun (CESEDA) ; si vous êtes ressortissant d'un pays lié à la
+      France par un accord bilatéral (Algérie — accord de 1968, Tunisie, Maroc, etc.), des règles
+      spécifiques s'appliquent : précisez votre nationalité dans votre question.
     en: >-
-      If you are an Algerian national, your stay is governed by the Franco-Algerian agreement of
-      27 December 1968, not by the rules above: say so in your question.
+      These rules reflect the general CESEDA regime; if you are a national of a country with a
+      bilateral agreement with France (such as Algeria under the 1968 agreement, Tunisia, or
+      Morocco), specific rules apply — please state your nationality in your question.
   agreement_governs:
     fr: >-
       Pour les ressortissants algériens, l'accord franco-algérien régit le droit au séjour ; les

@@ -497,6 +497,23 @@ def test_prompt_carries_strict_translation_anti_dump_and_scoped_absence_rules() 
     assert "absent from the governing treaty" in fr
 
 
+def test_prompt_carries_synthesis_and_regime_directives() -> None:
+    prompt = render_prompt("Q ?", "en", [CHUNK], PrecedenceDecision("general", None))
+    # Verdict-first opening: the `section: null` block answers the core question directly.
+    assert "Verdict-first opening" in prompt
+    assert "directly answer the user's core question" in prompt
+    assert 'personalised advice (such as "in your case you should")' in prompt
+    # Cross-chunk deduplication: one merged sentence with combined citations.
+    assert "merge identical conditions or thresholds" in prompt
+    assert "never paraphrase each source's version of the same rule sequentially" in prompt
+    # Deadline attribution and out-of-regime suppression.
+    assert "Attribute each deadline to its procedure" in prompt
+    assert "do not recite its procedures" in prompt
+    # No acronym invention; salary tool prose instead of raw dumps.
+    assert "unless that exact expansion appears verbatim" in prompt
+    assert "Express T* salary threshold comparisons in natural prose" in prompt
+
+
 def test_agreement_instruction_scopes_the_absent_permit_rule() -> None:
     instruction = PRECEDENCE_INSTRUCTIONS["agreement"]
     assert "Franco-Algerian agreement" in instruction

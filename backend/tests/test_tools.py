@@ -147,6 +147,64 @@ def test_rece_master_exemption_threshold_matches_the_regulatory_floor() -> None:
     assert at.card["thresholds"]["rece_master_exemption"]["meets"] is True
 
 
+def _salary_tool() -> SalaryThresholdTool:
+    def handler(_: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(
+            200,
+            json={"evaluate": [{"nodeValue": 1801.8}, {"nodeValue": 2730.5}]},
+        )
+
+    http = httpx2.Client(
+        base_url="https://mon-entreprise.urssaf.fr", transport=httpx2.MockTransport(handler)
+    )
+    return SalaryThresholdTool(client=PublicodesClient(http=http), now_fn=lambda: NOW)
+
+
+@pytest.mark.parametrize("regime_id", ["algerian_1968", "eu_eea_swiss"])
+def test_salary_thresholds_flag_permit_thresholds_not_applicable_per_regime(
+    regime_id: str,
+) -> None:
+    """Under a regime whose agreement suspends the CESEDA permit thresholds (complete
+    exclusivity for Algeria, free movement for EU/EEA/Swiss), only the SMIC check applies:
+    the card badges them `applicable: False` and the citable summary omits them."""
+    tool = _salary_tool()
+    out = tool.execute(
+        SalaryThresholdInput(gross_amount=42000, period="annual", regime_id=regime_id)
+    )
+    assert out is not None
+    thresholds = out.card["thresholds"]
+    assert thresholds["smic_salarie"]["applicable"] is True
+    for key in ("rece_master_exemption", "talent_salarie_qualifie", "carte_bleue_europeenne"):
+        assert thresholds[key]["applicable"] is False
+    # Gross/net figures are regime-blind; only threshold applicability adapts.
+    assert out.card["monthly_gross_eur"] == 3500.0
+    assert out.card["estimated_monthly_net_eur"] == 2730.5
+    summary = next(f for f in out.facts if f.id == "salary:thresholds").value
+    assert "SMIC=" in summary
+    assert "RECE" not in summary
+    assert "Talent" not in summary
+    assert "Carte bleue" not in summary
+
+
+@pytest.mark.parametrize("regime_id", ["general", "moroccan_1987"])
+def test_salary_thresholds_keep_every_threshold_under_general_and_partial_treaty_regimes(
+    regime_id: str,
+) -> None:
+    tool = _salary_tool()
+    out = tool.execute(
+        SalaryThresholdInput(gross_amount=42000, period="annual", regime_id=regime_id)
+    )
+    assert out is not None
+    thresholds = out.card["thresholds"]
+    assert all(entry["applicable"] is True for entry in thresholds.values())
+    summary = next(f for f in out.facts if f.id == "salary:thresholds").value
+    # Byte-for-byte the pre-regime summary: no threshold is dropped under these regimes.
+    assert summary == (
+        "SMIC=oui, RECE/dispense (2846.02 €/mois)=oui, "
+        "Talent (39582 €/an)=oui, Carte bleue UE (59373 €/an)=non"
+    )
+
+
 def test_safe_url_rejects_lookalike_hosts_without_a_label_boundary() -> None:
     # The suffix must match at a dot boundary, not as a bare string suffix.
     # (`xlegifrance.gouv.fr` stays allowed by design: the broad `.gouv.fr` suffix
@@ -268,6 +326,164 @@ def test_employer_tool_degrades_to_none_on_http_500_and_timeout() -> None:
     )
     tool2 = EmployerLookupTool(client=EntreprisesClient(http=http_timeout), now_fn=lambda: NOW)
     assert tool2.execute(EmployerLookupInput(query="123456789")) is None
+
+
+def _employer_tool(payload: dict[str, Any]) -> EmployerLookupTool:
+    http = httpx2.Client(
+        base_url="https://recherche-entreprises.api.gouv.fr",
+        transport=httpx2.MockTransport(lambda _: httpx2.Response(200, json=payload)),
+    )
+    return EmployerLookupTool(client=EntreprisesClient(http=http), now_fn=lambda: NOW)
+
+
+def test_employer_tool_drops_generic_employer_descriptions() -> None:
+    """ "A startup" or "une petite ESN" names no actual company: DINUM's own ambiguity
+    signal (`total_results`) plus the normalized-name match must reject the top SIRENE hit
+    instead of resolving a generic description to an unrelated company."""
+    tool = _employer_tool(
+        {
+            "total_results": 1200,
+            "results": [
+                {"siren": "123456789", "nom_complet": "STARTUP", "etat_administratif": "A"}
+            ],
+        }
+    )
+    out = tool.execute(EmployerLookupInput(query="a startup"))
+    assert out is not None
+    assert out.card["found"] is False
+    assert out.facts == ()
+
+    tool = _employer_tool(
+        {
+            "total_results": 400,
+            "results": [
+                {"siren": "123456790", "nom_complet": "ESN FRANCE", "etat_administratif": "A"}
+            ],
+        }
+    )
+    out = tool.execute(EmployerLookupInput(query="une petite ESN"))
+    assert out is not None
+    assert out.card["found"] is False
+
+
+def test_employer_tool_short_circuits_bare_generic_terms_without_http_or_cache() -> None:
+    """A bare generic term ("startup", "l'entreprise") names no company: the tool returns
+    `found: False` before any HTTP call or caching, even when the mocked registry would
+    happily resolve it."""
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        calls.append(request)
+        return httpx2.Response(
+            200,
+            json={
+                "total_results": 1,
+                "results": [
+                    {"siren": "123456789", "nom_complet": "STARTUP", "etat_administratif": "A"}
+                ],
+            },
+        )
+
+    calls: list[httpx2.Request] = []
+    http = httpx2.Client(
+        base_url="https://recherche-entreprises.api.gouv.fr",
+        transport=httpx2.MockTransport(handler),
+    )
+    tool = EmployerLookupTool(client=EntreprisesClient(http=http), now_fn=lambda: NOW)
+
+    for query in ("startup", "l'entreprise"):
+        out = tool.execute(EmployerLookupInput(query=query))
+        assert out is not None
+        assert out.card["found"] is False
+        assert out.card["query"] == query
+        assert "siren" not in out.card
+        assert out.facts == ()
+    assert len(calls) == 0  # short-circuited before the HTTP client was ever touched
+
+
+def test_employer_tool_does_not_block_named_companies_or_sirens() -> None:
+    """Real company names whose normalized text contains a generic word, and explicit
+    SIRENs, must still resolve normally."""
+    tool = _employer_tool(
+        {
+            "total_results": 1,
+            "results": [
+                {
+                    "siren": "552115400",
+                    "nom_complet": "Société Générale",
+                    "etat_administratif": "A",
+                }
+            ],
+        }
+    )
+    out = tool.execute(EmployerLookupInput(query="Société Générale"))
+    assert out is not None
+    assert out.card["found"] is True
+    assert out.card["siren"] == "552115400"
+
+    tool = _employer_tool(
+        {
+            "total_results": 5,
+            "results": [
+                {
+                    "siren": "890878614",
+                    "nom_complet": "DOCTOLIB (DOCTOLIB)",
+                    "nom_raison_sociale": "DOCTOLIB",
+                    "etat_administratif": "A",
+                }
+            ],
+        }
+    )
+    out = tool.execute(EmployerLookupInput(query="doctolib"))
+    assert out is not None
+    assert out.card["found"] is True
+    assert out.card["siren"] == "890878614"
+
+    out = tool.execute(EmployerLookupInput(query="890878614"))
+    assert out is not None
+    assert out.card["found"] is True
+    assert out.card["is_active"] is True
+
+
+def test_employer_tool_resolves_a_lowercase_named_company_despite_many_hits() -> None:
+    """An exact normalized-name match beats the ambiguity signal: a lowercase "doctolib"
+    still resolves to DOCTOLIB (DOCTOLIB) even with several SIRENE candidates."""
+    tool = _employer_tool(
+        {
+            "total_results": 5,
+            "results": [
+                {
+                    "siren": "882244372",
+                    "nom_complet": "DOCTOLIB (DOCTOLIB)",
+                    "nom_raison_sociale": "DOCTOLIB",
+                    "etat_administratif": "A",
+                }
+            ],
+        }
+    )
+    out = tool.execute(EmployerLookupInput(query="doctolib"))
+    assert out is not None
+    assert out.card["found"] is True
+    assert out.card["siren"] == "882244372"
+    assert out.card["nom_complet"] == "DOCTOLIB (DOCTOLIB)"
+
+
+def test_employer_tool_drops_ceased_companies_on_name_queries_only() -> None:
+    """A ceased company never resolves a free-text query, but an explicit SIREN still
+    identifies it (`is_active: False` downstream)."""
+    payload = {
+        "total_results": 1,
+        "results": [{"siren": "123456789", "nom_complet": "DOCTOLIB", "etat_administratif": "C"}],
+    }
+    tool = _employer_tool(payload)
+    out = tool.execute(EmployerLookupInput(query="doctolib"))
+    assert out is not None
+    assert out.card["found"] is False
+
+    tool = _employer_tool(payload)
+    out = tool.execute(EmployerLookupInput(query="123456789"))
+    assert out is not None
+    assert out.card["found"] is True
+    assert out.card["is_active"] is False
 
 
 def test_tension_tool_and_csv_parser(tmp_path: Path) -> None:

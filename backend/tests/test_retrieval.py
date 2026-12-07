@@ -92,6 +92,8 @@ def test_rankings_are_fused_and_ids_resolved(engine: Engine) -> None:
     top = result.chunks[0]
     assert top.lexical_rank == 1 and top.vector_rank == 1
     assert top.url == "https://example.test/B" and "licorne" in top.text
+    # `domain` rides along from the chunks table (server default "immigration").
+    assert top.domain == "immigration"
     assert result.embedding_tokens == 7
 
 

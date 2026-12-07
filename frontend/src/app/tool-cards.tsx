@@ -14,6 +14,7 @@ interface ThresholdEntry {
   required_monthly_eur?: number;
   required_annual_eur?: number;
   meets?: boolean;
+  applicable?: boolean;
 }
 
 function asString(v: unknown): string | null {
@@ -121,6 +122,18 @@ export function ToolCards({ cards, lang }: ToolCardsProps) {
               {Object.keys(thresholds).length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
                   {Object.entries(thresholds).map(([key, entry]) => {
+                    if (entry.applicable === false) {
+                      return (
+                        <span
+                          key={key}
+                          className="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:border-zinc-700 dark:bg-zinc-800/70 dark:text-zinc-400"
+                        >
+                          <span aria-hidden>—</span>
+                          <span>{entry.label ?? key}</span>
+                          <span>{isFr ? "(Non applicable)" : "(Not applicable)"}</span>
+                        </span>
+                      );
+                    }
                     const ok = Boolean(entry.meets);
                     return (
                       <span
@@ -147,7 +160,7 @@ export function ToolCards({ cards, lang }: ToolCardsProps) {
           const siren = asString(card.siren);
           const isActive = asBool(card.is_active);
           const isJei = asBool(card.is_jei);
-          const commune = asString(card.commune);
+          const commune = asString(card.siege_commune);
           const naf = asString(card.naf_code);
           const idcc = Array.isArray(card.idcc_list)
             ? card.idcc_list.filter((x): x is string => typeof x === "string")
