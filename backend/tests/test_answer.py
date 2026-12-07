@@ -355,7 +355,7 @@ def test_sanitise_follow_ups_strips_figures_and_caps_at_three() -> None:
     )
 
 
-def test_mistral_answerer_omits_reasoning_effort_by_default(
+def test_mistral_answerer_defaults_to_glm_with_low_reasoning_effort(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import langchain_mistralai
@@ -371,17 +371,40 @@ def test_mistral_answerer_omits_reasoning_effort_by_default(
 
     monkeypatch.setattr(langchain_mistralai, "ChatMistralAI", FakeChat)
     answerer = MistralAnswerer("key")
-    # Default construction is inert: no reasoning_effort kwarg, so production calls stay
-    # unchanged and never trigger an invalid-enum HTTP 400.
+    # D-035: the default model `zai-glm-5-3` always sends `reasoning_effort="low"`.
     assert seen == [
         {
-            "model": ANSWER_MODEL,
+            "model": "zai-glm-5-3",
             "api_key": "key",
             "temperature": 0.0,
             "timeout": 60.0,
             "max_retries": 2,
+            "reasoning_effort": "low",
         }
     ]
+    assert answerer.model == ANSWER_MODEL
+    assert answerer.reasoning_effort == "low"
+
+
+def test_mistral_answerer_omits_reasoning_effort_for_models_without_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import langchain_mistralai
+
+    seen: list[dict[str, object]] = []
+
+    class FakeChat:
+        def __init__(self, **kwargs: object) -> None:
+            seen.append(dict(kwargs))
+
+        def with_structured_output(self, *args: object, **kwargs: object) -> "FakeChat":
+            return self
+
+    monkeypatch.setattr(langchain_mistralai, "ChatMistralAI", FakeChat)
+    answerer = MistralAnswerer("key", model="deepseek-v4-1-flash-1017")
+    # No default effort for this model: the kwarg stays absent so the request is
+    # byte-identical and never triggers an invalid-enum HTTP 400.
+    assert "reasoning_effort" not in seen[0]
     assert answerer.reasoning_effort is None
 
 
@@ -403,6 +426,26 @@ def test_mistral_answerer_passes_reasoning_effort_when_set(
     answerer = MistralAnswerer("key", model="m-test", reasoning_effort="high")
     assert seen[0]["reasoning_effort"] == "high"
     assert seen[0]["model"] == "m-test"
+    assert answerer.reasoning_effort == "high"
+
+
+def test_mistral_answerer_explicit_effort_overrides_model_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import langchain_mistralai
+
+    seen: list[dict[str, object]] = []
+
+    class FakeChat:
+        def __init__(self, **kwargs: object) -> None:
+            seen.append(dict(kwargs))
+
+        def with_structured_output(self, *args: object, **kwargs: object) -> "FakeChat":
+            return self
+
+    monkeypatch.setattr(langchain_mistralai, "ChatMistralAI", FakeChat)
+    answerer = MistralAnswerer("key", model=ANSWER_MODEL, reasoning_effort="high")
+    assert seen[0]["reasoning_effort"] == "high"
     assert answerer.reasoning_effort == "high"
 
 

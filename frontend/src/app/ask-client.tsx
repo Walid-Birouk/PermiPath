@@ -27,7 +27,7 @@ import { ModeSwitcher } from "../components/mode-switcher";
 import { SourcesPill } from "../components/sources-pill";
 import { Select } from "../components/ui/select";
 
-const MODELS: ModelId[] = ["mistral-medium-2604", "deepseek-v4-1-flash-1017"];
+const MODELS = ["zai-glm-5-3", "deepseek-v4-1-flash-1017"] as const;
 
 const STORAGE_KEY = "permipath:session:v1";
 
@@ -58,7 +58,7 @@ function loadSession(): PersistedSession | null {
     // A session saved by an older or newer build may carry a model or lang this
     // build does not know: fall back to the defaults instead of restoring a
     // value the API would reject (model) or a missing copy table (lang).
-    if (!MODELS.includes(parsed.model)) parsed.model = "deepseek-v4-1-flash-1017";
+    if (!MODELS.includes(parsed.model)) parsed.model = "zai-glm-5-3";
     if (parsed.lang !== "fr" && parsed.lang !== "en") parsed.lang = "fr";
     return parsed;
   } catch {
@@ -102,7 +102,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
   const [stage, setStage] = useState<JourneyStage | "">("");
   const [location, setLocation] = useState<CommuneOption | null>(null);
   const [permitType, setPermitType] = useState<PermitType | "">("");
-  const [model, setModel] = useState<ModelId>("deepseek-v4-1-flash-1017");
+  const [model, setModel] = useState<ModelId>("zai-glm-5-3");
   const [inputError, setInputError] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [contextOpen, setContextOpen] = useState(true);
@@ -555,6 +555,27 @@ export function AskClient({ statusSlot }: AskClientProps) {
               onChange={(next) => setModel(next as ModelId)}
             />
           </div>
+          <Link
+            href="/metrics#model-benchmark"
+            aria-label={t.modelWhyTitle}
+            title={t.modelWhyTitle}
+            className="mr-auto flex shrink-0 items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-600 transition-colors hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 dark:border-zinc-700 dark:bg-zinc-800/60 dark:text-zinc-400 dark:hover:border-blue-800 dark:hover:bg-blue-950/40 dark:hover:text-blue-300"
+          >
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 12 12"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1"
+              aria-hidden="true"
+            >
+              <circle cx="6" cy="6" r="5" />
+              <path d="M6 5.4v3" strokeLinecap="round" />
+              <circle cx="6" cy="3.7" r="0.15" fill="currentColor" stroke="none" />
+            </svg>
+            {t.modelWhy}
+          </Link>
 
           {trimmedLength > 800 && (
             <span

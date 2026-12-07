@@ -2,7 +2,7 @@
 
     uv run --project backend python -m evals.agent [--set golden] [--include-drafts] [--judge]
 
-Calls the real retriever and model (`mistral-embed`, `mistral-medium-2604`; billed). Writes
+Calls the real retriever and model (`mistral-embed`, `zai-glm-5-3`; billed). Writes
 `reports/<date>-agent.json` and prints a summary. With `--judge`, every answer is also checked
 by the faithfulness judge (`rag.faithfulness`, `mistral-large-4-0`; billed, one call per answer).
 
