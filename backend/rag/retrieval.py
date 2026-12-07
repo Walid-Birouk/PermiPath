@@ -14,9 +14,11 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 
 from sqlalchemy import (
+    ARRAY,
     ColumnElement,
     Engine,
     Select,
+    Text,
     and_,
     cast,
     func,
@@ -288,7 +290,10 @@ class HybridRetriever:
             .cte("q")
         )
         c_u = func.unnest(func.tsvector_to_array(Chunk.tsv)).column_valued("c_lex")
-        matched_terms = select(func.count()).where(c_u == func.any_(q.c.arr)).scalar_subquery()
+        # Scalar subquery keeps PostgreSQL 12+ from inlining `q` into the per-row
+        # ORDER BY subplan and re-evaluating to_tsvector(question) for every candidate row.
+        arr_once = cast(select(q.c.arr).scalar_subquery(), ARRAY(Text))
+        matched_terms = select(func.count()).where(c_u == func.any_(arr_once)).scalar_subquery()
         rank = func.ts_rank_cd(Chunk.tsv, q.c.tsq, self.rank_normalization)
         return (
             select(Chunk.id)
