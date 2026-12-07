@@ -34,6 +34,12 @@ Fields (all optional; use null when not explicitly stated):
   when `<user_question>` is not in French OR is a short follow-up that depends on
   `<conversation_history>`; return null when `<user_question>` is already a standalone French
   question. Never invent facts not stated; only translate and resolve references.
+- `intent_topic`: "rights" when the question asks about permit eligibility, substantive
+  conditions, required residence/marriage durations, work rights, or which text (bilateral
+  agreement vs CESEDA) applies; "procedure" ONLY when it asks about administrative filing
+  steps (where or how to apply, ANEF, documents, fees, filing windows, appointments); null
+  when unclear. Like `permit_type`, this MAY resolve from `<conversation_history>` (e.g.
+  "et quels justificatifs ?" after a rights question is "procedure").
 
 Rules:
 

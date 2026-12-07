@@ -53,6 +53,7 @@ regimes:
       - accord-franco-tunisien-1988
     non_applicable_permits: []
     notice_key: null
+    residual_clause_source_id: "accord-franco-tunisien-1988:article-11"
 
   - id: moroccan_1987
     label: "Accord franco-marocain du 9 octobre 1987"
@@ -63,6 +64,7 @@ regimes:
       - accord-franco-marocain-1987
     non_applicable_permits: []
     notice_key: null
+    residual_clause_source_id: "accord-franco-marocain-1987:article-9"
 
   - id: eu_eea_swiss
     label: "Libre circulation UE / EEE / Suisse"

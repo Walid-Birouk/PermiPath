@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from sqlalchemy import Engine, func, select
+from sqlalchemy import Engine, func, select, update
 from sqlalchemy.orm import Session
 
 from db.models import ChangelogEntry, Chunk, ChunkVersion
@@ -64,6 +64,10 @@ def test_reingest_is_idempotent(migrated_engine: Engine) -> None:
 def test_modified_sheet_gives_exactly_one_changelog_entry(migrated_engine: Engine) -> None:
     original = SHEET.read_bytes()
     _sync(migrated_engine, _drafts(original), T0)
+    with Session(migrated_engine) as session, session.begin():
+        session.execute(
+            update(Chunk).values(search_context="Contexte initial", search_context_hash="old")
+        )
     edited = _drafts(original.decode().replace(ORIGINAL, EDITED).encode())
 
     assert _sync(migrated_engine, edited, T1) == 1
@@ -84,17 +88,25 @@ def test_modified_sheet_gives_exactly_one_changelog_entry(migrated_engine: Engin
         assert current is not None
         assert EDITED in current.text
         assert current.embedding is None
+        assert current.search_context is None
+        assert current.search_context_hash is None
     assert _sync(migrated_engine, edited, T2) == 0
 
 
 def test_metadata_change_updates_rows_without_changelog(migrated_engine: Engine) -> None:
     xml = SHEET.read_bytes()
     _sync(migrated_engine, _drafts(xml), T0)
+    with Session(migrated_engine) as session, session.begin():
+        session.execute(
+            update(Chunk).values(search_context="Contexte préservé", search_context_hash="h")
+        )
     algerian = SourceMeta(nationality_scope="algerian")
     assert _sync(migrated_engine, _drafts(xml, algerian), T1) == 0
     with Session(migrated_engine) as session:
         scopes = set(session.scalars(select(Chunk.nationality_scope)).all())
+        contexts = set(session.scalars(select(Chunk.search_context)).all())
     assert scopes == {"algerian"}
+    assert contexts == {"Contexte préservé"}
 
 
 def test_removed_chunks_are_archived(migrated_engine: Engine) -> None:

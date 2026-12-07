@@ -1379,3 +1379,39 @@ def test_standalone_french_query_does_not_forward_search_query_fr() -> None:
     assert all(q != fr_query for q in english.questions)
     assert followup.lexical_queries and all(q == fr_query for q in followup.lexical_queries)
     assert all(q != fr_query for q in followup.questions)
+
+
+def test_intent_topic_reaches_search_as_topic_override(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from rag import graph as graph_module
+    from rag.extract import ExtractedIntent
+    from rag.search import search as real_search
+
+    captured: dict[str, Any] = {}
+
+    def _capture(retriever: Any, question: str, algerian: bool, on: Any, **kwargs: Any) -> Any:
+        captured.clear()
+        captured.update(kwargs)
+        return real_search(retriever, question, algerian, on, **kwargs)
+
+    monkeypatch.setattr(graph_module, "search", _capture)
+    question = "Quelle est la durée de la carte étudiant ?"
+    graph = build_graph(
+        Deps(
+            FakeRetriever([SHEET, SHEET_2]),
+            FakeAnswerer(SUPPORTED),
+            extractor=FakeExtractor(ExtractedIntent(intent_topic="procedure")),
+        )
+    )
+    state = graph.invoke({"question": question, "on": ON})
+    # The extractor's topic lands in the state and overrides the regex topic fallback
+    # (the question has no procedural marker yet the decision must be "procedure").
+    assert state["intent_topic"] == "procedure"
+    assert captured["topic_override"] == "procedure"
+    assert state["response"]["kind"] == "answer"
+
+    # Without an extractor (or an unclear topic) nothing overrides the regex fallback.
+    plain = build_graph(Deps(FakeRetriever([SHEET, SHEET_2]), FakeAnswerer(SUPPORTED)))
+    plain.invoke({"question": question, "on": ON})
+    assert captured["topic_override"] is None

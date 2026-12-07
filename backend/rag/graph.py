@@ -27,7 +27,7 @@ from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import date
-from typing import Any, Literal, Protocol, TypedDict
+from typing import Any, Literal, Protocol, TypedDict, cast
 
 from langgraph.graph import END, START, StateGraph
 
@@ -48,7 +48,7 @@ from rag.citations import AnswerSentence, CheckedAnswer, check
 from rag.extract import IntentExtractor
 from rag.faithfulness import citable_texts
 from rag.local_office import LocalOfficeLookup, office_to_dict
-from rag.precedence import get_regime, regime_for_iso
+from rag.precedence import Topic, get_regime, regime_for_iso
 from rag.retrieval import RetrievedChunk
 from rag.rules import RuleRow, RulesLookup, scoped_lookup
 from rag.search import Retriever, SearchResult, search
@@ -192,6 +192,9 @@ class AskState(TypedDict, total=False):
     search_query_fr: str | None
     """Standalone French retrieval query from the extractor; overrides the question text sent
     to the retriever, never the question `precedence.decide` runs on."""
+    intent_topic: str | None
+    """LLM-extracted question topic ("rights" / "procedure"); replaces the regex topic
+    fallback in `precedence.decide` via `search(topic_override=...)`."""
     # Filled by the nodes
     scope: ScopeDecision
     rules: list[RuleRow]
@@ -559,6 +562,8 @@ def build_graph(deps: Deps) -> Any:
             updates["permit_type"] = intent.permit_type
         if intent.search_query_fr:
             updates["search_query_fr"] = intent.search_query_fr.strip()
+        if intent.intent_topic is not None:
+            updates["intent_topic"] = intent.intent_topic
         question_norm = _normalize_label(state["question"])
         job_in_question = bool(
             _JOB_INTENT_HINT_RE.search(state["question"])
@@ -769,6 +774,11 @@ def build_graph(deps: Deps) -> Any:
             if search_query_fr and (state["lang"] != "fr" or bool(state.get("history")))
             else None
         )
+        # Validate `AskState.intent_topic` against the two literals; else fall back to regex.
+        raw_topic = cast(Topic | None, state.get("intent_topic"))
+        topic_override: Topic | None = None
+        if raw_topic == "rights" or raw_topic == "procedure":
+            topic_override = raw_topic
 
         def _do_search() -> SearchResult:
             with tracer.observe("retrieve-sources", "retriever", input=text(tracer, query)) as obs:
@@ -782,6 +792,7 @@ def build_graph(deps: Deps) -> Any:
                     nationality_iso=state.get("nationality_code"),
                     stage=state.get("stage"),
                     retrieval_query=retrieval_query,
+                    topic_override=topic_override,
                 )
                 obs.update(
                     output=text(

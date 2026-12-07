@@ -44,6 +44,10 @@ def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     if args.command == "embed":
         return _embed(args.dry_run, args.limit)
+    if args.command == "contextualize":
+        return _contextualize(args.dry_run, args.limit, args.force, args.workers)
+    if args.command == "refresh-bm25":
+        return _refresh_bm25()
     if args.command == "check-drift":
         return _check_drift(
             out=args.out,
@@ -121,6 +125,15 @@ def _parser() -> argparse.ArgumentParser:
     embed = sub.add_parser("embed", help="embed stored chunks that have no embedding")
     embed.add_argument("--dry-run", action="store_true", help="count only, no API call")
     embed.add_argument("--limit", type=int, default=None, help="embed at most N chunks")
+    ctx = sub.add_parser(
+        "contextualize",
+        help="generate search_context prefixes for chunks missing or outdated",
+    )
+    ctx.add_argument("--dry-run", action="store_true", help="count and estimate tokens only")
+    ctx.add_argument("--limit", type=int, default=None, help="contextualize at most N chunks")
+    ctx.add_argument("--force", action="store_true", help="regenerate all chunks")
+    ctx.add_argument("--workers", type=int, default=4, help="concurrent API requests")
+    sub.add_parser("refresh-bm25", help="rebuild chunk_terms, term_idf, and doc_stats")
     drift = sub.add_parser("check-drift", help="check rules.yaml and live SMIC for drift")
     drift.add_argument("--out", type=Path, default=None, help="write JSON report to path")
     drift.add_argument("--md-out", type=Path, default=None, help="write Markdown summary to path")
@@ -171,6 +184,7 @@ def _print_result(result: LoadResult) -> None:
 
 
 def _sync(results: list[LoadResult]) -> None:
+    from sqlalchemy import text
     from sqlalchemy.orm import Session
 
     from app.config import get_settings
@@ -181,6 +195,7 @@ def _sync(results: list[LoadResult]) -> None:
     now = datetime.now(UTC)
     try:
         with Session(engine) as session, session.begin():
+            changed = False
             for result in results:
                 plan = sync(
                     session,
@@ -189,8 +204,12 @@ def _sync(results: list[LoadResult]) -> None:
                     now,
                     complete_source_types=[result.source_type] if result.complete else [],
                 )
+                if plan.changes:
+                    changed = True
                 counts = Counter(c.change_type for c in plan.changes)
                 print(f"[{result.source_type}] synced: {dict(counts) or 'no changes'}")
+            if changed:
+                session.execute(text("SELECT refresh_bm25_stats()"))
     finally:
         engine.dispose()
 
@@ -342,6 +361,83 @@ def _import_tension(csv_path: Path, arrete_date: date, dry_run: bool) -> int:
         engine.dispose()
     print(f"[tension] upserted {count} rows (arrêté {arrete_date.isoformat()})")
     return EXIT_OK
+
+
+def _contextualize(dry_run: bool, limit: int | None, force: bool, workers: int) -> int:
+    from app.config import get_settings
+    from db.session import make_engine
+    from ingestion.contextualize import (
+        ContextError,
+        ContextReport,
+        MistralContextGenerator,
+        contextualize_chunks,
+    )
+
+    settings = get_settings()
+    engine = make_engine(settings.database_url)
+    try:
+        if dry_run:
+            report = contextualize_chunks(engine, None, dry_run=True, limit=limit, force=force)
+            print(
+                f"[contextualize] dry run: {report.chunks} chunks, "
+                f"~{report.estimated_prompt_tokens} prompt tokens"
+            )
+            return EXIT_OK
+        if settings.mistral_api_key is None:
+            print("Config error: MISTRAL_API_KEY is not set in .env", file=sys.stderr)
+            return EXIT_CONFIG_ERROR
+
+        def progress(rep: ContextReport) -> None:
+            if rep.requests % 50 == 0:
+                print(
+                    f"  {rep.chunks} chunks contextualized, "
+                    f"{rep.prompt_tokens} in / {rep.completion_tokens} out tokens",
+                    flush=True,
+                )
+
+        with MistralContextGenerator(
+            settings.mistral_api_key.get_secret_value(), model=settings.context_model
+        ) as gen:
+            try:
+                report = contextualize_chunks(
+                    engine,
+                    gen,
+                    limit=limit,
+                    force=force,
+                    workers=workers,
+                    on_progress=progress,
+                )
+            except ContextError as exc:
+                print(f"FAILED: {exc}", file=sys.stderr)
+                return EXIT_SOURCE_ERROR
+        print(
+            f"[contextualize] {gen.model}: {report.chunks} chunks, {report.requests} requests, "
+            f"{report.prompt_tokens} prompt / {report.completion_tokens} completion tokens, "
+            f"{report.skipped} skipped"
+        )
+        return EXIT_OK
+    finally:
+        engine.dispose()
+
+
+def _refresh_bm25() -> int:
+    from sqlalchemy import text
+    from sqlalchemy.orm import Session
+
+    from app.config import get_settings
+    from db.session import make_engine
+
+    engine = make_engine(get_settings().database_url)
+    try:
+        with Session(engine) as session, session.begin():
+            session.execute(text("SELECT refresh_bm25_stats()"))
+            row = session.execute(
+                text("SELECT d.n_docs, d.avg_len, (SELECT count(*) FROM term_idf) FROM doc_stats d")
+            ).one()
+        print(f"[bm25] n_docs={row[0]}, avg_len={row[1]:.2f}, term_idf={row[2]}")
+        return EXIT_OK
+    finally:
+        engine.dispose()
 
 
 if __name__ == "__main__":

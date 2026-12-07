@@ -4,6 +4,7 @@ from datetime import date
 import pytest
 
 from rag.precedence import (
+    PARTIAL_TREATY_CANDIDATES,
     PrecedenceDecision,
     decide,
     load_regimes,
@@ -84,6 +85,16 @@ def test_rights_question_puts_agreement_and_case_law_first() -> None:
         "sheet",
         "ceseda",
     ]
+
+
+def test_agreement_ordering_puts_treaty_strictly_ahead_of_case_law() -> None:
+    # The court decision arrives first in retrieval order but must never lead the treaty.
+    decision = PrecedenceDecision("agreement", "rights", "algerian_1968", "algerian")
+    chunks = [
+        C("ruling-first", "case_law", "algerian"),
+        C("treaty-second", "treaty", "algerian"),
+    ]
+    assert [c.name for c in order(chunks, decision)] == ["treaty-second", "ruling-first"]
 
 
 def test_procedure_question_puts_sheets_first_and_keeps_the_agreement() -> None:
@@ -336,6 +347,7 @@ class _SearchRetriever:
     questions: list[str] = field(default_factory=list)
     lexical_queries: list[str | None] = field(default_factory=list)
     filters: list[Filters] = field(default_factory=list)
+    depths: list[int] = field(default_factory=list)
 
     def retrieve(
         self,
@@ -348,6 +360,7 @@ class _SearchRetriever:
         self.questions.append(question)
         self.lexical_queries.append(lexical_query)
         self.filters.append(filters)
+        self.depths.append(depth)
         found = [
             c
             for c in self.chunks
@@ -415,26 +428,6 @@ def test_search_caps_treaty_provisions_in_the_final_pool() -> None:
     assert result.decision.exclusivity == "complete"
     # The five provisions of the same instrument cannot crowd out the procedure sheets.
     assert sum(c.source_type == "treaty" for c in result.chunks) == MAX_PER_TREATY
-
-
-def test_search_leaves_partial_exclusivity_treaties_uncapped() -> None:
-    # A partial-exclusivity agreement (Tunisia 1988) has far fewer articles: the governing
-    # article (e.g. article-11) must never be crowded out, so no per-treaty cap applies.
-    pool = [
-        *[_treaty_chunk(f"article-{i}", "tunisian") for i in range(5)],
-        *[_sheet_chunk(f"F{i}") for i in range(8)],
-    ]
-    retriever = _SearchRetriever(pool)
-    result = search(
-        retriever,
-        "Un ressortissant tunisien peut-il changer de statut vers salarié ?",
-        algerian=False,
-        on=date(2026, 12, 6),
-        regime_id="tunisian_1988",
-    )
-    assert result.decision.governing == "agreement"
-    assert result.decision.exclusivity == "partial"
-    assert sum(c.source_type == "treaty" for c in result.chunks) > MAX_PER_TREATY
 
 
 def test_search_applies_max_per_source_four_in_the_final_pool() -> None:
@@ -526,3 +519,265 @@ def test_decide_flags_non_applicable_permits_and_not_status_changes() -> None:
     assert plain.asks_non_applicable is False
     general = decide("Combien d'heures puis-je travailler ?", algerian=False)
     assert general.asks_non_applicable is False
+
+
+# -------------------------------------------------------------------------------------------
+# Balanced dual-bucket selection under partial exclusivity (Tunisia 1988 / Morocco 1987)
+# -------------------------------------------------------------------------------------------
+
+
+def _partial_treaty_chunk(prefix: str, article: int, scope: str) -> RetrievedChunk:
+    source_id = f"{prefix}:article-{article}"
+    return RetrievedChunk(
+        f"treaty:{source_id}",
+        "treaty",
+        source_id,
+        "Accord fictif",
+        f"https://example.test/{source_id}",
+        "Texte fictif.",
+        scope,
+        "official",
+        0.9,
+        1,
+        1,
+    )
+
+
+_TN = "accord-franco-tunisien-1988"
+_MA = "accord-franco-marocain-1987"
+
+
+def _partial_pool(treaty_articles: tuple[int, ...], sheets: int) -> list[RetrievedChunk]:
+    return [
+        *(_partial_treaty_chunk(_TN, a, "tunisian") for a in treaty_articles),
+        *(_sheet_chunk(f"F{i}") for i in range(sheets)),
+    ]
+
+
+def test_partial_rights_question_keeps_four_treaty_and_six_general_at_depth_ten() -> None:
+    # The residual clause (article 11) sits outside the top 4 treaty chunks and must still
+    # be kept, replacing the last bucket slot.
+    pool = _partial_pool((1, 2, 3, 4, 5, 11), sheets=16)
+    retriever = _SearchRetriever(pool)
+    result = search(
+        retriever,
+        "Un ressortissant tunisien peut-il changer de statut vers salarié ?",
+        algerian=False,
+        on=date(2026, 12, 6),
+        regime_id="tunisian_1988",
+    )
+    assert result.decision.governing == "agreement"
+    assert result.decision.exclusivity == "partial"
+    # Main fetch (max(depth * 2, 40)), wide partial-treaty supplement, case-law supplement.
+    assert retriever.depths == [40, PARTIAL_TREATY_CANDIDATES, 2]
+    treaty = [c for c in result.chunks if c.source_type == "treaty"]
+    general = [c for c in result.chunks if c.source_type != "treaty"]
+    assert len(treaty) == 4
+    assert "accord-franco-tunisien-1988:article-11" in [c.source_id for c in treaty]
+    assert len(general) == 6
+
+
+def test_partial_bucket_backfills_at_depth_twenty_when_general_runs_short() -> None:
+    pool = _partial_pool((1, 2, 3, 4, 5, 11), sheets=10)
+    retriever = _SearchRetriever(pool)
+    result = search(
+        retriever,
+        "Un ressortissant tunisien peut-il changer de statut vers salarié ?",
+        algerian=False,
+        on=date(2026, 12, 6),
+        depth=20,
+        regime_id="tunisian_1988",
+    )
+    treaty = [c for c in result.chunks if c.source_type == "treaty"]
+    assert retriever.depths[0] == 40
+    # 4 treaty bucket slots + 10 general + backfill of the 2 remaining treaty articles.
+    assert len(result.chunks) == 16
+    assert len(treaty) == 6
+    assert "accord-franco-tunisien-1988:article-11" in [c.source_id for c in treaty]
+
+
+def test_partial_bucket_scales_to_two_treaty_slots_at_depth_five() -> None:
+    pool = _partial_pool((1, 2, 3, 4, 5, 11), sheets=8)
+    retriever = _SearchRetriever(pool)
+    result = search(
+        retriever,
+        "Un ressortissant tunisien peut-il changer de statut vers salarié ?",
+        algerian=False,
+        on=date(2026, 12, 6),
+        depth=5,
+        regime_id="tunisian_1988",
+    )
+    treaty = [c for c in result.chunks if c.source_type == "treaty"]
+    assert len(result.chunks) == 5
+    assert len(treaty) == 2
+    assert [c.source_id for c in treaty] == [
+        "accord-franco-tunisien-1988:article-1",
+        "accord-franco-tunisien-1988:article-11",
+    ]
+    assert sum(c.source_type != "treaty" for c in result.chunks) == 3
+
+
+def test_partial_bucket_never_duplicates_the_residual_clause() -> None:
+    # Article 11 already sits in the top treaty chunks: no replacement, no duplicate.
+    pool = _partial_pool((1, 11, 2, 3, 4), sheets=8)
+    retriever = _SearchRetriever(pool)
+    result = search(
+        retriever,
+        "Un ressortissant tunisien peut-il changer de statut vers salarié ?",
+        algerian=False,
+        on=date(2026, 12, 6),
+        regime_id="tunisian_1988",
+    )
+    ids = [c.id for c in result.chunks]
+    assert ids.count("treaty:accord-franco-tunisien-1988:article-11") == 1
+
+
+def test_partial_bucket_keeps_the_moroccan_residual_clause_article_9() -> None:
+    pool = [
+        *(_partial_treaty_chunk(_MA, a, "moroccan") for a in (1, 2, 3, 4, 5, 9)),
+        *(_sheet_chunk(f"F{i}") for i in range(12)),
+    ]
+    retriever = _SearchRetriever(pool)
+    result = search(
+        retriever,
+        "Un Marocain peut-il travailler en France ?",
+        algerian=False,
+        on=date(2026, 12, 6),
+        regime_id="moroccan_1987",
+    )
+    treaty_ids = [c.source_id for c in result.chunks if c.source_type == "treaty"]
+    assert len(treaty_ids) == 4
+    assert "accord-franco-marocain-1987:article-9" in treaty_ids
+
+
+# -------------------------------------------------------------------------------------------
+# LLM-driven topic override (intent_topic) with the non-applicable-permit guard
+# -------------------------------------------------------------------------------------------
+
+
+def test_topic_override_replaces_the_regex_topic_fallback() -> None:
+    # No procedural marker in the question: only the LLM-extracted topic makes it procedure.
+    question = "Un ressortissant tunisien peut-il changer de statut vers salarié ?"
+    assert decide(question, regime_id="tunisian_1988").topic == "rights"
+    overridden = decide(question, regime_id="tunisian_1988", topic_override="procedure")
+    assert overridden.topic == "procedure"
+    assert overridden.governing == "general"
+
+
+def test_non_applicable_permits_guard_beats_the_procedure_topic_override() -> None:
+    # Complete exclusivity (Algeria): a "talent" question forces rights even when the
+    # extractor labelled the turn procedural.
+    decision = decide(
+        "Quels documents pour le passeport talent pour un Algérien ?",
+        algerian=True,
+        regime_id="algerian_1968",
+        topic_override="procedure",
+    )
+    assert decision.asks_non_applicable is True
+    assert decision.topic == "rights" and decision.governing == "agreement"
+
+
+def test_search_forwards_topic_override_to_decide() -> None:
+    retriever = _SearchRetriever(_partial_pool((1, 11), sheets=6))
+    result = search(
+        retriever,
+        "Un ressortissant tunisien peut-il changer de statut vers salarié ?",
+        algerian=False,
+        on=date(2026, 12, 6),
+        regime_id="tunisian_1988",
+        topic_override="procedure",
+    )
+    # Procedure: the general sources govern, no treaty/case-law supplement is fetched.
+    assert result.decision.topic == "procedure"
+    assert result.decision.governing == "general"
+    assert retriever.depths == [40]
+
+
+def test_max_per_treaty_is_three_and_keeps_the_third_algerian_article() -> None:
+    assert MAX_PER_TREATY == 3
+    retriever = _SearchRetriever(_search_pool())
+    result = search(
+        retriever,
+        "Un étudiant algérien peut-il obtenir un certificat de résidence salarié ?",
+        algerian=True,
+        on=date(2026, 12, 6),
+        regime_id="algerian_1968",
+    )
+    kept = [c.id for c in result.chunks if c.source_type == "treaty"]
+    assert len(kept) == 3
+    assert "treaty:accord:article-2" in kept  # the 3rd-ranked article survives the cap
+
+
+def test_search_result_pool_chunks_capture_the_pre_precedence_pool() -> None:
+    retriever = _SearchRetriever(_search_pool())
+    result = search(
+        retriever,
+        "Un étudiant algérien peut-il obtenir un certificat de résidence salarié ?",
+        algerian=True,
+        on=date(2026, 12, 6),
+        regime_id="algerian_1968",
+    )
+    assert isinstance(result.pool_chunks, tuple)
+    pool_ids = [c.id for c in result.pool_chunks]
+    # The pool holds the merged main + treaty + case-law fetches before ordering and caps:
+    # every treaty article fetched is in the pool even though only 3 survive in `chunks`.
+    assert len(pool_ids) > len(result.chunks)
+    assert all(c.id in pool_ids for c in result.chunks)
+    assert sum(c.source_type == "treaty" for c in result.pool_chunks) == 5
+
+
+def test_search_resists_single_sheet_flooding_at_depth_ten() -> None:
+    flood_chunks = [
+        RetrievedChunk(
+            f"fact_sheet:F2728:{i}",
+            "fact_sheet",
+            "F2728",
+            "Autorisation de travail",
+            "https://example.test/F2728",
+            "Texte fictif.",
+            "all",
+            "official",
+            0.9 - i * 0.01,
+            i + 1,
+            i + 1,
+        )
+        for i in range(25)
+    ]
+    secondary_specs = (
+        ("law", "LEGIARTI000042771530"),
+        ("law", "LEGIARTI000018495606"),
+        ("fact_sheet", "F2229"),
+        ("law", "LEGIARTI000042771556"),
+        ("fact_sheet", "F16922"),
+        ("fact_sheet", "F2231"),
+    )
+    other_chunks = [
+        RetrievedChunk(
+            f"{st}:{sid}:0",
+            st,
+            sid,
+            f"Titre {sid}",
+            f"https://example.test/{sid}",
+            "Texte fictif.",
+            "all",
+            "official",
+            0.6 - idx * 0.01,
+            26 + idx,
+            26 + idx,
+        )
+        for idx, (st, sid) in enumerate(secondary_specs)
+    ]
+    retriever = _SearchRetriever([*flood_chunks, *other_chunks])
+    result = search(
+        retriever,
+        "When is an employer exempt from the labour-market test?",
+        algerian=False,
+        on=date(2026, 12, 7),
+        depth=10,
+    )
+    refs = [c.source_ref for c in result.chunks]
+    assert retriever.depths == [40]
+    assert len(result.chunks) == 10
+    assert sum(ref == "fact_sheet:F2728" for ref in refs) == MAX_PER_SOURCE
+    for st, sid in secondary_specs:
+        assert f"{st}:{sid}" in refs
