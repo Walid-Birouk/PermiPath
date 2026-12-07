@@ -5,10 +5,10 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 
 import pytest
-from sqlalchemy import Engine
+from sqlalchemy import Engine, select, text
 from sqlalchemy.orm import Session
 
-from db.models import EMBEDDING_DIM, Chunk
+from db.models import EMBEDDING_DIM, Chunk, ChunkTerm
 from rag.embeddings import EmbeddingBatch, EmbeddingError
 from rag.retrieval import Filters, HybridRetriever
 
@@ -50,6 +50,11 @@ def _chunk(chunk_id: str, text: str, axis: int, **meta: object) -> Chunk:
     )
 
 
+def _refresh_bm25(engine: Engine) -> None:
+    with engine.begin() as conn:
+        conn.execute(text("SELECT refresh_bm25_stats()"))
+
+
 @pytest.fixture
 def engine(migrated_engine: Engine) -> Engine:
     with Session(migrated_engine) as session, session.begin():
@@ -72,6 +77,7 @@ def engine(migrated_engine: Engine) -> Engine:
                 _chunk("PREF", "Liste du voyageur imaginaire.", axis=0, prefecture="Nowhere"),
             ]
         )
+    _refresh_bm25(migrated_engine)
     return migrated_engine
 
 
@@ -161,34 +167,79 @@ def test_empty_query_vector_passthrough_stays_lexical_only(engine: Engine) -> No
 
 
 @dataclass
-class RecordingEmbedder:
-    """Records every embedded text; embeds each as the unit vector of `axis`."""
+class RecordingTextEmbedder:
+    """Records every embedded text; embeds the i-th text of a batch as axis i's unit vector."""
 
-    axis: int = 0
     seen: list[str] = field(default_factory=list)
     model: str = "fake-embed"
 
     def embed(self, texts: Sequence[str]) -> EmbeddingBatch:
         self.seen.extend(texts)
-        return EmbeddingBatch([_unit(self.axis) for _ in texts], prompt_tokens=7)
+        return EmbeddingBatch([_unit(i) for i in range(len(texts))], prompt_tokens=7)
 
 
 def test_lexical_query_routes_to_the_lexical_ranking_only(
     engine: Engine,
 ) -> None:
-    embedder = RecordingEmbedder(axis=1)
-    retriever = HybridRetriever(engine, embedder, weights={"lexical": 1.0, "vector": 0})
-    # The standalone French lexical query ("licorne") reaches the FTS ranking; the vector
-    # ranking embeds the original question, never the lexical override.
+    embedder = RecordingTextEmbedder()
+    retriever = HybridRetriever(engine, embedder, weights={"lexical": 0.5, "vector": 1.0})
+    # The standalone French lexical query ("licorne") reaches the FTS ranking; the question
+    # and the French query are embedded together in ONE batched call and fused as two
+    # half-weight vector rankings.
     result = retriever.retrieve(
         "voyageur imaginaire", Filters(), depth=5, lexical_query="licorne administrative"
     )
+    assert embedder.seen == ["voyageur imaginaire", "licorne administrative"]
+    # The French query's vector is the one handed back for reuse by the supplements.
+    assert result.query_vector == _unit(1)
+    assert result.embedding_tokens == 7
+    scores = {c.source_id: c.score for c in result.chunks}
+    # A is rank 1 of the question's vector ranking (axis 0) and rank 2 of the French
+    # vector ranking (axis 1, behind B): 0.5/61 + 0.5/62 — only a half-weight split of
+    # the 1.0 vector weight gives this, a full-weight single ranking would give 1.0/61.
+    assert scores["A"] == pytest.approx(0.5 / 61 + 0.5 / 62)
+    # B is rank 1 of the lexical ranking AND of the French vector ranking, rank 3 of the
+    # question's: 0.5/61 + 0.5/61 + 0.5/63 — so B leads A under the dual fusion.
+    assert scores["B"] == pytest.approx(0.5 / 61 + 0.5 / 61 + 0.5 / 63)
+    assert scores["B"] > scores["A"]
+
+
+def test_case_equivalent_lexical_query_embeds_the_question_once(engine: Engine) -> None:
+    embedder = RecordingTextEmbedder()
+    retriever = HybridRetriever(engine, embedder, weights={"lexical": 0.0, "vector": 1.0})
+    # Whitespace/case-equivalent to the question: no second embedding, full vector weight.
+    result = retriever.retrieve(
+        "voyageur imaginaire", Filters(), depth=5, lexical_query="  Voyageur   IMAGINAIRE "
+    )
     assert embedder.seen == ["voyageur imaginaire"]
+    assert result.query_vector == _unit(0)
+    scores = {c.source_id: c.score for c in result.chunks}
+    # A is rank 1 of the single (full 1.0 weight) vector ranking on axis 0.
+    assert scores["A"] == pytest.approx(1.0 / 61)
+
+
+def test_blank_or_missing_lexical_query_embeds_the_question_once(engine: Engine) -> None:
+    embedder = RecordingTextEmbedder()
+    retriever = HybridRetriever(engine, embedder)
+    retriever.retrieve("voyageur imaginaire", Filters(), depth=5)
+    assert embedder.seen == ["voyageur imaginaire"]
+    blank = RecordingTextEmbedder()
+    blank_retriever = HybridRetriever(engine, blank)
+    result = blank_retriever.retrieve(
+        "voyageur imaginaire", Filters(), depth=5, lexical_query="   "
+    )
+    assert blank.seen == ["voyageur imaginaire"]
+    assert result.query_vector == _unit(0)
+
+
+def test_explicit_query_vector_passthrough_never_re_embeds(engine: Engine) -> None:
+    embedder = RecordingTextEmbedder()
+    retriever = HybridRetriever(engine, embedder)
+    result = retriever.retrieve("voyageur imaginaire", Filters(), depth=5, query_vector=_unit(1))
+    assert embedder.seen == []
+    assert result.embedding_tokens == 0
+    assert result.query_vector == _unit(1)
     assert "B" in {c.source_id for c in result.chunks}
-    # Without the override the lexical side expands the question itself (previous behaviour).
-    plain = retriever.retrieve("voyageur imaginaire", Filters(), depth=5)
-    assert embedder.seen == ["voyageur imaginaire", "voyageur imaginaire"]
-    assert "B" not in {c.source_id for c in plain.chunks}
 
 
 def test_lexical_splits_slashes_prefers_distinct_coverage_and_handles_stopwords(
@@ -209,6 +260,7 @@ def test_lexical_splits_slashes_prefers_distinct_coverage_and_handles_stopwords(
                 ),
             ]
         )
+    _refresh_bm25(migrated_engine)
     retriever = HybridRetriever(
         migrated_engine, AxisEmbedder(axis=0), weights={"lexical": 1.0, "vector": 0}
     )
@@ -304,6 +356,7 @@ def test_journey_stage_boost_reorders_without_filtering(migrated_engine: Engine)
                 _chunk("ARRIVE", "Le voyageur imaginaire arrive en France.", axis=0),
             ]
         )
+    _refresh_bm25(migrated_engine)
     retriever = HybridRetriever(
         migrated_engine, AxisEmbedder(axis=0), weights={"lexical": 1.0, "vector": 0}
     )
@@ -325,3 +378,48 @@ def test_journey_stage_boost_reorders_without_filtering(migrated_engine: Engine)
     assert boosted.chunks[0].source_id == "OFFER"
     plain_scores = {c.source_id: c.score for c in plain.chunks}
     assert boosted.chunks[0].score > plain_scores["OFFER"]
+
+
+def test_bm25_rare_term_outranks_boilerplate_terms(migrated_engine: Engine) -> None:
+    with Session(migrated_engine) as session, session.begin():
+        session.add_all(
+            [
+                _chunk("BOIL1", "Accord général sur le séjour des étrangers.", axis=0),
+                _chunk("BOIL2", "Accord bilatéral et procédure générale.", axis=0),
+                _chunk("BOIL3", "Accord accord accord accord sur les visas.", axis=0),
+                _chunk("RARE", "Disposition relative à l'époux d'un ressortissant.", axis=0),
+            ]
+        )
+    _refresh_bm25(migrated_engine)
+    retriever = HybridRetriever(
+        migrated_engine, AxisEmbedder(axis=0), weights={"lexical": 1.0, "vector": 0}
+    )
+    res = retriever.retrieve("accord époux", Filters(), depth=5)
+    assert [c.source_id for c in res.chunks][:2] == ["RARE", "BOIL3"]
+
+
+def test_bm25_uses_true_term_frequency_saturation(migrated_engine: Engine) -> None:
+    with Session(migrated_engine) as session, session.begin():
+        session.add_all(
+            [
+                _chunk("ONCE", "Le statut salarié demande un contrat.", axis=0),
+                _chunk(
+                    "MANY",
+                    "Le salarié salarié salarié salarié signe un contrat.",
+                    axis=0,
+                ),
+            ]
+        )
+    _refresh_bm25(migrated_engine)
+    with Session(migrated_engine) as session:
+        tfs = {
+            row.chunk_id: row.tf
+            for row in session.scalars(select(ChunkTerm).where(ChunkTerm.lexeme == "salari")).all()
+        }
+    assert tfs["fact_sheet:ONCE:0"] == 1
+    assert tfs["fact_sheet:MANY:0"] == 4
+    retriever = HybridRetriever(
+        migrated_engine, AxisEmbedder(axis=0), weights={"lexical": 1.0, "vector": 0}
+    )
+    res = retriever.retrieve("salarié", Filters(), depth=5)
+    assert [c.source_id for c in res.chunks] == ["MANY", "ONCE"]

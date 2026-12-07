@@ -25,6 +25,9 @@ class Retrieval:
     hits: list[Hit]
     embedding_tokens: int = 0
     """Tokens billed to embed the question (0 when the retriever needs no API call)."""
+    pool_hits: list[Hit] | None = None
+    """The pre-precedence candidate pool (`SearchResult.pool_chunks`), when the pipeline
+    exposes one (hybrid-precedence); used for pool-recall observability."""
 
 
 class Retriever(Protocol):
@@ -126,4 +129,9 @@ class HybridEvalRetriever:
             )
             chunks, tokens = result.chunks, result.embedding_tokens
         hits = [Hit(c.id, c.source_ref, c.score) for c in chunks]
-        return Retrieval(hits=hits, embedding_tokens=tokens)
+        pool_hits = (
+            [Hit(c.id, c.source_ref, c.score) for c in found.pool_chunks]
+            if self.precedence
+            else None
+        )
+        return Retrieval(hits=hits, embedding_tokens=tokens, pool_hits=pool_hits)

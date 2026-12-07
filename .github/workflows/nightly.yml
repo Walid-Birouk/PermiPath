@@ -34,7 +34,7 @@ concurrency:
 jobs:
   ingest-and-eval:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     if: ${{ vars.NIGHTLY_ENABLED == 'true' || github.event_name == 'workflow_dispatch' }}
     env:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
@@ -66,6 +66,11 @@ jobs:
           else
             uv run python -m ingestion run --all
           fi
+
+      - name: Contextualize new or modified chunks
+        if: ${{ inputs.dry_run != true }}
+        working-directory: backend
+        run: uv run python -m ingestion contextualize --workers 2
 
       - name: Embed new or modified chunks
         if: ${{ inputs.dry_run != true }}

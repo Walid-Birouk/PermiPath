@@ -80,7 +80,9 @@ PRECEDENCE_INSTRUCTIONS = {
         "among them. NEVER treat a change of status (changement de statut) into a certificate "
         "the agreement provides (such as salarié under Article 7) as an absent permit, and "
         "never recite unrelated Article 7 / 7 bis categories when the question is about one "
-        "status change."
+        "status change. When a court decision confirms that a CESEDA permit does not apply, "
+        "still open sentence 1 by citing the governing agreement article itself first, and "
+        "cite the court decision only after it as supporting authority."
     ),
     "algerian_procedure": (
         "The question is about an Algerian national and about procedure (where, how, documents, "
@@ -96,7 +98,9 @@ PRECEDENCE_INSTRUCTIONS = {
         "CESEDA or Service-Public source first. Court decisions never lead sentence 1 ahead of "
         "the operative text. Base the answer on the "
         "agreement where it applies and state clearly which text governs. Name only the sources "
-        "you cite."
+        "you cite. Examine the bilateral agreement excerpts — including its residual "
+        "non-impediment clause (article 11) — and the CESEDA/Service-Public excerpts "
+        "side-by-side, and open with whichever text governs the user's case."
     ),
     "moroccan_agreement": (
         "The question is about a Moroccan national. The Franco-Moroccan agreement of 9 October "
@@ -108,7 +112,9 @@ PRECEDENCE_INSTRUCTIONS = {
         "governing CESEDA or Service-Public source first. Court decisions never lead sentence 1 "
         "ahead of the operative text. Base the answer on the "
         "agreement where it applies and state clearly when CESEDA governs instead. Name only the "
-        "sources you cite."
+        "sources you cite. Examine the bilateral agreement excerpts — including its residual "
+        "non-impediment clause (article 9) — and the CESEDA/Service-Public excerpts "
+        "side-by-side, and open with whichever text governs the user's case."
     ),
     "treaty_procedure": (
         "The question is about procedure (where, how, documents, fees) under a bilateral "

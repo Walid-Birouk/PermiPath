@@ -17,8 +17,10 @@ CESEDA sources govern and the decision carries the agreement's factual label so 
 verdicts state the caveat instead of assuming CESEDA applies unchanged. No clause of an unindexed
 agreement is ever stated (AGENTS.md, rule 6).
 
-The topic is `rights` unless the question carries an explicit procedural marker; when in doubt
-a bilateral agreement is presented first, never silently replaced by a CESEDA rule.
+The topic is `rights` unless the question carries an explicit procedural marker — or the
+LLM-extracted `intent_topic` overrides the regex fallback via `decide(topic_override=...)`;
+when in doubt a bilateral agreement is presented first, never silently replaced by a CESEDA
+rule.
 """
 
 import re
@@ -66,9 +68,10 @@ _NON_APPLICABLE_PATTERNS: dict[str, re.Pattern[str]] = {
     "csp_etudiant": re.compile(r"pluriannuel|multi-year|\bcsp\b", re.IGNORECASE),
 }
 
-AGREEMENT_FIRST = ("treaty", "case_law")
+
 GOVERNING_CANDIDATES = 3
 CASE_LAW_CANDIDATES = 2
+PARTIAL_TREATY_CANDIDATES = 20
 """When a bilateral agreement governs, the best chunks of the agreement (`treaty`) and `case_law`
 are retrieved separately and merged, so neither crowds out the other and both are in the pool even
 when the hybrid ranking misses them."""
@@ -85,6 +88,7 @@ class RegimeSpec(BaseModel):
     treaty_source_ids: tuple[str, ...] = ()
     non_applicable_permits: tuple[str, ...] = ()
     notice_key: str | None = None
+    residual_clause_source_id: str | None = None
 
 
 class RegimesConfig(BaseModel):
@@ -197,7 +201,11 @@ def decide(
     *,
     regime_id: str | None = None,
     nationality_iso: str | None = None,
+    topic_override: Topic | None = None,
 ) -> PrecedenceDecision:
+    """`topic_override` (the LLM-extracted `intent_topic`) replaces the regex `topic_of`
+    fallback; a complete-exclusivity `non_applicable_permits` question still forces
+    `"rights"` so an absent CESEDA permit is answered from the agreement."""
     resolved_id = (
         regime_id if regime_id is not None else ("algerian_1968" if algerian else "general")
     )
@@ -218,7 +226,7 @@ def decide(
     non_applicable = regime.exclusivity == "complete" and _asks_non_applicable_permit(
         question, regime
     )
-    topic: Topic = "rights" if non_applicable else topic_of(question)
+    topic: Topic = "rights" if non_applicable else (topic_override or topic_of(question))
     if regime.exclusivity in ("complete", "partial"):
         governing: Governing = "agreement" if topic == "rights" else "general"
         return PrecedenceDecision(
@@ -238,9 +246,11 @@ def _priority(chunk: Ranked, decision: PrecedenceDecision) -> int:
         return 0
     scope = decision.nationality_scope
     if decision.governing == "agreement":
-        if chunk.source_type in AGREEMENT_FIRST:
+        if chunk.source_type == "treaty":
             return 0
-        return 1 if chunk.nationality_scope == scope else 2
+        if chunk.source_type == "case_law":
+            return 1
+        return 2 if chunk.nationality_scope == scope else 3
     if decision.regime_id == "eu_eea_swiss":
         if chunk.source_type == "eu_directive" or chunk.nationality_scope == scope:
             return 0

@@ -236,3 +236,95 @@ Read: the expanded corpus lifts `recall@5`, `ndcg@10` and `mrr` at the cost of o
 latency regression the larger index exposed (p50 back to 357.5 ms, 4.3x below the
 BEFORE baseline and 5.3x below the expanded-index pre-fix), with bit-for-bit identical
 rankings across all 50 items.
+
+### PR 1 runtime & precedence retrieval on `golden_v2` (2026-12-07, D-038)
+
+Suite: `golden_v2` (50 items, 42 scored, 12 precedence), `hybrid-precedence` pipeline,
+`depth = 20`, 1,621 chunks. PR 1 excludes non-document `tool:*` refs from document-retrieval
+scoring in `evals/run_evals.py` (`tool_verification` `recall@5` rises from `0.458` to
+`0.750`), applies `MAX_PER_TREATY = 3`, strict `treaty > case_law` priority, and balanced
+dual-bucket partial-regime selection (`4` treaty slots with static residual clause +
+`depth - 4` general slots).
+
+| Metric | Step B | PR 1 | Delta |
+|---|---|---|---|
+| Source recall@5 | 0.7262 | **0.8056** | +0.0794 |
+| Source recall@10 | 0.7897 | **0.8571** | +0.0674 |
+| Source recall@20 | — | **0.8889** | — |
+| Pool recall@20 | — | **0.9008** | — |
+| nDCG@10 | 0.7037 | **0.7461** | +0.0424 |
+| MRR | 0.7885 | **0.7901** | +0.0016 |
+| Right source wins | 0.8333 (10/12) | **0.9167** (11/12) | +0.0834 |
+| Latency p50 (ms) | 357.5 | **298.5** | -59.0 |
+| Latency p95 (ms) | 942.6 | **636.9** | -305.7 |
+
+Regression & live verification checks:
+- `golden` v1 (33 items, 25 scored, 7 precedence): `recall@5 0.8267`, `recall@10 0.8800`,
+  `recall@20 0.8800`, `pool_recall@20 0.9000`, `mrr 0.8867`, `right_source_wins 1.0000` (7/7),
+  zero regressions vs prior baseline.
+- Targeted live agent slice (`v2_020`, `v2_027`–`v2_032` + `v2_032` `intent_topic` check):
+  `7/7` `correct`, `1.000` `expected_source_cited`, `0.000` `removed_sentence_rate`; `v2_031`
+  (`article-7` before `CETATEXT000053612496`) and `v2_032` (`article-7-bis` first) both
+  flipped to `governing_first = True`.
+
+Read: runtime/precedence cleanup lifts `golden_v2` recall@5 by +7.9 pt, recall@10 by
++6.7 pt, and `right_source_wins` to 11/12 while cutting p95 latency by 32%, with
+`v2_030`'s remaining `F2209` English/lay-French vocabulary gap isolated for contextual
+enrichment and Okapi BM25 in PR 2.
+
+### PR 2 Contextual Retrieval & Pure-SQL Okapi BM25 on `golden_v2` (2026-12-07, D-039)
+
+Suite: `golden_v2` (50 items, 42 scored, 12 precedence), `hybrid-precedence` pipeline,
+`depth = 20`, 1,621 chunks enriched with `search_context` prefixes (`mistral-small-2506`)
+and re-embedded (`mistral-embed`), using Pure-SQL Okapi BM25 (`k1 = 1.2`, `b = 0.4`,
+weights `lexical = 0.8` / `vector = 1.0`).
+
+#### Isolated retrieval (`evals.run_evals`)
+
+| Metric | Step B | PR 1 | PR 2 | Delta (PR 1 → PR 2) |
+|---|---|---|---|---|
+| Source recall@5 | 0.7262 | 0.8056 | **0.8095** | +0.0039 |
+| Source recall@10 | 0.7897 | 0.8571 | **0.8849** | **+0.0278** |
+| Source recall@20 | — | **0.8889** | 0.8849 | -0.0040 |
+| Pool recall@all | — | 0.9008 | **0.9087** | +0.0079 |
+| nDCG@10 | 0.7037 | 0.7461 | **0.7611** | **+0.0150** |
+| MRR | 0.7885 | 0.7901 | **0.8044** | **+0.0143** |
+| Right source wins | 0.8333 (10/12) | **0.9167** (11/12) | **0.9167** (11/12) | 0.0000 |
+| Latency p50 (ms) | 357.5 | 298.5 | **280.3** | -18.2 |
+| Latency p95 (ms) | 942.6 | **636.9** | 656.0 | +19.1 |
+
+`golden` v1 (33 items, 25 scored, 7 precedence): `recall@5 0.8067`, `recall@10 0.8800`,
+`recall@20 0.8800`, `pool_recall@all 0.8800`, `ndcg@10 0.8005` (`+0.0046` vs PR 1),
+`mrr 0.8747`, `right_source_wins 1.0000` (7/7), `p50 256.8 ms` (`-32.2 ms`), `p95 388.5 ms`
+(`-498.5 ms`).
+
+A/B check on the 6 remaining EN→FR `_TERM_EXPANSIONS`: disabling them regressed
+`golden_v2` (`recall@10 0.8849 -> 0.8730`, `ndcg@10 0.7611 -> 0.7465`,
+`mrr 0.8044 -> 0.7825`) and `golden` v1 (`recall@5 0.8067 -> 0.7867`,
+`ndcg@10 0.8005 -> 0.7847`), so all 6 remain active.
+
+#### Full 50-item judged `golden_v2` agent evaluation (`evals.agent`)
+
+Judged offline with `mistral-large-4-0` across all 41 answered items (`261/264`
+sentences supported, `0` unjudged, `0` judge API tokens):
+
+| Metric | Phase 1 (1,315 chunks) | PR 2 (1,621 chunks) | Delta |
+|---|---|---|---|
+| Behaviour accuracy | **1.000** (50/50) | 0.980 (49/50) | -0.020 (`v2_024` abstain) |
+| Expected source cited | 0.976 (41/42) | **1.000** (41/41) | **+0.024** |
+| Faithfulness | **0.989** (42 items) | **0.989** (261/264, 41 items) | 0.000 |
+| Key-fact figure recall | **0.805** | 0.797 | -0.008 |
+| Citation precision | **0.596** | 0.581 | -0.015 |
+| Governing source cited first | **0.833** (10/12) | **0.833** (10/12) | 0.000 |
+| Removed sentence rate | 0.028 | **0.022** | **-0.006** |
+| Follow-up voice | **1.000** (0 violations) | **1.000** (0 violations) | 0.000 |
+| Latency p50 / p95 (ms) | 4,299.15 / 7,125.8 | **4,093.05 / 6,408.7** | **-206.1 / -717.1** |
+
+Unsupported sentences (`3/264`): `v2_032` s6, `v2_033` s1, `v2_034` s5.
+
+Read: Contextual Retrieval + calibrated Okapi BM25 adds `+2.8 pt` `recall@10`, `+1.5 pt`
+`ndcg@10`, and `+1.4 pt` `mrr` over PR 1 (`+9.5 pt` `recall@10` over Step B) while lifting
+agent `expected_source_cited` to `100%` (`41/41`) at identical `0.989` faithfulness and
+faster latency; `v2_024`'s `abstain` stems from `F2728` saturating 19/20 slots at the
+agent's `depth = 10` pre-diversification fetch (`depth * 2 = 20`).
+

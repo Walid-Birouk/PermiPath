@@ -1,11 +1,7 @@
-"""Compiled-SQL checks for the lexical ranking — no database required.
+"""Compiled-SQL checks for the Okapi BM25 lexical ranking — no database required.
 
-`HybridRetriever._lexical` builds the `q` CTE and must reference `q.arr` through a
-scalar subquery in the `ORDER BY` matched-terms count: PostgreSQL 12+ inlines a CTE
-that is referenced exactly once, so a direct column reference would push
-`to_tsvector(question)` into the per-row `ORDER BY` subplan and re-evaluate it for
-every candidate row. The scalar subquery gives the CTE a second reference site and
-keeps it materialized.
+`HybridRetriever._lexical` builds the `q` CTE and evaluates `q.arr` through a scalar
+subquery for an InitPlan lookup against `chunk_terms`, `term_idf`, and `doc_stats`.
 """
 
 import re
@@ -28,15 +24,15 @@ def _lexical_sql(question: str) -> str:
     return re.sub(r"\s+", " ", str(compiled))
 
 
-def test_lexical_matched_terms_uses_scalar_subquery_over_cte() -> None:
+def test_lexical_bm25_uses_scalar_subquery_and_stats_tables() -> None:
     sql = _lexical_sql("carte de séjour étudiant")
-    # The scalar subquery keeps `q` referenced twice, so PostgreSQL cannot inline it
-    # into the ORDER BY subplan and re-evaluate to_tsvector(question) per row.
     assert "(SELECT q.arr FROM q)" in sql
     assert "CAST((SELECT q.arr FROM q) AS TEXT[])" in sql
-    # The full-text query ORs the stemmed terms of the question.
-    assert "to_tsquery(CAST('french' AS REGCONFIG)" in sql
-    assert "' | '" in sql
+    assert "JOIN chunk_terms ON chunk_terms.chunk_id = chunks.id" in sql
+    assert "LEFT OUTER JOIN term_idf ON term_idf.lexeme = chunk_terms.lexeme" in sql
+    assert "SELECT doc_stats.avg_len FROM doc_stats" in sql
+    assert "GROUP BY chunks.id ORDER BY" in sql
+    assert "DESC, chunks.id" in sql
 
 
 def test_lexical_splits_slashes_before_stemming() -> None:

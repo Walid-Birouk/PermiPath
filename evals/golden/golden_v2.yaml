@@ -403,16 +403,16 @@ items:
     nationality: any
     expected_behaviour: answer
     origin: "Drafted for held-out golden v2 (Phase 2 Talent famille coverage)"
-    notes: "Source F16922 already indexed; confirm 'Talent (famille)' section is included in indexed chunks."
+    notes: "F35792 (Carte de séjour pluriannuelle « talent-famille », indexed in D-037) is the dedicated sheet covering simplified « famille accompagnante », duration parity and full work authorization; F16922 only has a brief trailing cross-reference paragraph."
     must_cite:
-      - "fact_sheet:F16922"
+      - "fact_sheet:F35792"
     winning_source: null
     key_facts:
       - "Oui : le conjoint majeur et les enfants mineurs du titulaire d'une carte « talent » bénéficient de la procédure simplifiée « famille accompagnante » sans passer par le regroupement familial."
       - "Le conjoint reçoit de plein droit une carte de séjour pluriannuelle « talent (famille) » de même durée que celle du titulaire principal."
       - "La carte « talent (famille) » autorise le conjoint à exercer toute activité professionnelle en France."
     verified_by: Walid
-    verified_at: 2026-12-03
+    verified_at: 2026-12-07
   - id: v2_021
     question: "Quelles conditions de durée de séjour et de ressources sont exigées pour un regroupement familial en France ?"
     lang: fr
