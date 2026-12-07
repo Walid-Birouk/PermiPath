@@ -3,7 +3,7 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --background: #fbfcfe;
+  --background: #ffffff;
   --foreground: #1f1f1f;
 }
 
@@ -90,9 +90,10 @@ button:disabled,
 }
 
 /* ------------------------------------------------------------------ */
-/* French tricolor aurora backdrop                                     */
-/* Luminous, airy mesh: soft blue / pearl white / soft red blobs with  */
-/* heavy blur and a slow calm drift while idle.                        */
+/* French tricolor atmospheric backdrop                                 */
+/* The upper ~60% of the viewport stays pure crisp white (light) or    */
+/* deep obsidian (dark); a soft luminous glow rises only from the      */
+/* bottom edge behind the composer.                                    */
 /* ------------------------------------------------------------------ */
 
 @keyframes flag-drift-a {
@@ -135,38 +136,86 @@ button:disabled,
   transition: opacity 0.6s ease;
 }
 
+/* Soft bottom scrim: the only hint of color above the fold, fading out
+   before mid-viewport so thread text stays crisp. Sits on ::after so the
+   blob children and pointer-events-none are untouched. */
+.flag-backdrop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    to top,
+    rgba(147, 197, 253, 0.34) 0%,
+    rgba(191, 219, 254, 0.14) 22%,
+    transparent 46%
+  );
+}
+
+.dark .flag-backdrop::after {
+  background: linear-gradient(
+    to top,
+    rgba(37, 99, 235, 0.22) 0%,
+    rgba(30, 58, 138, 0.1) 22%,
+    transparent 44%
+  );
+}
+
 /* Subtler presence behind an active thread */
 .flag-backdrop[data-active="true"] {
-  opacity: 0.55;
+  opacity: 0.25;
 }
 
 .flag-blob {
   position: absolute;
   border-radius: 9999px;
-  filter: blur(110px);
   pointer-events: none;
   will-change: transform, filter;
   transition: filter 0.8s ease;
 }
 
-/* Blue de France — strong enough to read on the near-white light canvas */
+/* Sky cobalt, bottom-left/center. Unlayered rules override the Tailwind
+   placement utilities set on the blob elements. */
 .flag-blob-a {
-  background: radial-gradient(closest-side, rgba(37, 99, 235, 0.25), transparent);
+  top: auto;
+  bottom: -11rem;
+  background: radial-gradient(
+    closest-side,
+    rgba(59, 130, 246, 0.26),
+    rgba(96, 165, 250, 0.1) 55%,
+    transparent
+  );
+  filter: blur(80px);
   animation: flag-drift-a 24s ease-in-out infinite;
 }
 
-/* Pearl white center highlight — keeps text 100% crisp. Pure white is
-   invisible on the light canvas, so light mode uses a soft pearl-slate wash
-   instead (dark mode keeps a dimmer slate glow). */
+/* Luminous sky pearl, bottom-center */
 .flag-blob-b {
-  background: radial-gradient(closest-side, rgba(148, 163, 184, 0.3), transparent);
+  top: auto;
+  bottom: -12rem;
+  left: calc(50% - 15rem);
+  background: radial-gradient(
+    closest-side,
+    rgba(147, 197, 253, 0.3),
+    rgba(224, 242, 254, 0.12) 55%,
+    transparent
+  );
+  filter: blur(84px);
   animation: flag-drift-b 26s ease-in-out infinite;
   animation-delay: -8s;
 }
 
-/* Rouge de France */
+/* Sky with a whisper of French rose at the edge, bottom-right */
 .flag-blob-c {
-  background: radial-gradient(closest-side, rgba(225, 29, 72, 0.18), transparent);
+  top: auto;
+  bottom: -11rem;
+  background: radial-gradient(
+    closest-side,
+    rgba(56, 189, 248, 0.2),
+    rgba(244, 63, 94, 0.06) 70%,
+    transparent
+  );
+  filter: blur(76px);
   animation: flag-drift-c 22s ease-in-out infinite;
   animation-delay: -15s;
 }
@@ -174,7 +223,7 @@ button:disabled,
 /* Thinking state: accelerate the drift and gently boost the glow so the
    background feels alive while the model is working */
 .flag-backdrop[data-thinking="true"] .flag-blob {
-  filter: blur(110px) saturate(1.3) brightness(1.1);
+  filter: blur(84px) saturate(1.3) brightness(1.1);
 }
 .flag-backdrop[data-thinking="true"] .flag-blob-a {
   animation-duration: 6s;
@@ -187,15 +236,25 @@ button:disabled,
 }
 
 .dark .flag-blob-a {
-  background: radial-gradient(closest-side, rgba(37, 99, 235, 0.2), transparent);
+  background: radial-gradient(
+    closest-side,
+    rgba(59, 130, 246, 0.2),
+    rgba(96, 165, 250, 0.08) 55%,
+    transparent
+  );
 }
 
 .dark .flag-blob-b {
-  background: radial-gradient(closest-side, rgba(148, 163, 184, 0.1), transparent);
+  background: radial-gradient(closest-side, rgba(14, 165, 233, 0.12), transparent);
 }
 
 .dark .flag-blob-c {
-  background: radial-gradient(closest-side, rgba(225, 29, 72, 0.13), transparent);
+  background: radial-gradient(
+    closest-side,
+    rgba(56, 189, 248, 0.16),
+    rgba(225, 29, 72, 0.06) 70%,
+    transparent
+  );
 }
 
 /* ------------------------------------------------------------------ */

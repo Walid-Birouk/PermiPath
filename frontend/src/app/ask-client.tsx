@@ -23,7 +23,9 @@ import { LocationPicker } from "./location-picker";
 import { ThemeToggle } from "./theme-toggle";
 import { ContextPatch, ThreadTurn, TurnCard } from "./turn-card";
 import { BrandMark } from "../components/brand-mark";
+import { LangToggle } from "../components/lang-toggle";
 import { ModeSwitcher } from "../components/mode-switcher";
+import { ModelSwitcher } from "../components/model-switcher";
 import { SourcesPill } from "../components/sources-pill";
 import { Select } from "../components/ui/select";
 
@@ -89,6 +91,76 @@ function officeKey(office: LocalOffice | null | undefined): string | null {
 
 interface AskClientProps {
   statusSlot: ReactNode;
+}
+
+/** Monochrome stroke icon for a borderless starter row. */
+function ExampleIcon({ name }: { name: StarterExample["icon"] }) {
+  const cls =
+    "h-4 w-4 shrink-0 text-zinc-400 transition-colors group-hover:text-[#1A56DB] dark:text-zinc-500 dark:group-hover:text-[#8AB4F8]";
+  const common = {
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.8,
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const,
+    className: cls,
+    "aria-hidden": true as const,
+  };
+  switch (name) {
+    case "briefcase":
+      return (
+        <svg {...common}>
+          <rect x="3" y="7" width="18" height="13" rx="2.5" />
+          <path d="M8.5 7V5.5A2.5 2.5 0 0 1 11 3h2a2.5 2.5 0 0 1 2.5 2.5V7" />
+          <path d="M3 12.5h18" />
+        </svg>
+      );
+    case "family":
+      return (
+        <svg {...common}>
+          <circle cx="9" cy="8" r="3.2" />
+          <path d="M3.5 19.5c.7-3 2.9-4.7 5.5-4.7s4.8 1.7 5.5 4.7" />
+          <path d="M15.5 5.4a3.2 3.2 0 0 1 0 5.9" />
+          <path d="M17.5 15.1c1.7.7 2.8 2.1 3.2 4.4" />
+        </svg>
+      );
+    case "scale":
+      return (
+        <svg {...common}>
+          <path d="M12 4v16" />
+          <path d="M8 20h8" />
+          <path d="M4 7h16" />
+          <path d="m6.5 7-2.8 6a3 3 0 0 0 5.6 0L6.5 7Z" />
+          <path d="m17.5 7-2.8 6a3 3 0 0 0 5.6 0l-2.8-6Z" />
+        </svg>
+      );
+    case "treaty":
+      return (
+        <svg {...common}>
+          <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+          <path d="M14 3v5h5" />
+          <path d="M9 13h6" />
+          <path d="M9 16.5h6" />
+        </svg>
+      );
+    case "graduation":
+      return (
+        <svg {...common}>
+          <path d="m2.5 9 9.5-4.5L21.5 9 12 13.5z" />
+          <path d="M6.5 11.2V15c0 1.7 2.5 3 5.5 3s5.5-1.3 5.5-3v-3.8" />
+          <path d="M21.5 9v5" />
+        </svg>
+      );
+    case "residence":
+      return (
+        <svg {...common}>
+          <path d="m3.5 10.5 8.5-7 8.5 7" />
+          <path d="M5.5 9v11h13V9" />
+          <path d="M10 20v-5.5h4V20" />
+        </svg>
+      );
+  }
 }
 
 export function AskClient({ statusSlot }: AskClientProps) {
@@ -522,9 +594,9 @@ export function AskClient({ statusSlot }: AskClientProps) {
           </p>
         )}
 
-        {/* Two-row composer: full-width input on top, model picker (left) and send
-            button (right) on a bottom action bar — the textarea is never crushed,
-            even on narrow screens */}
+        {/* Two-row composer: full-width input on top, character counter and send
+            button on a bottom action bar — the textarea is never crushed, even on
+            narrow screens. Model selection lives in the header ModelSwitcher. */}
         <div className="px-3 pt-3">
           <textarea
             ref={textareaRef}
@@ -544,42 +616,9 @@ export function AskClient({ statusSlot }: AskClientProps) {
         </div>
 
         <div className="flex items-center gap-1.5 px-3 pb-2">
-          <div className="mr-auto shrink-0" title={t.modelHint}>
-            <Select
-              value={model}
-              size="sm"
-              className="w-fit"
-              ariaLabel={t.modelLabel}
-              disabled={isBusy}
-              options={MODELS.map((m) => ({ value: m, label: t.modelOptions[m] }))}
-              onChange={(next) => setModel(next as ModelId)}
-            />
-          </div>
-          <Link
-            href="/metrics#model-benchmark"
-            aria-label={t.modelWhyTitle}
-            title={t.modelWhyTitle}
-            className="mr-auto flex shrink-0 items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-600 transition-colors hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 dark:border-zinc-700 dark:bg-zinc-800/60 dark:text-zinc-400 dark:hover:border-blue-800 dark:hover:bg-blue-950/40 dark:hover:text-blue-300"
-          >
-            <svg
-              width="12"
-              height="12"
-              viewBox="0 0 12 12"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1"
-              aria-hidden="true"
-            >
-              <circle cx="6" cy="6" r="5" />
-              <path d="M6 5.4v3" strokeLinecap="round" />
-              <circle cx="6" cy="3.7" r="0.15" fill="currentColor" stroke="none" />
-            </svg>
-            {t.modelWhy}
-          </Link>
-
           {trimmedLength > 800 && (
             <span
-              className={`shrink-0 font-mono text-[11px] ${
+              className={`mr-auto shrink-0 font-mono text-[11px] ${
                 trimmedLength > 1000
                   ? "text-red-600 dark:text-red-400"
                   : "text-[#5F6368] dark:text-zinc-500"
@@ -592,7 +631,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
             type="submit"
             disabled={isBusy || trimmedLength < 5 || trimmedLength > 1000}
             aria-label={t.askButton}
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#1A56DB] text-white shadow-xs transition-all hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:bg-black/[0.06] disabled:text-[#5F6368] dark:disabled:bg-zinc-800 dark:disabled:text-zinc-600"
+            className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#1A56DB] text-white shadow-xs transition-all hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:bg-black/[0.06] disabled:text-[#5F6368] dark:disabled:bg-zinc-800 dark:disabled:text-zinc-600 ${trimmedLength > 800 ? "" : "ml-auto"}`}
           >
               {isBusy ? (
                 <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/40 border-t-white" />
@@ -619,7 +658,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
   }
 
   return (
-    <div className="flex min-h-screen bg-background text-foreground">
+    <div className="flex h-dvh overflow-hidden bg-background text-foreground">
       {/* Mobile sidebar backdrop */}
       {sidebarOpen && (
         <button
@@ -673,6 +712,16 @@ export function AskClient({ statusSlot }: AskClientProps) {
               ⌘K
             </kbd>
           </button>
+        </div>
+
+        {/* Mobile-only mode / model / language controls — on desktop these live
+            borderless in the header, so they are hidden here at md and up */}
+        <div className="flex flex-col gap-1.5 px-3 pb-3 md:hidden">
+          <ModeSwitcher lang={lang} variant="drawer" />
+          <div className="flex items-center justify-between px-1.5 pt-1">
+            <ModelSwitcher lang={lang} model={model} onModelChange={setModel} disabled={isBusy} />
+            <LangToggle lang={lang} onChange={setLang} />
+          </div>
         </div>
 
         {/* Collapsible context section */}
@@ -951,14 +1000,16 @@ export function AskClient({ statusSlot }: AskClientProps) {
           <div className="flag-blob flag-blob-b top-[30%] left-[45%] h-[30rem] w-[30rem]" />
           <div className="flag-blob flag-blob-c -bottom-40 -right-40 h-[36rem] w-[36rem]" />
         </div>
-        {/* Minimal Top Utility Bar — frosted so scrolled content never collides with it */}
-        <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-black/[0.06] bg-background/90 px-4 backdrop-blur-md sm:px-6 dark:border-zinc-800/80">
-          <div className="flex min-w-0 items-center gap-2.5">
+        {/* Quiet borderless top bar — no divider, no boxed widgets. On mobile the
+            wordmark lives here (the sidebar is a drawer); mode, model and language
+            controls move into the drawer, on desktop they stay borderless here. */}
+        <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-3 bg-background/90 px-4 backdrop-blur-md sm:px-6">
+          <div className="flex min-w-0 items-center gap-2">
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}
               aria-label="Open menu"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-black/[0.07] bg-white/80 text-[#5F6368] hover:bg-black/[0.04] md:hidden dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-full text-[#5F6368] transition-colors hover:bg-black/[0.045] md:hidden dark:text-zinc-300 dark:hover:bg-white/[0.07]"
             >
               <svg
                 xmlns="http://www.w3.org/2000/svg"
@@ -976,6 +1027,12 @@ export function AskClient({ statusSlot }: AskClientProps) {
                 <line x1="4" x2="20" y1="18" y2="18" />
               </svg>
             </button>
+            <span className="flex items-center gap-2 md:hidden">
+              <BrandMark size={22} />
+              <span className="text-[15px] font-semibold tracking-tight text-[#1F1F1F] dark:text-zinc-50">
+                PermiPath
+              </span>
+            </span>
             {activeThread && (
               <span className="truncate text-sm font-medium text-[#1F1F1F] dark:text-zinc-300">
                 {activeThread.title}
@@ -983,103 +1040,95 @@ export function AskClient({ statusSlot }: AskClientProps) {
             )}
           </div>
 
-          <ModeSwitcher lang={lang} />
+          <div className="hidden md:block">
+            <ModeSwitcher lang={lang} />
+          </div>
 
-          <div className="flex items-center gap-2">
-            {activeThread && (
-              <button
-                type="button"
-                onClick={startNewThread}
-                className="hidden rounded-lg border border-black/[0.07] bg-white/80 px-2.5 py-1.5 text-xs font-medium text-[#1F1F1F] transition-colors hover:bg-black/[0.04] sm:inline-flex dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
-              >
-                + {t.newThread}
-              </button>
-            )}
-            <div
-              role="group"
-              aria-label="Language"
-              className="inline-flex rounded-lg border border-black/[0.07] bg-black/[0.03] p-0.5 dark:border-zinc-800 dark:bg-zinc-900"
-            >
-              {(["fr", "en"] as const).map((code) => (
-                <button
-                  key={code}
-                  type="button"
-                  onClick={() => setLang(code)}
-                  aria-pressed={lang === code}
-                  className={`rounded-md px-2.5 py-1 text-xs font-semibold uppercase transition-colors ${
-                    lang === code
-                      ? "bg-white text-[#1F1F1F] shadow-xs dark:bg-zinc-800 dark:text-zinc-50"
-                      : "text-[#5F6368] hover:text-[#1F1F1F] dark:text-zinc-400 dark:hover:text-zinc-100"
-                  }`}
-                >
-                  {code}
-                </button>
-              ))}
+          <div className="flex items-center gap-1">
+            <div className="hidden items-center gap-1 md:flex">
+              <ModelSwitcher
+                lang={lang}
+                model={model}
+                onModelChange={setModel}
+                disabled={isBusy}
+                align="right"
+              />
+              <LangToggle lang={lang} onChange={setLang} />
             </div>
             <ThemeToggle />
           </div>
         </header>
 
-        {/* Home / Empty State (Centered Perplexity Search) */}
+        {/* Home / Empty State: viewport-locked (h-dvh), the middle column scrolls
+            only if it overflows, and the composer is docked at the bottom */}
         {!activeThread ? (
-          <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center gap-8 px-4 py-12 sm:px-6 sm:py-16">
-            <div className="relative flex flex-col gap-8">
-            <div className="flex flex-col items-center gap-3 text-center">
-              <h1 className="max-w-2xl text-[28px] font-medium tracking-[-0.02em] text-[#1F1F1F] sm:text-4xl dark:text-zinc-50">
-                {t.heroTitle}
-              </h1>
-              <p className="max-w-xl text-sm leading-relaxed text-[#5F6368] sm:text-[15px] dark:text-zinc-400">
-                {t.tagline}
-              </p>
-            </div>
+          <>
+            <main className="min-h-0 flex-1 overflow-y-auto">
+              <div className="m-auto flex w-full max-w-3xl flex-col gap-8 px-4 py-10 sm:px-6 sm:py-12">
+                <div className="flex flex-col items-center gap-2.5 text-center">
+                  <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-[#5F6368] dark:text-zinc-500">
+                    {t.heroCaption}
+                  </p>
+                  <h1 className="max-w-2xl text-[28px] font-medium tracking-[-0.02em] text-[#1F1F1F] sm:text-4xl dark:text-zinc-50">
+                    {t.heroTitle}
+                  </h1>
+                  <p className="hidden max-w-xl text-sm leading-relaxed text-[#5F6368] sm:block sm:text-[15px] dark:text-zinc-400">
+                    {t.tagline}
+                  </p>
+                </div>
 
-            <div className="flex flex-col gap-2">
-              {renderComposer("hero")}
-            </div>
-
-            <section className="flex flex-col gap-2.5" aria-label={t.examplesLabel}>
-              <h2 className="text-center text-[11px] font-semibold uppercase tracking-wider text-[#5F6368] dark:text-zinc-500">
-                {t.examplesLabel}
-              </h2>
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                {t.examples.map((ex) => (
-                  <button
-                    key={ex.question}
-                    type="button"
-                    onClick={() => handlePickExample(ex)}
-                    className="group flex flex-col justify-between gap-2 rounded-2xl border border-black/[0.06] bg-white/65 px-4 py-3 text-left backdrop-blur-md transition-all hover:-translate-y-0.5 hover:bg-white/95 hover:shadow-md dark:border-zinc-800 dark:bg-zinc-900/60 dark:hover:bg-zinc-900"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold text-[#1A56DB] dark:text-[#8AB4F8]">
-                        {ex.category}
-                      </span>
-                      <span
-                        className="text-xs text-black/[0.2] transition-transform group-hover:translate-x-0.5 group-hover:text-[#1A56DB] dark:text-zinc-600 dark:group-hover:text-[#8AB4F8]"
-                        aria-hidden="true"
+                {/* Borderless starter rows: icon + one-line label, no cards, no
+                    section heading */}
+                <section aria-label={t.examplesLabel}>
+                  <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+                    {t.examples.map((ex) => (
+                      <button
+                        key={ex.question}
+                        type="button"
+                        onClick={() => handlePickExample(ex)}
+                        className="group flex items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
                       >
-                        →
-                      </span>
-                    </div>
-                    <span className="text-xs leading-relaxed text-[#5F6368] group-hover:text-[#1F1F1F] dark:text-zinc-300 dark:group-hover:text-zinc-50">
-                      {ex.question}
-                    </span>
-                  </button>
-                ))}
+                        <ExampleIcon name={ex.icon} />
+                        <span className="truncate text-sm text-[#1F1F1F]/80 transition-colors group-hover:text-[#1F1F1F] dark:text-zinc-300 dark:group-hover:text-zinc-50">
+                          {ex.short}
+                        </span>
+                        <span
+                          className="ml-auto shrink-0 text-xs text-black/[0.2] transition-transform group-hover:translate-x-0.5 group-hover:text-[#1A56DB] dark:text-zinc-600 dark:group-hover:text-[#8AB4F8]"
+                          aria-hidden="true"
+                        >
+                          →
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+
+                {/* Static trust strip: the 5 public data sources, centered below
+                    the starter rows */}
+                <div className="flex justify-center">
+                  <SourcesPill lang={lang} />
+                </div>
               </div>
-            </section>
+            </main>
 
-            {/* Static trust strip: the 5 public data sources, centered below the
-                starter cards, above the licence footer. */}
-            <div className="flex justify-center">
-              <SourcesPill lang={lang} />
+            {/* Bottom-docked composer on the empty state too (Gemini-style) */}
+            <div className="relative z-20 shrink-0 px-4 pt-2 pb-3 sm:px-6">
+              <div
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-background via-background/85 to-transparent"
+                aria-hidden="true"
+              />
+              <div className="relative mx-auto flex w-full max-w-3xl flex-col gap-1.5">
+                {renderComposer("hero")}
+                <p className="text-center text-[11px] text-[#5F6368] dark:text-zinc-500">
+                  {t.licenceFooter}
+                </p>
+              </div>
             </div>
-
-            </div>
-          </main>
+          </>
         ) : (
           /* Active Multi-Turn Thread View */
           <>
-            <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-8 px-4 pt-8 pb-12 sm:px-6">
+            <main className="mx-auto flex w-full max-w-3xl min-h-0 flex-1 flex-col gap-8 overflow-y-auto px-4 pt-8 pb-6 sm:px-6">
               {activeThread.turns.map((turn, idx) => {
                 const currentKey = officeKey(turn.response?.local_office);
                 return (
@@ -1103,9 +1152,9 @@ export function AskClient({ statusSlot }: AskClientProps) {
               <div ref={threadEndRef} />
             </main>
 
-            {/* Floating bottom composer (Gemini-style): a compact centered bar,
+            {/* Bottom-docked composer (Gemini-style): a compact centered bar,
                 not a full-width strip */}
-            <div className="sticky bottom-0 z-20 px-4 pt-2 pb-3 sm:px-6">
+            <div className="relative z-20 shrink-0 px-4 pt-2 pb-3 sm:px-6">
               <div
                 className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-background via-background/85 to-transparent"
                 aria-hidden="true"
@@ -1120,12 +1169,6 @@ export function AskClient({ statusSlot }: AskClientProps) {
           </>
         )}
 
-        {/* Footer on Home View */}
-        {!activeThread && (
-          <footer className="relative px-4 py-4 text-center text-xs text-[#5F6368] dark:text-zinc-500">
-            {t.licenceFooter}
-          </footer>
-        )}
       </div>
     </div>
   );
