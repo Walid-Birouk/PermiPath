@@ -23,6 +23,10 @@ on:
         description: "Dry run (load and chunk without writing to the database or embedding)"
         type: boolean
         default: false
+      skip_ingest:
+        description: "Skip source ingestion (avoids PISTE calls; runs migrations, contextualize, embed, and evals)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -59,6 +63,7 @@ jobs:
         run: uv run alembic upgrade head
 
       - name: Ingest official sources
+        if: ${{ inputs.skip_ingest != true }}
         working-directory: backend
         run: |
           if [ "${{ inputs.dry_run }}" = "true" ]; then
