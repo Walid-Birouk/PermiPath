@@ -414,9 +414,7 @@ def test_bm25_uses_true_term_frequency_saturation(migrated_engine: Engine) -> No
     with Session(migrated_engine) as session:
         tfs = {
             row.chunk_id: row.tf
-            for row in session.scalars(
-                select(ChunkTerm).where(ChunkTerm.lexeme == "salari")
-            ).all()
+            for row in session.scalars(select(ChunkTerm).where(ChunkTerm.lexeme == "salari")).all()
         }
     assert tfs["fact_sheet:ONCE:0"] == 1
     assert tfs["fact_sheet:MANY:0"] == 4

@@ -345,9 +345,7 @@ class HybridRetriever:
         k1 = float(self.bm25_k1)
         b = float(self.bm25_b)
         bm25 = func.sum(
-            idf_expr
-            * (tf_expr * (k1 + 1.0))
-            / (tf_expr + k1 * (1.0 - b + b * dl_expr / avg_dl))
+            idf_expr * (tf_expr * (k1 + 1.0)) / (tf_expr + k1 * (1.0 - b + b * dl_expr / avg_dl))
         )
         return (
             select(Chunk.id)

@@ -309,9 +309,7 @@ def _load_doc_outlines(
     return {key: build_document_outline(texts) for key, texts in by_doc.items()}
 
 
-def _persist_context(
-    engine: Engine, chunk_id: str, expected_hash: str, search_context: str
-) -> int:
+def _persist_context(engine: Engine, chunk_id: str, expected_hash: str, search_context: str) -> int:
     stmt = (
         update(Chunk)
         .where(Chunk.id == chunk_id, Chunk.content_hash == expected_hash)

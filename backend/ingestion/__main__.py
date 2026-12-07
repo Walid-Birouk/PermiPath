@@ -432,10 +432,7 @@ def _refresh_bm25() -> int:
         with Session(engine) as session, session.begin():
             session.execute(text("SELECT refresh_bm25_stats()"))
             row = session.execute(
-                text(
-                    "SELECT d.n_docs, d.avg_len, (SELECT count(*) FROM term_idf) "
-                    "FROM doc_stats d"
-                )
+                text("SELECT d.n_docs, d.avg_len, (SELECT count(*) FROM term_idf) FROM doc_stats d")
             ).one()
         print(f"[bm25] n_docs={row[0]}, avg_len={row[1]:.2f}, term_idf={row[2]}")
         return EXIT_OK

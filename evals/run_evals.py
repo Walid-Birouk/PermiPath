@@ -97,9 +97,7 @@ def score_item(
         "latency_ms": round(latency_ms, 1),
         "embedding_tokens": retrieval.embedding_tokens,
         "chunk_ranking": [h.chunk_id for h in retrieval.hits[:RANKING_KEPT]],
-        "pool_recall@20": recall_at_k(
-            source_ranking(retrieval.pool_hits or []), expected, 20
-        )
+        "pool_recall@20": recall_at_k(source_ranking(retrieval.pool_hits or []), expected, 20)
         if (scored and retrieval.pool_hits is not None)
         else None,
         "pool_recall@all": recall_at_k(
