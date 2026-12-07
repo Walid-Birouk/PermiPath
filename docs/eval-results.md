@@ -236,3 +236,39 @@ Read: the expanded corpus lifts `recall@5`, `ndcg@10` and `mrr` at the cost of o
 latency regression the larger index exposed (p50 back to 357.5 ms, 4.3x below the
 BEFORE baseline and 5.3x below the expanded-index pre-fix), with bit-for-bit identical
 rankings across all 50 items.
+
+### PR 1 runtime & precedence retrieval on `golden_v2` (2026-12-07, D-038)
+
+Suite: `golden_v2` (50 items, 42 scored, 12 precedence), `hybrid-precedence` pipeline,
+`depth = 20`, 1,621 chunks. PR 1 excludes non-document `tool:*` refs from document-retrieval
+scoring in `evals/run_evals.py` (`tool_verification` `recall@5` rises from `0.458` to
+`0.750`), applies `MAX_PER_TREATY = 3`, strict `treaty > case_law` priority, and balanced
+dual-bucket partial-regime selection (`4` treaty slots with static residual clause +
+`depth - 4` general slots).
+
+| Metric | Step B | PR 1 | Delta |
+|---|---|---|---|
+| Source recall@5 | 0.7262 | **0.8056** | +0.0794 |
+| Source recall@10 | 0.7897 | **0.8571** | +0.0674 |
+| Source recall@20 | — | **0.8889** | — |
+| Pool recall@20 | — | **0.9008** | — |
+| nDCG@10 | 0.7037 | **0.7461** | +0.0424 |
+| MRR | 0.7885 | **0.7901** | +0.0016 |
+| Right source wins | 0.8333 (10/12) | **0.9167** (11/12) | +0.0834 |
+| Latency p50 (ms) | 357.5 | **298.5** | -59.0 |
+| Latency p95 (ms) | 942.6 | **636.9** | -305.7 |
+
+Regression & live verification checks:
+- `golden` v1 (33 items, 25 scored, 7 precedence): `recall@5 0.8267`, `recall@10 0.8800`,
+  `recall@20 0.8800`, `pool_recall@20 0.9000`, `mrr 0.8867`, `right_source_wins 1.0000` (7/7),
+  zero regressions vs prior baseline.
+- Targeted live agent slice (`v2_020`, `v2_027`–`v2_032` + `v2_032` `intent_topic` check):
+  `7/7` `correct`, `1.000` `expected_source_cited`, `0.000` `removed_sentence_rate`; `v2_031`
+  (`article-7` before `CETATEXT000053612496`) and `v2_032` (`article-7-bis` first) both
+  flipped to `governing_first = True`.
+
+Read: runtime/precedence cleanup lifts `golden_v2` recall@5 by +7.9 pt, recall@10 by
++6.7 pt, and `right_source_wins` to 11/12 while cutting p95 latency by 32%, with
+`v2_030`'s remaining `F2209` English/lay-French vocabulary gap isolated for contextual
+enrichment and Okapi BM25 in PR 2.
+

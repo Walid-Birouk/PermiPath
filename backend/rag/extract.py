@@ -73,6 +73,15 @@ class ExtractedIntent(BaseModel):
             "legal/Service-Public retrieval."
         ),
     )
+    intent_topic: Literal["rights", "procedure"] | None = Field(
+        default=None,
+        description=(
+            '"rights" for permit eligibility, substantive conditions, required residence/marriage '
+            'durations, work rights, or treaty-vs-CESEDA applicability; "procedure" only for '
+            "administrative filing steps (where/how to apply, ANEF, documents, fees, filing "
+            "windows, appointments); null if unclear."
+        ),
+    )
 
 
 class IntentExtractor(Protocol):

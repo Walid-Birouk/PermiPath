@@ -113,3 +113,17 @@ def test_search_query_fr_slot_validates_and_stays_out_of_the_default_dump() -> N
     system, _ = render_extract_messages("And what about the employer filing?")
     assert "search_query_fr" in system
     assert "conversation_history" in system
+
+
+def test_intent_topic_slot_validates_literals_and_stays_in_prompt() -> None:
+    # Both topics validate, the default is null (unclear), anything else is rejected.
+    assert ExtractedIntent(intent_topic="rights").intent_topic == "rights"
+    assert ExtractedIntent(intent_topic="procedure").intent_topic == "procedure"
+    assert ExtractedIntent().intent_topic is None
+    assert ExtractedIntent(intent_topic=None).model_dump(exclude_none=True) == {}
+    with pytest.raises(ValidationError):
+        ExtractedIntent(intent_topic="chitchat")
+    # The prompt documents the slot and its resolution rule.
+    system, _ = render_extract_messages("Et les délais ?")
+    assert "intent_topic" in system
+    assert '"rights"' in system and '"procedure"' in system

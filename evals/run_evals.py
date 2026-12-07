@@ -32,7 +32,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from evals import REPO_ROOT
-from evals.golden_set import GoldenItem, GoldenSet, load_golden_set, set_path
+from evals.golden_set import GoldenItem, GoldenSet, load_golden_set, set_path, split_ref
 from evals.metrics import (
     bootstrap_ci,
     first_rank,
@@ -72,8 +72,9 @@ def score_item(
     retrieval = retriever.retrieve(item.question, depth)
     latency_ms = (clock() - started) * 1000
     ranking = source_ranking(retrieval.hits)
-    scored = item.expected_behaviour == "answer" and bool(item.must_cite)
-    expected = list(item.must_cite) if scored else []
+    expected_all = [ref for ref in item.must_cite if split_ref(ref)[0] != "tool"]
+    scored = item.expected_behaviour == "answer" and bool(expected_all)
+    expected = list(expected_all) if scored else []
     result: dict[str, Any] = {
         "id": item.id,
         "verified": item.verified,
@@ -95,9 +96,24 @@ def score_item(
         ),
         "latency_ms": round(latency_ms, 1),
         "embedding_tokens": retrieval.embedding_tokens,
+        "chunk_ranking": [h.chunk_id for h in retrieval.hits[:RANKING_KEPT]],
+        "pool_recall@20": recall_at_k(
+            source_ranking(retrieval.pool_hits or []), expected, 20
+        )
+        if (scored and retrieval.pool_hits is not None)
+        else None,
+        "pool_recall@all": recall_at_k(
+            source_ranking(retrieval.pool_hits or []),
+            expected,
+            max(1, len(retrieval.pool_hits or [])),
+        )
+        if (scored and retrieval.pool_hits is not None)
+        else None,
     }
     for k in KS:
         result[f"recall@{k}"] = recall_at_k(ranking, expected, k)
+    if depth >= 20:
+        result["recall@20"] = recall_at_k(ranking, expected, 20) if scored else None
     if depth >= 50:
         result["recall@50"] = recall_at_k(ranking, expected, 50)
     result["ndcg@10"] = ndcg_at_k(ranking, expected, 10)
@@ -133,6 +149,12 @@ def summarise(items: Sequence[dict[str, Any]]) -> dict[str, Any]:
         summary[f"recall@{k}"] = mean_of(i[f"recall@{k}"] for i in items)
     if any("recall@50" in i for i in items):
         summary["recall@50"] = mean_of(i.get("recall@50") for i in items)
+    if any("recall@20" in i for i in items):
+        summary["recall@20"] = mean_of(i.get("recall@20") for i in items)
+    if any(i.get("pool_recall@20") is not None for i in items):
+        summary["pool_recall@20"] = mean_of(i.get("pool_recall@20") for i in items)
+    if any(i.get("pool_recall@all") is not None for i in items):
+        summary["pool_recall@all"] = mean_of(i.get("pool_recall@all") for i in items)
     summary["ndcg@10"] = mean_of(i.get("ndcg@10") for i in items)
     summary["mrr"] = mean_of(i["reciprocal_rank"] for i in items)
     summary["right_source_wins"] = mean_of(i["right_source_wins"] for i in items)

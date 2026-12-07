@@ -1101,3 +1101,65 @@ distinct sources, 0 null embeddings). Isolated `hybrid-precedence` retrieval imp
 baseline; the one `recall@10` regression is confined to a `tool_verification` item
 whose answers come from deterministic tools and the rules table, not chunk retrieval.
 Full BEFORE vs AFTER numbers are recorded in `docs/eval-results.md`.
+
+## D-038 - Dual-vector query translation, balanced partial-regime retrieval, LLM intent topic, and eval observability (2026-12-07)
+
+**Context.** After Step B corpus expansion (`D-037`), retrieval on `golden_v2` left three
+structural issues: (1) `search_query_fr` from the intent extractor only fed the French
+lexical side while `vector` embedded raw English; (2) partial-exclusivity bilateral
+agreements (`tunisian_1988`, `moroccan_1987`) had uncapped treaty slots that pushed
+CESEDA/Service-Public sheets out on uncovered topics, while `algerian_1968`'s `MAX_PER_TREATY = 2`
+evicted `article-7` (`v2_031`) and equal-priority `AGREEMENT_FIRST = ("treaty", "case_law")`
+allowed Conseil d'État decisions to precede the treaty text; and (3) `evals.run_evals`
+lacked `recall@20`/pool diagnostics and penalized `tool_verification` items for
+unretrievable `tool:*` pseudo-sources.
+
+**Decision.**
+
+1. **Dual-vector query fusion with dedup (`backend/rag/retrieval.py`).** When
+   `lexical_query` is present and differs from `question` after whitespace/case
+   normalization, `HybridRetriever.retrieve` batches `embed([question, lexical_query])` in
+   a single HTTP call, runs two dense rankings (`vector_q`, `vector_fr`) each weighted at
+   `0.5` (preserving total `1.0` vector weight vs `0.5` lexical), and returns the French
+   vector as `query_vector` for treaty/case-law supplement reuse. Matching or blank
+   queries embed `[question]` once at full `1.0` weight.
+2. **Balanced dual-bucket partial-regime retrieval (`backend/rag/search.py`,
+   `sources/regimes.yaml`, `backend/rag/answer.py`).** Partial-exclusivity agreements
+   (`tunisian_1988`, `moroccan_1987`) fetch `PARTIAL_TREATY_CANDIDATES = 20` treaty
+   chunks and select `PARTIAL_TREATY_SLOTS = 4` treaty chunks (guaranteeing the static
+   `residual_clause_source_id` — `article-11` / `article-9` — in the final treaty slot
+   when not already in top `4`) plus `depth - 4` general CESEDA/Service-Public chunks
+   without topic-guessing regexes. `tunisian_agreement` and `moroccan_agreement` answer
+   instructions direct the model to inspect both buckets side-by-side and lead with the
+   governing text.
+3. **Complete-exclusivity cap & strict treaty priority (`backend/rag/precedence.py`,
+   `backend/rag/search.py`, `backend/rag/answer.py`).** Raised `MAX_PER_TREATY` from `2`
+   to `3` so complete-exclusivity Algerian retrieval retains `article-7` alongside
+   `article-7-ter`/`article-7-bis`, removed `AGREEMENT_FIRST` in favor of strict
+   `treaty -> 0, case_law -> 1, scope -> 2, else -> 3`, and reinforced
+   `PRECEDENCE_INSTRUCTIONS["agreement"]` so governing treaty articles always precede
+   supporting case law.
+4. **LLM-driven `intent_topic` with regex fallback (`backend/rag/extract.py`,
+   `backend/rag/prompts/extract.md`, `backend/rag/graph.py`).** Added optional
+   `ExtractedIntent.intent_topic` (`"rights" | "procedure" | None`, classifying
+   residence/marriage durations as `"rights"` and administrative filing steps as
+   `"procedure"`) passed via `topic_override` into `precedence.decide`, keeping `_PROCEDURE`
+   as the fallback for non-LLM callers (`app/eligibility.py`, `evals/retrievers.py`, or
+   extractor timeouts) and preserving the complete-exclusivity `non_applicable_permits`
+   guard.
+5. **Eval observability & label sync (`evals/run_evals.py`, `evals/retrievers.py`,
+   `evals/golden/golden_v2.yaml`, `.env.example`).** Captured pre-precedence `pool_chunks`,
+   added `recall@20`, `pool_recall@20`, `pool_recall@all`, and `chunk_ranking` to retrieval
+   reports, excluded non-document `tool:*` refs from document-retrieval scoring via
+   `split_ref` (while leaving `evals.agent` tool checks intact), updated `v2_020`
+   `must_cite` to Step B's dedicated `fact_sheet:F35792` (*talent-famille*), and synced
+   `.env.example` chat prices to `1.4` / `4.4` (`zai-glm-5-3`).
+
+**Consequences.** Isolated `golden_v2` retrieval (`hybrid-precedence`, `depth = 20`)
+improves from Step B `recall@5 0.7262 / recall@10 0.7897 / right_source_wins 0.8333` to
+`0.8056 / 0.8571 / 0.9167` (`11/12`) while `p95` latency drops `32%` (`942.6 -> 636.9 ms`)
+and `golden` v1 holds `7/7` `right_source_wins` with zero regressions. Live verification
+on the bilateral slice flips `v2_031` and `v2_032` to `governing_first = True`, isolating
+remaining English/lay-French lexical vocabulary gaps (e.g., `v2_030` `F2209`) for
+ingestion-time contextual enrichment and BM25 scoring.
+

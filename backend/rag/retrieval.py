@@ -200,38 +200,70 @@ class HybridRetriever:
     ) -> RetrievalResult:
         """`query_vector`: the question already embedded with the index's model (no API call).
         `lexical_query`: optional French FTS query; when set it replaces the question on the
-        lexical side only — the vector ranking always embeds `question` (the original user
-        question: multilingual `mistral-embed` handles English natively)."""
+        lexical side only. When it differs from the question (case/whitespace-insensitive),
+        both texts are embedded in ONE batched call and fused as two half-weight vector
+        rankings (`vector_q` for the question, `vector_fr` for the French query); a caller can
+        then reuse the French vector via `RetrievalResult.query_vector` at no extra API cost."""
+
+        def _norm_query(text: str) -> str:
+            return " ".join(text.split()).casefold()
+
+        lex = lexical_query.strip() if lexical_query and lexical_query.strip() else None
+        dual = (
+            query_vector is None and lex is not None and _norm_query(lex) != _norm_query(question)
+        )
+        vectors: list[list[float]] = []
+        tokens = 0
+        vector_used = False
         if query_vector is not None:
             # Caller-provided vector (search.py reuses the first retrieval's); an empty one means
             # that retrieval already degraded to lexical-only — do not call the API again.
-            vector, tokens = list(query_vector), 0
-            vector_used = len(vector) > 0
+            vectors = [list(query_vector)]
+            vector_used = len(vectors[0]) > 0
         else:
             vector_used = True
             try:
-                batch = self.embedder.embed([question])
-                vector, tokens = list(batch.vectors[0]), batch.prompt_tokens
+                if dual and lex is not None:
+                    batch = self.embedder.embed([question, lex])
+                else:
+                    batch = self.embedder.embed([question])
+                vectors = [list(v) for v in batch.vectors]
+                tokens = batch.prompt_tokens
             except EmbeddingError:
                 # Provider outage (e.g. budget exhausted): degrade to lexical-only retrieval
                 # instead of failing the whole request (D-033).
                 log.warning("embedding provider unavailable; lexical-only retrieval")
-                vector, tokens, vector_used = [], 0, False
+                vectors, tokens, vector_used = [], 0, False
         ef_search = max(int(self.hnsw_ef_search), self.candidates * 2)
+        by_vector: list[str] = []
+        by_q: list[str] = []
+        by_fr: list[str] = []
         with Session(self.engine) as session:
             session.execute(text(f"SET LOCAL hnsw.ef_search = {ef_search}"))
             lexical = [
-                r.id
-                for r in session.execute(
-                    self._lexical(expand_query(lexical_query or question), filters)
-                )
+                r.id for r in session.execute(self._lexical(expand_query(lex or question), filters))
             ]
-            by_vector = (
-                [r.id for r in session.execute(self._vector(vector, filters))]
-                if vector_used
-                else []
-            )
-            fused = rrf({"lexical": lexical, "vector": by_vector}, k=self.k, weights=self.weights)
+            if len(vectors) == 2:
+                # Dual vector: the question and the French lexical query rank separately at
+                # half vector weight each, so both phrasings contribute to the fused ranking.
+                by_q = [r.id for r in session.execute(self._vector(vectors[0], filters))]
+                by_fr = [r.id for r in session.execute(self._vector(vectors[1], filters))]
+                fused = rrf(
+                    {"lexical": lexical, "vector_q": by_q, "vector_fr": by_fr},
+                    k=self.k,
+                    weights={
+                        "lexical": self.weights["lexical"],
+                        "vector_q": self.weights["vector"] / 2,
+                        "vector_fr": self.weights["vector"] / 2,
+                    },
+                )
+                by_vector = by_q
+            else:
+                if vector_used and vectors:
+                    by_vector = [r.id for r in session.execute(self._vector(vectors[0], filters))]
+                fused = rrf(
+                    {"lexical": lexical, "vector": by_vector}, k=self.k, weights=self.weights
+                )
             if filters.journey_stages and fused:
                 stage_rows: dict[str, Sequence[str] | None] = {
                     row.id: row.journey_stages
@@ -250,7 +282,16 @@ class HybridRetriever:
                 ).scalars()
             }
         lexical_rank = {doc_id: i for i, doc_id in enumerate(lexical, start=1)}
-        vector_rank = {doc_id: i for i, doc_id in enumerate(by_vector, start=1)}
+        if len(vectors) == 2:
+            # A chunk's `vector_rank` is its best (minimum) rank across the two rankings.
+            rank_q = {doc_id: i for i, doc_id in enumerate(by_q, start=1)}
+            rank_fr = {doc_id: i for i, doc_id in enumerate(by_fr, start=1)}
+            vector_rank: dict[str, int] = {}
+            for doc_id in rank_q.keys() | rank_fr.keys():
+                ranks = [r for r in (rank_q.get(doc_id), rank_fr.get(doc_id)) if r is not None]
+                vector_rank[doc_id] = min(ranks)
+        else:
+            vector_rank = {doc_id: i for i, doc_id in enumerate(by_vector, start=1)}
         chunks = [
             RetrievedChunk(
                 id=doc_id,
@@ -270,7 +311,16 @@ class HybridRetriever:
             )
             for doc_id, score in top
         ]
-        return RetrievalResult(chunks, tokens, len(lexical), len(by_vector), vector, vector_used)
+        # `query_vector` carries the French lexical query's embedding when dual, so the
+        # treaty/case-law supplements in `rag.search` reuse it with zero extra API calls.
+        return RetrievalResult(
+            chunks,
+            tokens,
+            len(lexical),
+            len(by_vector),
+            vectors[-1] if vectors else [],
+            vector_used,
+        )
 
     def _lexical(self, question: str, filters: Filters) -> Select[str]:
         config = cast(literal(QUERY_CONFIG), REGCONFIG)

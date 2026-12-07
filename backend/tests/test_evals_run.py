@@ -90,6 +90,26 @@ def test_score_item_measures_recall_rank_and_precedence() -> None:
     assert result["top_score"] == pytest.approx(1.0)
 
 
+def test_tool_refs_are_never_scored_but_stay_listed_in_must_cite() -> None:
+    item = (
+        _golden()
+        .items[0]
+        .model_copy(update={"must_cite": ("fact_sheet:F0", "tool:compute_salary_thresholds")})
+    )
+    result = score_item(item, FakeRetriever(RANKINGS), depth=20)
+    # The indexed source is scored; the tool ref only names a deterministic tool.
+    assert result["scored"] is True
+    assert result["recall@5"] == 1.0
+    assert list(result["must_cite"]) == ["fact_sheet:F0", "tool:compute_salary_thresholds"]
+
+
+def test_tool_only_must_cite_item_is_not_scored() -> None:
+    item = _golden().items[0].model_copy(update={"must_cite": ("tool:lookup_local_office",)})
+    result = score_item(item, FakeRetriever(RANKINGS), depth=20)
+    assert result["scored"] is False
+    assert result["recall@5"] is None
+
+
 def test_run_scores_verified_items_only_by_default() -> None:
     report = run(_golden(), "golden", FakeRetriever(RANKINGS), now=NOW)
     assert [i["id"] for i in report["items"]] == ["g001", "g002"]
@@ -120,6 +140,63 @@ def test_run_emits_recall_at_50_when_depth_reaches_50() -> None:
     report = run(_golden(), "golden", FakeRetriever(RANKINGS), depth=50, now=NOW)
     assert report["summary"]["recall@50"] == 1.0
     assert report["items"][0]["recall@50"] == 1.0
+
+
+def test_run_emits_recall_at_20_when_depth_reaches_20() -> None:
+    report = run(_golden(), "golden", FakeRetriever(RANKINGS), depth=20, now=NOW)
+    assert report["summary"]["recall@20"] == 1.0
+    assert report["items"][0]["recall@20"] == 1.0
+    # A shallower run does not emit the metric.
+    shallow = run(_golden(), "golden", FakeRetriever(RANKINGS), depth=10, now=NOW)
+    assert "recall@20" not in shallow["summary"]
+    assert "recall@20" not in shallow["items"][0]
+
+
+def test_score_item_records_the_kept_chunk_ranking() -> None:
+    item = _golden().items[0]
+    result = score_item(item, FakeRetriever(RANKINGS), depth=20)
+    # FakeRetriever builds chunk ids as "{source_ref}:0" for each ranked source.
+    assert result["chunk_ranking"] == [
+        "fact_sheet:F0:0",
+        "fact_sheet:F9:0",
+        "treaty:T:article-0:0",
+    ]
+
+
+def test_score_item_measures_pool_recall_when_pool_hits_are_available() -> None:
+    class PoolRetriever(FakeRetriever):
+        def __init__(self, rankings: dict[str, list[str]], pool: list[str]) -> None:
+            super().__init__(rankings)
+            self._pool = pool
+
+        def retrieve(self, question: str, depth: int) -> Retrieval:
+            base = super().retrieve(question, depth)
+            pool_hits = [Hit(f"{ref}:0", ref, 1.0 - i / 10) for i, ref in enumerate(self._pool)]
+            return Retrieval(
+                hits=base.hits, embedding_tokens=base.embedding_tokens, pool_hits=pool_hits
+            )
+
+    item = _golden().items[0]
+    # The pool holds every expected source: full recall at 20 and over the whole pool.
+    full = PoolRetriever(RANKINGS, ["fact_sheet:F9", "fact_sheet:F0", "treaty:T:article-0"])
+    result = score_item(item, full, depth=20)
+    assert result["pool_recall@20"] == 1.0
+    assert result["pool_recall@all"] == 1.0
+    # A pool missing an expected source scores below 1 at both depths.
+    partial = PoolRetriever(RANKINGS, ["fact_sheet:F0", "fact_sheet:F9"])
+    result = score_item(item, partial, depth=20)
+    assert result["pool_recall@20"] == 0.5
+    assert result["pool_recall@all"] == 0.5
+    # Unsourced pipelines keep the field at None and the summary stays backward-compatible.
+    plain = run(_golden(), "golden", FakeRetriever(RANKINGS), now=NOW)
+    assert plain["items"][0]["pool_recall@20"] is None
+    assert plain["items"][0]["pool_recall@all"] is None
+    assert "pool_recall@20" not in plain["summary"]
+    assert "pool_recall@all" not in plain["summary"]
+    # A run with pool hits aggregates the pool recall in the summary.
+    pooled = run(_golden(), "golden", PoolRetriever(RANKINGS, ["treaty:T:article-0"]), now=NOW)
+    assert pooled["summary"]["pool_recall@20"] == 0.5
+    assert pooled["summary"]["pool_recall@all"] == 0.5
 
 
 def test_run_with_drafts_flags_the_report() -> None:
