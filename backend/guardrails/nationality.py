@@ -24,11 +24,19 @@ _MOROCCAN = re.compile(
     r"\b(marocain(e)?s?|moroccans?|maroc|morocco|accord franco[- ]marocain)\b",
     re.IGNORECASE,
 )
+# EU/EEA/Swiss phrasings. The negative lookbehinds keep negated mentions ("non-EU",
+# "non EU", "hors UE", "hors-UE", "non européen", "non-European") from matching.
 _EU_EEA = re.compile(
-    r"\b(citoyens? europ[eé]ens?|ressortissants? europ[eé]ens?|[eé]tudiants? europ[eé]ens?"
-    r"|eu/eea|eu citizen|eea citizen|european union citizen"
-    r"|citoyen de l['\u2019]union europ[eé]enne"
-    r"|ressortissant de l['\u2019]ue|suisse|swiss citizen)\b",
+    r"(?<!non[- ])(?<!non )(?<!hors )(?<!hors[- ])\b("
+    r"citoyens? europ[eé]ens?|ressortissants? europ[eé]ens?|[eé]tudiants? europ[eé]ens?"
+    r"|citoyens? ue|citoyens? de l['\u2019]ue|citoyens? de l['\u2019]eee"
+    r"|citoyens? de l['\u2019]union europ[eé]enne"
+    r"|ressortissants? ue|ressortissants? eee|ressortissants? de l['\u2019]ue"
+    r"|ressortissants? de l['\u2019]eee"
+    r"|ressortissants? suisses?|citoyens? suisses?"
+    r"|eu/eea|eu citizen|eu national|eea citizen|eea national"
+    r"|european union citizen|european student|swiss citizen|suisse"
+    r")\b",
     re.IGNORECASE,
 )
 

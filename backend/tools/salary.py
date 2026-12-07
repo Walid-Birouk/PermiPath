@@ -13,6 +13,7 @@ from typing import Any, Literal
 import httpx2
 from pydantic import BaseModel, ConfigDict, Field
 
+from rag.precedence import RegimeSpec, get_regime
 from tools.runtime import (
     DEFAULT_TIMEOUT_S,
     CachedExecutor,
@@ -33,6 +34,24 @@ DEFAULT_RECE_MONTHLY_GROSS = 2846.02
 DEFAULT_TALENT_ANNUAL_GROSS = 39582.0
 DEFAULT_BLUE_CARD_ANNUAL_GROSS = 59373.0
 
+# Data-driven applicability (`sources/regimes.yaml`): a threshold tied to a CESEDA permit the
+# regime's agreement does not provide is not applicable (e.g. RECE or passeport talent for an
+# Algerian national); EU/EEA/Swiss free movement suspends every non-SMIC threshold.
+_THRESHOLD_PERMITS: dict[str, tuple[str, ...]] = {
+    "rece_master_exemption": ("rece",),
+    "talent_salarie_qualifie": ("talent_salarie_qualifie", "talent"),
+    "carte_bleue_europeenne": ("carte_bleue_europeenne",),
+}
+
+
+def _is_threshold_applicable(key: str, regime: RegimeSpec) -> bool:
+    if key == "smic_salarie":
+        return True
+    if regime.exclusivity == "eu_free_movement":
+        return False
+    permits = _THRESHOLD_PERMITS.get(key, ())
+    return not any(p in regime.non_applicable_permits for p in permits)
+
 
 class SalaryThresholdInput(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -40,6 +59,7 @@ class SalaryThresholdInput(BaseModel):
     gross_amount: float = Field(gt=0, le=5_000_000)
     period: Literal["monthly", "annual"] = "annual"
     cadre: bool = False
+    regime_id: str = "general"
 
 
 class PublicodesClient:
@@ -148,6 +168,7 @@ class SalaryThresholdTool:
         smic_monthly = float(data["smic_monthly_gross_eur"])
         net_monthly = float(data["estimated_monthly_net_eur"])
         fetched_at = str(data["fetched_at"])
+        regime = get_regime(params.regime_id)
         meets_smic = monthly_gross >= smic_monthly
         meets_rece = monthly_gross >= self.rece_monthly_gross
         meets_talent = annual_gross >= self.talent_annual_gross
@@ -161,18 +182,25 @@ class SalaryThresholdTool:
             "smic_monthly_gross_eur": smic_monthly,
             "cadre": params.cadre,
             "thresholds": {
-                "smic_salarie": {"required_monthly_eur": smic_monthly, "meets": meets_smic},
+                "smic_salarie": {
+                    "required_monthly_eur": smic_monthly,
+                    "meets": meets_smic,
+                    "applicable": _is_threshold_applicable("smic_salarie", regime),
+                },
                 "rece_master_exemption": {
                     "required_monthly_eur": self.rece_monthly_gross,
                     "meets": meets_rece,
+                    "applicable": _is_threshold_applicable("rece_master_exemption", regime),
                 },
                 "talent_salarie_qualifie": {
                     "required_annual_eur": self.talent_annual_gross,
                     "meets": meets_talent,
+                    "applicable": _is_threshold_applicable("talent_salarie_qualifie", regime),
                 },
                 "carte_bleue_europeenne": {
                     "required_annual_eur": self.blue_card_annual_gross,
                     "meets": meets_blue_card,
+                    "applicable": _is_threshold_applicable("carte_bleue_europeenne", regime),
                 },
             },
             "source_name": PUBLICODES_SOURCE_NAME,
@@ -183,12 +211,16 @@ class SalaryThresholdTool:
         def _yn(ok: bool) -> str:
             return "oui" if ok else "non"
 
-        threshold_summary = (
-            f"SMIC={_yn(meets_smic)}, "
-            f"RECE/dispense ({self.rece_monthly_gross:.2f} €/mois)={_yn(meets_rece)}, "
-            f"Talent ({self.talent_annual_gross:.0f} €/an)={_yn(meets_talent)}, "
-            f"Carte bleue UE ({self.blue_card_annual_gross:.0f} €/an)={_yn(meets_blue_card)}"
-        )
+        parts = [f"SMIC={_yn(meets_smic)}"]
+        if _is_threshold_applicable("rece_master_exemption", regime):
+            parts.append(f"RECE/dispense ({self.rece_monthly_gross:.2f} €/mois)={_yn(meets_rece)}")
+        if _is_threshold_applicable("talent_salarie_qualifie", regime):
+            parts.append(f"Talent ({self.talent_annual_gross:.0f} €/an)={_yn(meets_talent)}")
+        if _is_threshold_applicable("carte_bleue_europeenne", regime):
+            parts.append(
+                f"Carte bleue UE ({self.blue_card_annual_gross:.0f} €/an)={_yn(meets_blue_card)}"
+            )
+        threshold_summary = ", ".join(parts)
         facts = (
             ToolFact(
                 id="salary:smic",

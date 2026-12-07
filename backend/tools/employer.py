@@ -7,6 +7,7 @@ sanitizes all strings to prevent indirect prompt injection.
 """
 
 import re
+import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -30,6 +31,41 @@ ENTREPRISES_SOURCE_NAME = "DINUM API Recherche d'Entreprises (INSEE Sirene)"
 ANNUAIRE_ENTREPRISE_URL = "https://annuaire-entreprises.data.gouv.fr/entreprise/{siren}"
 EMPLOYER_CACHE_TTL = timedelta(days=7)
 _DIGITS_RE = re.compile(r"^\d{9}(\d{5})?$")
+# Generic employer descriptions ("une ESN", "a startup") name no actual company:
+# short-circuiting them avoids resolving an unrelated SIRENE top hit.
+_GENERIC_EMPLOYER_TERMS = frozenset(
+    {
+        "startup",
+        "start up",
+        "pme",
+        "esn",
+        "entreprise",
+        "societe",
+        "company",
+        "agency",
+        "agence",
+        "firm",
+        "cabinet",
+        "restaurant",
+        "laboratoire",
+        "lab",
+        "association",
+        "employeur",
+        "employer",
+    }
+)
+_LEADING_ARTICLES = frozenset({"a", "an", "the", "un", "une", "le", "la", "l", "les", "des"})
+
+
+def _is_generic_employer(query: str) -> bool:
+    if _DIGITS_RE.match(query.strip()):
+        return False  # never block explicit SIREN/SIRET queries
+    norm = _normalise_name(query)
+    if norm in _GENERIC_EMPLOYER_TERMS:
+        return True
+    parts = norm.split()
+    rest = " ".join(parts[1:])
+    return len(parts) >= 2 and parts[0] in _LEADING_ARTICLES and rest in _GENERIC_EMPLOYER_TERMS
 
 
 class EmployerLookupInput(BaseModel):
@@ -52,6 +88,8 @@ class EntreprisesClient:
         self._http = http
 
     def search_one(self, query: str) -> dict[str, Any] | None:
+        if _is_generic_employer(query):
+            return None
         client = self._http or httpx2.Client(base_url=self._base_url, timeout=self._timeout_s)
         try:
             response = client.get("/search", params={"q": query, "per_page": 1})
@@ -69,6 +107,26 @@ class EntreprisesClient:
         top = results[0]
         if not isinstance(top, dict):
             return None
+        # SIREN/SIRET queries identify one company and keep returning ceased
+        # records (`is_active: False`); free-text queries must resolve to that
+        # named company, so DINUM's own ambiguity signal and the registry names
+        # decide whether the top hit is really the employer the user named.
+        is_id_query = bool(_DIGITS_RE.match(query))
+        raw_total = body.get("total_results") if isinstance(body, dict) else None
+        total_results = raw_total if isinstance(raw_total, int) else len(results)
+        if not is_id_query:
+            if (top.get("etat_administratif") or "").strip().upper() != "A":
+                return None
+            norm_q = _normalise_name(query)
+            candidates = _candidate_names(top)
+            if not norm_q or not candidates:
+                return None
+            exact_match = norm_q in candidates
+            if total_results > 1 and not exact_match:
+                return None
+            candidate_tokens = {tok for candidate in candidates for tok in candidate.split()}
+            if not all(tok in candidate_tokens for tok in norm_q.split()):
+                return None
         siren = clean_text(top.get("siren"), max_len=16)
         if not re.fullmatch(r"\d{9}", siren):
             return None
@@ -98,6 +156,26 @@ class EntreprisesClient:
             "siege_commune": clean_text(siege.get("libelle_commune"), max_len=80) or None,
             "source_url": ANNUAIRE_ENTREPRISE_URL.format(siren=siren),
         }
+
+
+def _normalise_name(value: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", value)
+    without_marks = "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
+    collapsed = re.sub(r"[^a-z0-9]+", " ", without_marks.lower())
+    return collapsed.strip()
+
+
+def _candidate_names(top: dict[str, Any]) -> list[str]:
+    """Normalised registry names a free-text query may legitimately resolve to."""
+    raws: list[str] = []
+    nom_complet = top.get("nom_complet")
+    if isinstance(nom_complet, str):
+        raws.append(nom_complet)
+        raws.append(re.sub(r"\([^)]*\)", " ", nom_complet).strip())
+    nom_raison_sociale = top.get("nom_raison_sociale")
+    if isinstance(nom_raison_sociale, str):
+        raws.append(nom_raison_sociale)
+    return [name for name in (_normalise_name(raw) for raw in raws) if name]
 
 
 def _normalise_query(raw: str) -> str:
@@ -132,6 +210,25 @@ class EmployerLookupTool:
         normalised = _normalise_query(params.query)
         if len(normalised) < 2:
             return None
+        if _is_generic_employer(normalised):
+            # A generic description ("startup", "l'entreprise") names no company:
+            # return before the executor so nothing is cached and no HTTP call is made.
+            fetched_at = self.now_fn().date().isoformat()
+            return ToolOutput(
+                tool_name="lookup_employer",
+                card={
+                    "tool": "lookup_employer",
+                    "found": False,
+                    "query": normalised,
+                    "source_url": ENTREPRISES_BASE_URL,
+                    "source_name": ENTREPRISES_SOURCE_NAME,
+                    "fetched_at": fetched_at,
+                },
+                facts=(),
+                source_name=ENTREPRISES_SOURCE_NAME,
+                source_url=ENTREPRISES_BASE_URL,
+                fetched_at=fetched_at,
+            )
         cache_key = f"q:{normalised.lower()}"
 
         def _fetch(now: datetime) -> dict[str, Any] | None:

@@ -33,6 +33,24 @@ def test_other_questions_stay_unknown(question: str) -> None:
 
 
 @pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        ("I'm a non-EU student, which permit do I need to work?", "general"),
+        ("étudiant non européen, quel titre de séjour ?", "general"),
+        ("étudiant hors UE, quel titre de séjour ?", "general"),
+        ("I'm an EU citizen, do I need a residence permit to work?", "eu_eea_swiss"),
+        ("I'm a European student starting a job in France", "eu_eea_swiss"),
+        ("citoyen UE en CDI à Paris", "eu_eea_swiss"),
+        ("ressortissant EEE, quel titre de séjour ?", "eu_eea_swiss"),
+        ("ressortissant suisse, quel titre ?", "eu_eea_swiss"),
+        ("non-European union citizen, which rules apply?", "general"),
+    ],
+)
+def test_detect_regime_handles_eu_phrasings_and_negations(question: str, expected: str) -> None:
+    assert detect_regime(question) == expected
+
+
+@pytest.mark.parametrize(
     ("question", "iso_code", "expected"),
     [
         ("Un ressortissant tunisien peut-il demander RECE ?", None, "tunisian_1988"),

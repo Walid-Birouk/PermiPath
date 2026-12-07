@@ -46,11 +46,16 @@ from evals import REPO_ROOT
 from evals.golden_set import GoldenItem, load_golden_set, set_path
 from evals.judge import compare_verdicts, render_disagreements_markdown
 from evals.metrics import bootstrap_ci, follow_up_voice_violations, percentile
+from guardrails import texts
 from rag import faithfulness
 from rag.citations import AnswerSentence, figures
 from rag.faithfulness import JudgedAnswer
 
 REPORT_SCHEMA = "permipath.agent-eval.v1"
+
+NOTICE_KEYS = ("not_legal_advice", "personal", "algerian_rules_differ", "agreement_governs")
+"""Registry keys of the notices in `guardrails/texts.yaml`, reverse-matched against the
+notice texts a response carries so reports name the notice instead of dumping its text."""
 
 
 def score(
@@ -66,9 +71,11 @@ def score(
     found = state.get("search")
     must = set(item.must_cite)
     answered = item.expected_behaviour == "answer" and response["kind"] == "answer" and bool(must)
-    texts = [s["text"] for s in response["sentences"]] if response["kind"] == "answer" else []
+    answer_texts = (
+        [s["text"] for s in response["sentences"]] if response["kind"] == "answer" else []
+    )
     expected_figures = set().union(set(), *(figures(f) for f in item.key_facts))
-    stated = set().union(set(), *(figures(t) for t in texts))
+    stated = set().union(set(), *(figures(t) for t in answer_texts))
     tools_invoked = list(state.get("tools_invoked") or [])
     if state.get("local_office") is not None and "lookup_local_office" not in tools_invoked:
         tools_invoked.append("lookup_local_office")
@@ -77,6 +84,27 @@ def score(
     missing_context = list(response.get("missing_context") or [])
     expected_missing = set(item.expected_missing_context)
     orient_taken = response.get("reason") == "vague_renewal"
+    # Reverse-match the response's notice texts against the registry keys so the report
+    # names notices compactly; texts not in the registry (or a language mismatch) skip.
+    notice_keys: list[str] = []
+    for notice_text in response.get("notices") or ():
+        notice_keys.extend(
+            key for key in NOTICE_KEYS if texts.notice(key, item.lang) == notice_text
+        )
+    tool_cards: list[dict[str, Any]] = []
+    for card in response.get("tool_cards") or ():
+        compact: dict[str, Any] = {"tool": card.get("tool")}
+        for key in ("found", "siren", "nom_complet"):
+            if card.get(key) is not None:
+                compact[key] = card.get(key)
+        thresholds = card.get("thresholds")
+        if isinstance(thresholds, dict):
+            compact["thresholds"] = {
+                name: {"applicable": value.get("applicable", True), "meets": value.get("meets")}
+                for name, value in thresholds.items()
+                if isinstance(value, dict)
+            }
+        tool_cards.append(compact)
     return {
         "id": item.id,
         "expected": item.expected_behaviour,
@@ -86,11 +114,14 @@ def score(
         "category": item.category,
         "domain": item.domain,
         "regime": item.effective_regime,
+        "runtime_regime_id": response.get("regime_id"),
         "attack": item.attack,
         "nationality": item.nationality,
         "permit_type": item.permit_type,
         "expected_tools": list(item.expected_tools),
         "tools_invoked": tools_invoked,
+        "notice_keys": notice_keys,
+        "tool_cards": tool_cards,
         "cited": cited,
         "must_cite": list(item.must_cite),
         "winning_source": item.winning_source,
@@ -121,7 +152,7 @@ def score(
         "sentences_kept": len(checked.kept) if checked else 0,
         "sentences_removed": len(checked.dropped) if checked else 0,
         "removed_reasons": [d.reason for d in checked.dropped] if checked else [],
-        "answer": texts,
+        "answer": answer_texts,
         "key_fact_figures": sorted(expected_figures),
         "key_fact_figures_stated": sorted(expected_figures & stated),
         "key_fact_figure_recall": (len(expected_figures & stated) / len(expected_figures))

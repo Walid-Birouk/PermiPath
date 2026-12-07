@@ -398,7 +398,7 @@ export const COPY: Record<Lang, Copy> = {
     inForceOn: "En vigueur au",
     checkedAt: "Vérifiée le",
     sourceTypes: {
-      law: "CESEDA",
+      law: "Code / Loi",
       treaty: "Accord bilatéral",
       fact_sheet: "Service-Public",
       case_law: "Jurisprudence",
@@ -646,7 +646,7 @@ export const COPY: Record<Lang, Copy> = {
     inForceOn: "In force on",
     checkedAt: "Checked",
     sourceTypes: {
-      law: "CESEDA",
+      law: "French Code",
       treaty: "Bilateral treaty",
       fact_sheet: "Service-Public",
       case_law: "Case law",

@@ -137,6 +137,9 @@ class RetrievedChunk:
     source_updated_at: datetime | None = None
     fetched_at: datetime | None = None
     """When the source was last checked (rule 3)."""
+    domain: str = "immigration"
+    """Content domain of the chunk (`immigration`, `labor`, `tax`, `social`, ...), used by
+    `rag.search` to drop out-of-regime immigration chunks under EU free movement."""
 
     @property
     def source_ref(self) -> str:
@@ -311,6 +314,7 @@ class HybridRetriever:
                 in_force_from=rows[doc_id].in_force_from,
                 source_updated_at=rows[doc_id].source_updated_at,
                 fetched_at=rows[doc_id].fetched_at,
+                domain=str(rows[doc_id].domain or "immigration"),
             )
             for doc_id, score in top
         ]

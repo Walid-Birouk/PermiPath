@@ -733,6 +733,7 @@ def build_graph(deps: Deps) -> Any:
                 gross_amount=float(state["salary_gross"]),  # type: ignore[arg-type]
                 period=state.get("salary_period", "annual"),
                 cadre=bool(state.get("salary_cadre", False)),
+                regime_id=state.get("regime_id") or "general",
             )
             salary_tool = deps.salary_tool
             tasks.append(("compute_salary_thresholds", lambda: salary_tool.execute(salary_params)))

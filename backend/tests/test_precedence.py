@@ -197,6 +197,97 @@ def test_regimes_table_and_multi_regime_precedence() -> None:
 
 
 # -------------------------------------------------------------------------------------------
+# EU free-movement retrieval leak fix (out-of-regime immigration chunks)
+# -------------------------------------------------------------------------------------------
+
+
+def _scoped_chunk(name: str, source_type: str, scope: str, domain: str) -> RetrievedChunk:
+    return RetrievedChunk(
+        f"{source_type}:{name}:0",
+        source_type,
+        name,
+        f"Titre {name}",
+        f"https://example.test/{name}",
+        "Texte fictif.",
+        scope,
+        "official",
+        0.9,
+        1,
+        1,
+        domain=domain,
+    )
+
+
+def test_search_eu_regime_drops_general_immigration_chunks_when_eu_sources_present() -> None:
+    pool = [
+        _scoped_chunk("eu-directive", "eu_directive", "eu_eea", "immigration"),
+        _scoped_chunk("eu-sheet", "fact_sheet", "eu_eea", "immigration"),
+        _scoped_chunk("ceseda-salarie", "law", "all", "immigration"),
+        _scoped_chunk("F1234", "fact_sheet", "all", "immigration"),
+    ]
+    retriever = _SearchRetriever(pool)
+    result = search(
+        retriever,
+        "Does an EU citizen need a residence permit to work in France?",
+        algerian=False,
+        on=date(2026, 12, 6),
+        regime_id="eu_eea_swiss",
+    )
+    assert result.decision.regime_id == "eu_eea_swiss"
+    ids = [c.source_id for c in result.chunks]
+    assert "eu-directive" in ids and "eu-sheet" in ids
+    # General third-country immigration chunks (scope "all") leak out of the EU pool.
+    assert "ceseda-salarie" not in ids and "F1234" not in ids
+
+
+def test_search_eu_regime_keeps_non_immigration_domains_for_eu_citizens() -> None:
+    pool = [
+        _scoped_chunk("eu-directive", "eu_directive", "eu_eea", "immigration"),
+        _scoped_chunk("smic-sheet", "fact_sheet", "all", "labor"),
+        _scoped_chunk("tax-sheet", "fact_sheet", "all", "tax"),
+        _scoped_chunk("ceseda-salarie", "law", "all", "immigration"),
+    ]
+    retriever = _SearchRetriever(pool)
+    result = search(
+        retriever,
+        "Does an EU citizen need a residence permit to work in France?",
+        algerian=False,
+        on=date(2026, 12, 6),
+        regime_id="eu_eea_swiss",
+    )
+    ids = [c.source_id for c in result.chunks]
+    # Labor/tax evidence still reaches EU citizens; only the immigration leak is dropped.
+    assert "smic-sheet" in ids and "tax-sheet" in ids
+    assert "ceseda-salarie" not in ids
+
+
+def test_search_keeps_all_chunks_without_eu_governed_sources_or_non_eu_regime() -> None:
+    pool = [
+        _scoped_chunk("ceseda-salarie", "law", "all", "immigration"),
+        _scoped_chunk("F1234", "fact_sheet", "all", "immigration"),
+    ]
+    # EU regime but no EU-governed chunk in the pool: nothing is dropped.
+    retriever = _SearchRetriever(list(pool))
+    eu = search(
+        retriever,
+        "Does an EU citizen need a residence permit to work in France?",
+        algerian=False,
+        on=date(2026, 12, 6),
+        regime_id="eu_eea_swiss",
+    )
+    assert sorted(c.source_id for c in eu.chunks) == ["F1234", "ceseda-salarie"]
+    # A non-EU regime never triggers the filter.
+    general = _SearchRetriever(list(pool))
+    other = search(
+        general,
+        "Un étudiant peut-il travailler ?",
+        algerian=False,
+        on=date(2026, 12, 6),
+    )
+    assert sorted(c.source_id for c in other.chunks) == ["F1234", "ceseda-salarie"]
+
+
+# -------------------------------------------------------------------------------------------
 # Unindexed bilateral agreements (D-033)
 # -------------------------------------------------------------------------------------------
 

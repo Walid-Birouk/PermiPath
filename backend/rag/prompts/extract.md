@@ -11,7 +11,13 @@ Fields (all optional; use null when not explicitly stated):
 - `salary_gross` + `salary_period`: gross salary in EUR and its period. Normalise shorthand:
   "42k" or "42 000 € par an" -> 42000 annual; "2500€/mois" -> 2500 monthly. Only when stated.
 - `salary_cadre`: true only if the user explicitly said they are a cadre / executive.
-- `employer_query`: employer name, SIREN or SIRET the user stated.
+- `employer_query`: ONLY a specific named company or organization the user stated (e.g.
+  "Doctolib", "Mistral AI"), or a 9-digit SIREN / 14-digit SIRET. Return null for generic
+  employer descriptions that name no actual employer (e.g. "startup", "PME", "ESN",
+  "entreprise", "société", "company", "agency", "firm", "cabinet", "restaurant", "lab",
+  "grand groupe"). A lowercase named organization (e.g. "doctolib", "mistral") is still a
+  named company and must be extracted. Examples: "a startup" -> null; "une ESN" -> null;
+  "doctolib" -> "doctolib".
 - `permit_type`: the type of residence permit the user says they hold or asks about, one of
   "student" (titre étudiant, visa étudiant), "employee" (titre salarié, carte salarié),
   "pluriannual" (carte pluriannuelle), "visitor" (carte visiteur), "private_family"
