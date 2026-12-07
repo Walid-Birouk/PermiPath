@@ -10,7 +10,7 @@
 
 version: 1
 reviewed_by: Walid
-reviewed_at: 2026-11-27
+reviewed_at: 2026-12-07
 
 fact_sheets:
   # Service-Public.gouv.fr / DILA, Licence Ouverte 2.0. Feed schema 3.5.
@@ -111,7 +111,7 @@ fact_sheets:
       domain: immigration
       note: Phase 2 expansion (v2_033).
     - id: F19315
-      title: "Carte de séjour d'un membre de famille non européen d'un citoyen européen"
+      title: "Carte de séjour en tant que membre de famille d'un Européen"
       journey_stages: []
       nationality_scope: eu_eea
       domain: immigration
@@ -133,7 +133,7 @@ fact_sheets:
       domain: civil_status
       note: Phase 2 expansion (v2_018).
     - id: F2209
-      title: "Carte de séjour « vie privée et familiale » - Conjoint de Français"
+      title: "Carte de séjour « vie privée et familiale » d'un étranger en France"
       journey_stages: []
       domain: immigration
       note: Phase 2 expansion (v2_019, v2_030).
@@ -147,6 +147,68 @@ fact_sheets:
       journey_stages: []
       domain: immigration
       note: Phase 2 expansion (v2_023).
+    # --- Broader regular-stay sheets (Step B corpus expansion, D-037) -----------------
+    - id: F2208
+      title: "Carte de résident de 10 ans d'un étranger en France"
+      journey_stages: [settling]
+      domain: immigration
+      note: Step B corpus expansion (D-037).
+    - id: F2726
+      title: "Déclaration de nationalité française par mariage"
+      journey_stages: []
+      domain: civil_status
+      note: >-
+        Step B corpus expansion (D-037); pulls cited Code civil art. 21-2.
+    - id: F2718
+      title: "Document de circulation pour étranger mineur (DCEM)"
+      journey_stages: []
+      domain: immigration
+      note: Step B corpus expansion (D-037).
+    - id: F21032
+      title: "Que doit faire un étranger en cas de perte de sa carte de séjour ?"
+      journey_stages: []
+      domain: immigration
+      note: Step B corpus expansion (D-037).
+    - id: F22312
+      title: "Que doit faire un étranger en cas de vol de sa carte de séjour ?"
+      journey_stages: []
+      domain: immigration
+      note: Step B corpus expansion (D-037).
+    - id: F35807
+      title: "Que doit faire un étranger en cas de changement d'adresse ?"
+      journey_stages: []
+      domain: immigration
+      note: Step B corpus expansion (D-037).
+    - id: F35808
+      title: "Que doit faire un étranger en cas de changement d'état civil ?"
+      journey_stages: []
+      domain: immigration
+      note: Step B corpus expansion (D-037).
+    - id: F11892
+      title: "Un étranger peut-il se faire retirer son titre de séjour en cours de validité ?"
+      journey_stages: []
+      domain: immigration
+      note: Step B corpus expansion (D-037).
+    - id: F17048
+      title: "Qu'est-ce que le contrat d'intégration républicaine (CIR) ?"
+      journey_stages: []
+      domain: immigration
+      note: Step B corpus expansion (D-037).
+    - id: F39530
+      title: "Carte de séjour pluriannuelle et carte de résident : comment passer l'examen civique ?"
+      journey_stages: []
+      domain: immigration
+      note: Step B corpus expansion (D-037).
+    - id: F34501
+      title: "Carte de résident et carte de séjour pluriannuelle : comment justifier de votre connaissance du français ?"
+      journey_stages: []
+      domain: immigration
+      note: Step B corpus expansion (D-037).
+    - id: F35792
+      title: "Carte de séjour pluriannuelle « talent-famille »"
+      journey_stages: []
+      domain: immigration
+      note: Step B corpus expansion (D-037).
   excluded: []
 
 laws:
@@ -174,24 +236,51 @@ laws:
           note: Staying beyond the visa requires a card and proof of the R431-17 formalities.
       annexes:
         # Annexe 10: supporting documents for each residence permit, a table of 69 rows
-        # ("points"). Only the journey rows are indexed, one source per point.
+        # ("points"). The 35 regular-stay points are indexed, one source per point;
+        # asylum/protection/humanitarian points, admission exceptionnelle (point 66) and
+        # overseas-territories points (67-69) are excluded.
         - article_id: LEGIARTI000043472320
           label: Annexe 10
           points:
             - {point: 1, journey_stages: [job_offer]}        # CST "salarié"
             - {point: 2, journey_stages: [job_offer]}        # CST "travailleur temporaire"
+            - {point: 3, journey_stages: []}                  # CST "entrepreneur/profession libérale"
             - {point: 4, journey_stages: [job_offer]}        # talent, salarié qualifié / diplômé
             - {point: 5, journey_stages: [job_offer]}        # talent, jeune entreprise innovante
             - {point: 6, journey_stages: [job_offer]}        # talent, carte bleue européenne
+            - {point: 7, journey_stages: []}                  # CSP talent — mission intra-groupe
+            - {point: 8, journey_stages: []}                  # CSP "passeport talent-chercheur" / mobilité
+            - {point: 9, journey_stages: []}                  # CSP talent — création d'entreprise
+            - {point: 10, journey_stages: []}                # CSP talent — projet économique innovant
+            - {point: 11, journey_stages: []}                # CSP talent — investissement économique direct
+            - {point: 12, journey_stages: []}                # CSP talent — représentant légal
+            - {point: 13, journey_stages: []}                # CSP talent — profession artistique
+            - {point: 14, journey_stages: []}                # CSP talent — renommée internationale
+            - {point: 15, journey_stages: []}                # CSP "passeport talent (famille)"
+            - {point: 24, journey_stages: []}                # CSP "travailleur saisonnier"
             - {point: 25, journey_stages: [arriving, renewing]}  # "étudiant", "étudiant-programme de mobilité"
             - {point: 26, journey_stages: [finishing]}       # RECE, after a diploma
+            - {point: 27, journey_stages: [finishing]}       # RECE après "passeport talent-chercheur"
             - {point: 28, journey_stages: [finishing]}       # RECE, return after studies (L. 422-14)
+            - {point: 29, journey_stages: []}                # CST vpf + CR — conjoint de Français
+            - {point: 30, journey_stages: []}                # CST vpf + CR — père/mère d'enfant français
+            - {point: 33, journey_stages: []}                # CST vpf — né en France
+            - {point: 34, journey_stages: []}                # CST vpf + CR — regroupement familial
+            - {point: 35, journey_stages: []}                # CST vpf — résidant depuis 13 ans
+            - {point: 37, journey_stages: []}                # CST vpf — liens personnels et familiaux
+            - {point: 49, journey_stages: []}                # CR — conditions d'acquisition de la nationalité
+            - {point: 52, journey_stages: [settling]}        # CR — Carte de résident permanent
+            - {point: 55, journey_stages: []}                # CST "retraité" + CR
             - {point: 58, journey_stages: [settling]}        # CR "résident de longue durée-UE"
+            - {point: 59, journey_stages: []}                # CST "visiteur"
             - {point: 62, journey_stages: [working]}         # CST "stagiaire"
+            - {point: 63, journey_stages: []}                # Document de circulation pour étranger mineur (DCEM)
             - {point: 64, journey_stages: [settling]}        # renewal of CR / CR LD-UE
+            - {point: 65, journey_stages: []}                # Procédure — Regroupement familial
           note: >-
-            Point 27 (RECE for researchers) and the other categories (family, protection,
-            humanitarian, other grounds, overseas titles) are not in the journey.
+            35 regular-stay points are indexed (Step B corpus expansion, D-037). Excluded:
+            asylum/protection/humanitarian points, admission exceptionnelle (point 66)
+            and overseas-territories points (67-69).
       note: >-
         Annexe 10 is excluded as a whole article (about 250,000 characters in the version in
         force, LEGIARTI000049820920) and indexed row by row through `annexes`.

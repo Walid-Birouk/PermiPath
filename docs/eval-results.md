@@ -205,3 +205,34 @@ governing-source-first from 0.667 to 0.833 and citation precision from 0.577 to 
 faithfulness dips from 0.993 to 0.989, concentrated in `multi_regime` (0.936 vs 0.959),
 while figure recall improves from 0.739 to 0.805. Remaining gains target the two missed
 precedence openings and multi-regime attribution.
+
+### Step B isolated hybrid-precedence retrieval on `golden_v2` (2026-12-07, D-037)
+
+Suite: `golden_v2` (50 items, 42 scored, 12 precedence), `hybrid-precedence` pipeline,
+1,315 -> 1,621 chunks (D-037 corpus expansion). BEFORE is the pre-expansion index;
+AFTER pre-fix is the expanded index before the `_lexical` CTE materialization fix;
+AFTER post-fix adds the `q` CTE materialization in `backend/rag/retrieval.py`
+(50/50 identical item rankings vs pre-fix).
+
+| Metric | BEFORE | AFTER pre-fix | AFTER post-fix | Delta (post-fix vs BEFORE) |
+|---|---|---|---|---|
+| Source recall@5 | 0.7143 | 0.7262 | 0.7262 | +0.0119 |
+| Source recall@10 | **0.8016** | 0.7897 | 0.7897 | -0.0119 |
+| nDCG@10 | 0.6891 | 0.7037 | 0.7037 | +0.0146 |
+| MRR | 0.7653 | 0.7885 | 0.7885 | +0.0232 |
+| Right source wins | **0.8333** (10/12) | **0.8333** (10/12) | **0.8333** (10/12) | 0.0000 |
+| Latency p50 (ms) | 1,547.8 | 1,892.2 | **357.5** | -1,190.3 |
+| Latency p95 (ms) | 2,223.8 | 2,860.8 | **942.6** | -1,281.2 |
+| Latency p99 (ms) | 2,624.9 | 3,399.8 | **1,312.5** | -1,312.4 |
+
+Notable slices: `eu_eea_swiss` `ndcg@10` 0.6309 -> 0.8770 and `mrr` 0.5000 -> 0.8333;
+`algerian_1968` `recall@5` 0.6944 -> 0.7778; `v2_020` keeps `F16922` at rank 3 and
+surfaces `F35792` at rank 4; `v2_042` drops `F2231` from rank 10 to rank 12 behind
+newly indexed `F2208` and a new law chunk (`tool_verification` `recall@10`
+0.5625 -> 0.5000), while all 25/25 items with `recall@10 == 1.0` before stay at `1.0`.
+
+Read: the expanded corpus lifts `recall@5`, `ndcg@10` and `mrr` at the cost of one
+`tool_verification` `recall@10` item, and the CTE materialization fix removes the
+latency regression the larger index exposed (p50 back to 357.5 ms, 4.3x below the
+BEFORE baseline and 5.3x below the expanded-index pre-fix), with bit-for-bit identical
+rankings across all 50 items.
