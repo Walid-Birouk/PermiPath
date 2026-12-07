@@ -78,11 +78,11 @@ export function LocationPicker({
   }, [query, open]);
 
   return (
-    <div ref={containerRef} className="pp-field relative inline-flex items-center">
+    <div ref={containerRef} className="pp-field relative flex w-full items-center">
       {value ? (
         <span
           title={t.cityHint}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-primary-200 bg-primary-50 py-1 pr-1.5 pl-2.5 text-xs font-medium text-primary-800 dark:border-primary-900/70 dark:bg-primary-950/60 dark:text-primary-300"
+          className="inline-flex w-full items-center gap-1.5 rounded-lg border border-primary-200 bg-primary-50 py-1 pr-1.5 pl-2.5 text-xs font-medium text-primary-800 dark:border-primary-900/70 dark:bg-primary-950/60 dark:text-primary-300"
         >
           <button
             ref={triggerRef}
@@ -121,14 +121,14 @@ export function LocationPicker({
             setQuery("");
             setOpen((v) => !v);
           }}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1 text-xs text-slate-700 transition-colors hover:bg-slate-100 focus:ring-[3px] focus:ring-primary-500/25 focus:outline-none disabled:opacity-50 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-800"
+          className="inline-flex w-full items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1 text-xs text-slate-700 transition-colors hover:bg-slate-100 focus:ring-[3px] focus:ring-primary-500/25 focus:outline-none disabled:opacity-50 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-800"
         >
-          <span className="font-medium">{t.cityPlaceholder}</span>
+          <span className="truncate font-medium">{t.cityPlaceholder}</span>
         </button>
       )}
 
       {open && (
-        <div className="absolute bottom-full left-0 z-30 mb-2 w-64 rounded-xl border border-slate-300 bg-white p-2 shadow-[0_4px_24px_rgba(15,23,42,0.06)] transition-all focus-within:ring-[3px] focus-within:ring-[#1A56DB]/25 dark:border-zinc-700 dark:bg-zinc-900">
+        <div className="absolute bottom-full left-0 z-30 mb-2 w-full min-w-56 rounded-xl border border-slate-300 bg-white p-2 shadow-[0_4px_24px_rgba(15,23,42,0.06)] transition-all focus-within:ring-[3px] focus-within:ring-[#1A56DB]/25 dark:border-zinc-700 dark:bg-zinc-900">
           <input
             ref={inputRef}
             type="text"

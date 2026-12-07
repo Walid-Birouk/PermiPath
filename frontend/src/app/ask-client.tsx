@@ -177,7 +177,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
   const [model, setModel] = useState<ModelId>("zai-glm-5-3");
   const [inputError, setInputError] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [contextOpen, setContextOpen] = useState(true);
+  const [contextOpen, setContextOpen] = useState(false);
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const threadEndRef = useRef<HTMLDivElement | null>(null);
@@ -187,6 +187,14 @@ export function AskClient({ statusSlot }: AskClientProps) {
   const activeTurnCount = activeThread?.turns.length ?? 0;
   const isBusy = activeThread?.turns.some((turn) => turn.status === "loading") ?? false;
   const trimmedLength = question.trim().length;
+  // Context filters differing from their default — surfaced as a count badge on
+  // the collapsed CONTEXTE accordion so active filters stay discoverable.
+  const activeContextCount = [
+    nationality !== "unknown",
+    permitType !== "",
+    stage !== "",
+    location !== null,
+  ].filter(Boolean).length;
 
   useEffect(() => {
     function onGlobalKeyDown(e: globalThis.KeyboardEvent) {
@@ -732,7 +740,14 @@ export function AskClient({ statusSlot }: AskClientProps) {
             aria-expanded={contextOpen}
             className="flex w-full items-center justify-between rounded-lg px-1.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#5F6368] transition-colors hover:bg-black/[0.04] dark:text-zinc-500 dark:hover:bg-zinc-900"
           >
-            <span>{t.contextHeading}</span>
+            <span className="inline-flex items-center gap-1.5">
+              {t.contextHeading}
+              {!contextOpen && activeContextCount > 0 && (
+                <span className="rounded-full bg-[#D3E3FD] px-1.5 py-0.2 text-[10px] font-semibold text-[#1E40AF] dark:bg-[#1A56DB]/20 dark:text-[#8AB4F8]">
+                  {activeContextCount}
+                </span>
+              )}
+            </span>
             <svg
               xmlns="http://www.w3.org/2000/svg"
               viewBox="0 0 24 24"
@@ -754,31 +769,28 @@ export function AskClient({ statusSlot }: AskClientProps) {
                 <span className="text-[10px] font-medium uppercase tracking-wide text-slate-500 dark:text-zinc-500">
                   {t.nationalityLabel}
                 </span>
-                <div className="flex flex-wrap gap-1">
-                  {NATIONALITY_ORDER.map((nat) => (
-                    <button
-                      key={nat}
-                      type="button"
-                      onClick={() => {
-                        setNationality(nat);
-                        if (activeThread) {
-                          setThreads((prev) =>
-                            prev.map((th) =>
-                              th.id === activeThread.id ? { ...th, nationality: nat } : th,
-                            ),
-                          );
-                        }
-                      }}
-                      className={`rounded-full px-2 py-0.5 text-[11px] transition-colors ${
-                        nationality === nat
-                          ? "bg-[#E8F0FE] font-medium text-[#174EA6] dark:bg-[#1A56DB]/20 dark:text-[#8AB4F8]"
-                          : "bg-white text-[#5F6368] hover:bg-black/[0.04] dark:bg-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-800"
-                      }`}
-                    >
-                      {t.nationalityOptions[nat]}
-                    </button>
-                  ))}
-                </div>
+                <Select
+                  value={nationality}
+                  size="sm"
+                  className="w-full"
+                  ariaLabel={t.nationalityLabel}
+                  options={NATIONALITY_ORDER.map((nat) => ({
+                    value: nat,
+                    label: t.nationalityOptions[nat],
+                  }))}
+                  onChange={(next) => {
+                    setNationality(next as Nationality);
+                    if (activeThread) {
+                      setThreads((prev) =>
+                        prev.map((th) =>
+                          th.id === activeThread.id
+                            ? { ...th, nationality: next as Nationality }
+                            : th,
+                        ),
+                      );
+                    }
+                  }}
+                />
               </div>
 
               {/* Permit type */}
@@ -871,13 +883,34 @@ export function AskClient({ statusSlot }: AskClientProps) {
         {/* History list - always visible in left sidebar */}
         <div className="flex flex-1 flex-col gap-1.5 overflow-y-auto px-3 py-2">
           <div className="flex items-center justify-between px-1.5 pb-1">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-[#5F6368] dark:text-zinc-500">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#5F6368] dark:text-zinc-500">
               {t.sections.history}
               {threads.length > 0 && (
-                <span className="ml-1.5 rounded-full bg-[#D3E3FD] px-1.5 py-0.2 text-[10px] font-semibold text-[#1E40AF] dark:bg-[#1A56DB]/20 dark:text-[#8AB4F8]">
+                <span className="rounded-full bg-[#D3E3FD] px-1.5 py-0.2 text-[10px] font-semibold text-[#1E40AF] dark:bg-[#1A56DB]/20 dark:text-[#8AB4F8]">
                   {t.sections.historyCount(threads.length)}
                 </span>
               )}
+              <span
+                title={t.sessionPrivacyHint}
+                role="img"
+                aria-label={t.sessionPrivacyHint}
+                className="inline-flex text-slate-400 dark:text-zinc-600"
+              >
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="h-3 w-3"
+                  aria-hidden="true"
+                >
+                  <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
+                  <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                </svg>
+              </span>
             </span>
           </div>
           {threads.length === 0 ? (
@@ -940,9 +973,14 @@ export function AskClient({ statusSlot }: AskClientProps) {
           )}
         </div>
 
-        {/* Sidebar Footer — strictly Métriques + API status pill on one row */}
-        <div className="flex flex-col gap-3 border-t border-black/[0.06] p-3 dark:border-zinc-800/80">
-          <p className="flex items-start gap-1.5 text-[11px] leading-snug text-[#5F6368] dark:text-zinc-500">
+        {/* Sidebar Footer — strictly Métriques + API status pill on one row.
+            The local-storage privacy note lives as a tooltip on the lock icon
+            next to the HISTORIQUE heading. */}
+        <div className="flex items-center justify-between gap-2 border-t border-black/[0.06] p-3 dark:border-zinc-800/80">
+          <Link
+            href="/metrics"
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-medium text-[#5F6368] transition-colors hover:bg-black/[0.04] hover:text-[#1F1F1F] dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
+          >
             <svg
               xmlns="http://www.w3.org/2000/svg"
               viewBox="0 0 24 24"
@@ -951,38 +989,15 @@ export function AskClient({ statusSlot }: AskClientProps) {
               strokeWidth="2"
               strokeLinecap="round"
               strokeLinejoin="round"
-              className="mt-0.5 h-3 w-3 shrink-0"
+              className="h-3.5 w-3.5"
               aria-hidden="true"
             >
-              <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
-              <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+              <path d="M3 3v18h18" />
+              <path d="m19 9-5 5-4-4-3 3" />
             </svg>
-            <span>{t.sessionPrivacyHint}</span>
-          </p>
-
-          <div className="flex items-center justify-between gap-2">
-            <Link
-              href="/metrics"
-              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-medium text-[#5F6368] transition-colors hover:bg-black/[0.04] hover:text-[#1F1F1F] dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
-            >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="h-3.5 w-3.5"
-                aria-hidden="true"
-              >
-                <path d="M3 3v18h18" />
-                <path d="m19 9-5 5-4-4-3 3" />
-              </svg>
-              {lang === "fr" ? "Métriques" : "Metrics"}
-            </Link>
-            <div className="flex shrink-0 items-center whitespace-nowrap">{statusSlot}</div>
-          </div>
+            {lang === "fr" ? "Métriques" : "Metrics"}
+          </Link>
+          <div className="flex shrink-0 items-center whitespace-nowrap">{statusSlot}</div>
         </div>
       </aside>
 
