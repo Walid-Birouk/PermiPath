@@ -2,15 +2,18 @@ import json
 from datetime import UTC, datetime
 
 import httpx2
+import pytest
 
 from ingestion.chunker import MAX_CHUNK_CHARS
 from rag.answer import (
+    ANSWER_MODEL,
     DEEPSEEK_MODEL,
     EXCERPT_CHARS,
     PRECEDENCE_INSTRUCTIONS,
     PROMPT_PATH,
     PROMPT_VERSION,
     DeepSeekAnswerer,
+    MistralAnswerer,
     StructuredAnswer,
     _precedence_instruction,
     prompt_sha256,
@@ -350,3 +353,93 @@ def test_sanitise_follow_ups_strips_figures_and_caps_at_three() -> None:
         "What documents are needed for renewal?",
         "Does an employer need a work permit?",
     )
+
+
+def test_mistral_answerer_omits_reasoning_effort_by_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import langchain_mistralai
+
+    seen: list[dict[str, object]] = []
+
+    class FakeChat:
+        def __init__(self, **kwargs: object) -> None:
+            seen.append(dict(kwargs))
+
+        def with_structured_output(self, *args: object, **kwargs: object) -> "FakeChat":
+            return self
+
+    monkeypatch.setattr(langchain_mistralai, "ChatMistralAI", FakeChat)
+    answerer = MistralAnswerer("key")
+    # Default construction is inert: no reasoning_effort kwarg, so production calls stay
+    # unchanged and never trigger an invalid-enum HTTP 400.
+    assert seen == [
+        {
+            "model": ANSWER_MODEL,
+            "api_key": "key",
+            "temperature": 0.0,
+            "timeout": 60.0,
+            "max_retries": 2,
+        }
+    ]
+    assert answerer.reasoning_effort is None
+
+
+def test_mistral_answerer_passes_reasoning_effort_when_set(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import langchain_mistralai
+
+    seen: list[dict[str, object]] = []
+
+    class FakeChat:
+        def __init__(self, **kwargs: object) -> None:
+            seen.append(dict(kwargs))
+
+        def with_structured_output(self, *args: object, **kwargs: object) -> "FakeChat":
+            return self
+
+    monkeypatch.setattr(langchain_mistralai, "ChatMistralAI", FakeChat)
+    answerer = MistralAnswerer("key", model="m-test", reasoning_effort="high")
+    assert seen[0]["reasoning_effort"] == "high"
+    assert seen[0]["model"] == "m-test"
+    assert answerer.reasoning_effort == "high"
+
+
+def test_prompt_carries_strict_translation_anti_dump_and_scoped_absence_rules() -> None:
+    general = render_prompt("Q ?", "en", [CHUNK], PrecedenceDecision("general", None))
+    # Language rule: strict translation, no verbatim French in a non-French answer.
+    assert "answer strictly in English" in general
+    assert "translate all rules, obligations and document descriptions" in general
+    assert "never copy French clauses or sentences verbatim into a non-French answer" in general
+    assert "alongside their English meaning" in general
+    # Anti-dump: answer only what was asked; name uncovered gaps instead of padding.
+    assert "Answer only what the user asked" in general
+    assert "state that gap clearly" in general
+    # The anti-padding rule is scoped: no unrelated categories or unasked procedures, but
+    # every relevant figure, threshold, fee, deadline, duration and condition for the
+    # situation asked about must be included.
+    assert "never pad the answer with unrelated permit categories" in general
+    assert "EVERY relevant figure, threshold" in general
+    assert "specific situation asked about" in general
+    # Situation match: no first-entry requirements on a change of status.
+    assert "Match the user's stated situation" in general
+    assert "never present first-entry requirements" in general
+    # Scoped absence rule: only permits absent from the governing treaty, never a
+    # change of status into a permit the treaty provides.
+    assert "absent from the governing treaty" in general
+    assert "NEVER apply that absence rule to a change of status" in general
+    # The scoped wording is present in both answer languages.
+    fr = render_prompt("Q ?", "fr", [CHUNK], PrecedenceDecision("general", None))
+    assert "absent from the governing treaty" in fr
+
+
+def test_agreement_instruction_scopes_the_absent_permit_rule() -> None:
+    instruction = PRECEDENCE_INSTRUCTIONS["agreement"]
+    assert "Franco-Algerian agreement" in instruction
+    # Only CESEDA permit categories with no treaty equivalent may be named as absent.
+    assert "passeport talent" in instruction
+    assert "RECE" in instruction
+    # A change of status into a treaty certificate is never an absent permit.
+    assert "NEVER treat a change of status" in instruction
+    assert "never recite unrelated Article 7" in instruction

@@ -527,6 +527,7 @@ def test_graph_runs_structured_tools_in_parallel_and_degrades_gracefully() -> No
             filters: Filters,
             depth: int = 10,
             query_vector: Sequence[float] | None = None,
+            lexical_query: str | None = None,
         ) -> RetrievalResult:
             return RetrievalResult([chunk], 12, 1, 1, [0.1])
 

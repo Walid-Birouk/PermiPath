@@ -1,6 +1,7 @@
 import json
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -22,6 +23,7 @@ from evals.judge import (
     render_disagreements_markdown,
     run,
 )
+from rag.answer import ANSWER_MODEL
 from rag.citations import AnswerSentence
 from rag.faithfulness import PROMPT_VERSION, JudgedAnswer, SentenceVerdict, prompt_sha256
 
@@ -625,3 +627,150 @@ def test_apply_judge_verdicts_rejects_missing_item_or_unjudged_sentence(tmp_path
     )
     with pytest.raises(ValueError, match="unjudged sentence in g001"):
         apply_judge_verdicts(in_path, prompts_path, partial_path, out_path)
+
+
+# -------------------------------------------------------------------------------------------
+# --reasoning-effort CLI wiring (inert by default, Mistral only)
+# -------------------------------------------------------------------------------------------
+
+
+def test_agent_cli_rejects_reasoning_effort_without_mistral(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit) as exc:
+        main(["--provider", "deepseek", "--reasoning-effort", "low"])
+    assert exc.value.code == 2
+    assert "--reasoning-effort requires --provider mistral" in capsys.readouterr().err
+
+
+def test_agent_cli_forwards_reasoning_effort_and_records_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import app.ask as ask_mod
+    import app.config as config_mod
+    import evals.agent as agent_mod
+    import rag.answer as answer_mod
+
+    golden_path = tmp_path / "golden-mini.yaml"
+    golden_path.write_text(
+        "version: 1\n"
+        "items:\n"
+        "  - id: g001\n"
+        "    question: Question fictive de test pour le CLI ?\n"
+        "    lang: fr\n"
+        "    expected_behaviour: refuse\n"
+        "    verified_by: test\n"
+        "    verified_at: 2026-01-01\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(agent_mod, "set_path", lambda name: golden_path)
+
+    class FakeSecret:
+        def get_secret_value(self) -> str:
+            return "key"
+
+    monkeypatch.setattr(
+        config_mod, "get_settings", lambda: SimpleNamespace(mistral_api_key=FakeSecret())
+    )
+
+    constructed: list[dict[str, Any]] = []
+
+    class FakeAnswerer:
+        temperature = 0.0
+
+        def __init__(
+            self, api_key: str, model: str = "m", reasoning_effort: str | None = None
+        ) -> None:
+            constructed.append({"model": model, "reasoning_effort": reasoning_effort})
+
+    monkeypatch.setattr(answer_mod, "MistralAnswerer", FakeAnswerer)
+
+    def fake_agent(*args: Any, **kwargs: Any) -> Any:
+        def run(request: dict[str, Any]) -> dict[str, Any]:
+            return {
+                "response": {
+                    "kind": "answer",
+                    "sources": [],
+                    "sentences": [],
+                    "follow_ups": [],
+                    "missing_context": [],
+                }
+            }
+
+        return run
+
+    monkeypatch.setattr(ask_mod, "make_agent", fake_agent)
+
+    out = tmp_path / "report.json"
+    code = main(["--set", "mini", "--out", str(out), "--reasoning-effort", "high"])
+    assert code == 0
+    assert constructed == [{"model": ANSWER_MODEL, "reasoning_effort": "high"}]
+    report = json.loads(out.read_text(encoding="utf-8"))
+    assert report["agent"]["answer_reasoning_effort"] == "high"
+
+
+def test_agent_cli_records_reasoning_effort_none_by_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import app.ask as ask_mod
+    import app.config as config_mod
+    import evals.agent as agent_mod
+    import rag.answer as answer_mod
+
+    golden_path = tmp_path / "golden-mini.yaml"
+    golden_path.write_text(
+        "version: 1\n"
+        "items:\n"
+        "  - id: g001\n"
+        "    question: Question fictive de test pour le CLI ?\n"
+        "    lang: fr\n"
+        "    expected_behaviour: refuse\n"
+        "    verified_by: test\n"
+        "    verified_at: 2026-01-01\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(agent_mod, "set_path", lambda name: golden_path)
+
+    class FakeSecret:
+        def get_secret_value(self) -> str:
+            return "key"
+
+    monkeypatch.setattr(
+        config_mod, "get_settings", lambda: SimpleNamespace(mistral_api_key=FakeSecret())
+    )
+
+    constructed: list[dict[str, Any]] = []
+
+    class FakeAnswerer:
+        temperature = 0.0
+
+        def __init__(
+            self, api_key: str, model: str = "m", reasoning_effort: str | None = None
+        ) -> None:
+            constructed.append({"model": model, "reasoning_effort": reasoning_effort})
+
+    monkeypatch.setattr(answer_mod, "MistralAnswerer", FakeAnswerer)
+
+    def fake_agent(*args: Any, **kwargs: Any) -> Any:
+        def run(request: dict[str, Any]) -> dict[str, Any]:
+            return {
+                "response": {
+                    "kind": "answer",
+                    "sources": [],
+                    "sentences": [],
+                    "follow_ups": [],
+                    "missing_context": [],
+                }
+            }
+
+        return run
+
+    monkeypatch.setattr(ask_mod, "make_agent", fake_agent)
+
+    out = tmp_path / "report.json"
+    code = main(["--set", "mini", "--out", str(out)])
+    assert code == 0
+    # Default run: reasoning_effort is not forwarded (inert) and recorded as null.
+    assert constructed == [{"model": ANSWER_MODEL, "reasoning_effort": None}]
+    report = json.loads(out.read_text(encoding="utf-8"))
+    assert report["agent"]["answer_reasoning_effort"] is None

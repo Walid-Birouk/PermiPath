@@ -5,7 +5,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from app.ask import get_agent, get_guard, get_query_logger
+from app.ask import AskResponse, get_agent, get_guard, get_query_logger
 from app.limits import Admission
 from app.main import create_app
 from rag.graph import Deps, build_graph
@@ -238,3 +238,39 @@ def test_ask_model_picker_uses_allowlisted_factory_and_rejects_unknown(
 
     bad = client.post("/ask", json={"question": QUESTION, "model": "not-a-model"})
     assert bad.status_code == 422
+
+
+def test_ask_response_model_preserves_official_links() -> None:
+    response = AskResponse.model_validate(
+        {
+            "kind": "handoff",
+            "lang": "fr",
+            "sentences": [{"text": "Orientation recommandée.", "sources": []}],
+            "sources": [],
+            "notices": ["Information générale."],
+            "links": [
+                {
+                    "label": "Défenseur des droits",
+                    "url": "https://www.defenseurdesdroits.fr/",
+                }
+            ],
+        }
+    )
+    assert len(response.links) == 1
+    assert response.links[0].label == "Défenseur des droits"
+    assert response.links[0].url == "https://www.defenseurdesdroits.fr/"
+
+
+def test_stage_flows_from_the_request_into_the_graph_state(client: TestClient) -> None:
+    seen: list[dict[str, Any]] = []
+    graph = build_graph(Deps(FakeRetriever([SHEET, SHEET_2]), FakeAnswerer(SUPPORTED)))
+
+    def agent(state: dict[str, Any]) -> dict[str, Any]:
+        seen.append(state)
+        result: dict[str, Any] = graph.invoke(state)
+        return result
+
+    client.app.dependency_overrides[get_agent] = lambda: agent  # type: ignore[attr-defined]
+    body = client.post("/ask", json={"question": QUESTION, "stage": "job_offer"}).json()
+    assert body["kind"] == "answer"
+    assert seen and seen[0].get("stage") == "job_offer"

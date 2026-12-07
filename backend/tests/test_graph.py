@@ -58,6 +58,7 @@ class FakeRetriever:
         filters: Filters,
         depth: int = 10,
         query_vector: Sequence[float] | None = None,
+        lexical_query: str | None = None,
     ) -> RetrievalResult:
         self.calls.append(filters)
         found = [
@@ -227,8 +228,46 @@ def test_refuse_and_handoff_paths_never_retrieve(question: str, kind: str, reaso
     state = build_graph(Deps(retriever, answerer)).invoke({"question": question, "on": ON})
     response = state["response"]
     assert (response["kind"], response["reason"]) == (kind, reason)
+    assert response["sources"] == []
     assert response["notices"] == [NOT_LEGAL_ADVICE_FR]
     assert retriever.calls == [] and answerer.seen == []
+
+
+def test_oqtf_handoff_carries_the_official_recourse_links() -> None:
+    state = build_graph(Deps(FakeRetriever([SHEET]), FakeAnswerer(SUPPORTED))).invoke(
+        {"question": "J'ai reçu une OQTF, que faire ?", "on": ON}
+    )
+    response = state["response"]
+    assert (response["kind"], response["reason"]) == ("handoff", "oqtf")
+    assert response["sources"] == []
+    assert [link["url"] for link in response["links"]] == [
+        "https://www.service-public.gouv.fr/particuliers/vosdroits/F18362",
+        "https://www.aidejuridictionnelle.justice.fr/",
+        "https://www.defenseurdesdroits.fr/",
+        "https://cnb.avocat.fr/annuaire-des-avocats-de-france",
+    ]
+    assert all(link["label"] for link in response["links"])
+
+
+@pytest.mark.parametrize(
+    ("question", "chunks"),
+    [
+        ("Comment demander l'asile ?", [SHEET]),
+        ("Quelle banque choisir ?", []),
+    ],
+)
+def test_refuse_and_abstain_keep_the_links_empty(
+    question: str, chunks: list[RetrievedChunk]
+) -> None:
+    response = run(question, chunks, SUPPORTED)
+    assert response["kind"] in ("refuse", "abstain")
+    assert response["links"] == []
+
+
+def test_answer_path_keeps_the_links_empty() -> None:
+    response = run("Quelle est la durée de la carte étudiant ?", [SHEET], SUPPORTED)
+    assert response["kind"] == "answer"
+    assert response["links"] == []
 
 
 @pytest.mark.parametrize(
@@ -1262,3 +1301,81 @@ def test_unindexed_agreement_detected_from_free_text_and_respects_explicit_iso()
     )
     assert explicit["nationality_code"] == "US"
     assert answerer.seen[1].unindexed_agreement is None
+
+
+def test_stage_flows_from_the_request_into_the_search_filters() -> None:
+    retriever = FakeRetriever([SHEET, SHEET_2])
+    graph = build_graph(Deps(retriever, FakeAnswerer(SUPPORTED)))
+    state = graph.invoke(
+        {
+            "question": "Quelle est la durée de la carte étudiant ?",
+            "on": ON,
+            "stage": "job_offer",
+        }
+    )
+    assert state["response"]["kind"] == "answer"
+    assert retriever.calls, "retrieve must run on the answer path"
+    assert all(f.journey_stages == ("job_offer",) for f in retriever.calls)
+
+
+def test_standalone_french_query_does_not_forward_search_query_fr() -> None:
+    from rag.extract import ExtractedIntent
+
+    @dataclass
+    class QuestionRetriever(FakeRetriever):
+        questions: list[str] = field(default_factory=list)
+        lexical_queries: list[str | None] = field(default_factory=list)
+
+        def retrieve(
+            self,
+            question: str,
+            filters: Filters,
+            depth: int = 10,
+            query_vector: Sequence[float] | None = None,
+            lexical_query: str | None = None,
+        ) -> RetrievalResult:
+            self.questions.append(question)
+            self.lexical_queries.append(lexical_query)
+            return super().retrieve(question, filters, depth, query_vector, lexical_query)
+
+    fr_query = "changement de statut étudiant vers salarié"
+
+    def _graph(recorder: "QuestionRetriever") -> Any:
+        return build_graph(
+            Deps(
+                recorder,
+                FakeAnswerer(SUPPORTED),
+                extractor=FakeExtractor(ExtractedIntent(search_query_fr=fr_query)),
+            )
+        )
+
+    retriever = QuestionRetriever([SHEET, SHEET_2])
+    question = "Quels documents pour le changement de statut ?"
+    state = _graph(retriever).invoke({"question": question, "on": ON})
+    # The extractor's standalone French query reaches the state but is NOT forwarded: a
+    # standalone French question already lexically matches the French sources, so the
+    # retriever sees the question itself and no lexical override.
+    assert state["search_query_fr"] == fr_query
+    assert state["response"]["kind"] == "answer"
+    assert retriever.questions
+    assert all(q == question for q in retriever.questions)
+    assert all(q is None for q in retriever.lexical_queries)
+
+    # An English question, or a French follow-up with history, DOES forward the French
+    # query — only to the lexical side (the vector side keeps the question).
+    english = QuestionRetriever([SHEET, SHEET_2])
+    _graph(english).invoke(
+        {"question": "How do I switch from a student permit to a salaried one?", "on": ON}
+    )
+    followup = QuestionRetriever([SHEET, SHEET_2])
+    _graph(followup).invoke(
+        {
+            "question": "Et le certificat salarié ?",
+            "on": ON,
+            "history": [("Première question ?", "Première réponse.")],
+        }
+    )
+    assert english.lexical_queries and all(q == fr_query for q in english.lexical_queries)
+    assert all(q != fr_query for q in english.questions)
+    assert followup.lexical_queries and all(q == fr_query for q in followup.lexical_queries)
+    assert all(q != fr_query for q in followup.questions)

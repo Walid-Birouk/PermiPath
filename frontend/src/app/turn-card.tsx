@@ -72,6 +72,22 @@ function shortHost(url: string): string {
   }
 }
 
+function capitalizeFirst(text: string): string {
+  if (!text) return text;
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** Split a source title into its main document name and trailing provision clause
+ *  (e.g. "CESEDA, article L421-1" → main "CESEDA", provision "Article L421-1"). */
+function splitSourceTitle(title: string): { main: string; provision: string | null } {
+  const match = /,\s*((?:protocole,\s*)?(?:(?:article|titre|annexe)\b|art\.).+)$/i.exec(title);
+  if (!match) return { main: title, provision: null };
+  return {
+    main: title.slice(0, match.index).trim(),
+    provision: capitalizeFirst(match[1].trim()),
+  };
+}
+
 function formatCopyText(question: string, res: AskResponse): string {
   const lines: string[] = [`# ${question}`, ""];
   const blocks =
@@ -106,6 +122,13 @@ function formatCopyText(question: string, res: AskResponse): string {
       lines.push(`[${src.n}] ${src.title} — ${src.url} (${src.in_force_on})`);
     }
   }
+
+  if ((res.links?.length ?? 0) > 0) {
+    lines.push("---", COPY[res.lang].handoffLinksHeading);
+    for (const link of res.links ?? []) {
+      lines.push(`- ${link.label} — ${link.url}`);
+    }
+  }
   return lines.join("\n").trim();
 }
 
@@ -113,6 +136,7 @@ interface TurnCardProps {
   turn: ThreadTurn;
   isLatest: boolean;
   disabled: boolean;
+  collapseOfficeCard?: boolean;
   onFollowUp: (question: string) => void;
   onRetry: (turn: ThreadTurn) => void;
   onRerunWithContext: (turn: ThreadTurn, patch: ContextPatch) => void;
@@ -287,6 +311,7 @@ export function TurnCard({
   turn,
   isLatest,
   disabled,
+  collapseOfficeCard = false,
   onFollowUp,
   onRetry,
   onRerunWithContext,
@@ -296,6 +321,7 @@ export function TurnCard({
   const [copied, setCopied] = useState(false);
   const [loadingStep, setLoadingStep] = useState(0);
   const [slowLoading, setSlowLoading] = useState(false);
+  const [officeExpanded, setOfficeExpanded] = useState(false);
 
   const isLoading = turn.status === "loading";
 
@@ -326,6 +352,9 @@ export function TurnCard({
 
   const inspectedSource: SourceItem | undefined =
     activeSource !== null && res ? res.sources.find((s) => s.n === activeSource) : undefined;
+
+  // Official recourse links on handoff cards: strictly https only.
+  const recourseLinks = (res?.links ?? []).filter((link) => link.url.startsWith("https://"));
 
   const followUps: string[] = (() => {
     if (!res || res.kind !== "answer") return [];
@@ -574,6 +603,7 @@ export function TurnCard({
                 {(showAllSources ? res.sources : res.sources.slice(0, 4)).map((src) => {
                   const selected = activeSource === src.n;
                   const dotColor = SOURCE_TYPE_DOT[src.source_type] ?? "bg-slate-400";
+                  const { main, provision } = splitSourceTitle(src.title);
                   return (
                     <button
                       key={src.n}
@@ -585,9 +615,20 @@ export function TurnCard({
                           : "border-slate-300 bg-white hover:border-slate-300 hover:bg-white dark:border-zinc-800 dark:bg-zinc-900/70 dark:hover:border-zinc-700 dark:hover:bg-zinc-900"
                       }`}
                     >
-                      <p className="line-clamp-2 text-xs font-medium leading-snug text-slate-900 dark:text-zinc-100">
-                        {src.title}
-                      </p>
+                      {provision ? (
+                        <>
+                          <p className="truncate text-xs font-semibold text-slate-900 dark:text-zinc-100">
+                            {provision}
+                          </p>
+                          <p className="line-clamp-1 text-[11px] leading-snug text-slate-600 dark:text-zinc-400">
+                            {main}
+                          </p>
+                        </>
+                      ) : (
+                        <p className="line-clamp-2 text-xs font-medium leading-snug text-slate-900 dark:text-zinc-100">
+                          {src.title}
+                        </p>
+                      )}
                       <div className="flex items-center justify-between gap-1.5 text-[11px] text-slate-700 dark:text-zinc-400">
                         <span className="inline-flex items-center gap-1.5 truncate">
                           <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotColor}`} aria-hidden="true" />
@@ -741,6 +782,30 @@ export function TurnCard({
               ))}
             </div>
 
+            {/* Official recourse links (urgent handoffs): maintainer-approved
+                institutional resources, https only. */}
+            {recourseLinks.length > 0 && (
+              <div className="flex flex-col gap-2 rounded-xl border border-amber-300/80 bg-amber-100/50 p-3.5 dark:border-amber-800/70 dark:bg-amber-950/40">
+                <span className="text-xs font-semibold text-amber-900 dark:text-amber-200">
+                  {t.handoffLinksHeading}
+                </span>
+                <ul className="flex flex-col gap-1.5 text-[13px] leading-snug">
+                  {recourseLinks.map((link) => (
+                    <li key={link.url}>
+                      <a
+                        href={link.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-medium text-amber-900 underline-offset-2 hover:underline dark:text-amber-200"
+                      >
+                        {link.label} ↗
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
             {/* Action bar */}
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <div className="flex items-center gap-1.5">
@@ -833,7 +898,32 @@ export function TurnCard({
           )}
 
           {/* Local Prefecture Card (deterministic DINUM API Géo + Annuaire lookup) */}
-          {res.local_office && (
+          {res.local_office && collapseOfficeCard && !officeExpanded && (
+            <section
+              aria-label={t.localOfficeHeading}
+              className="flex items-center justify-between gap-2 rounded-xl border border-primary-200/80 bg-primary-50/40 px-3 py-2 dark:border-primary-900/60 dark:bg-primary-950/20"
+            >
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="shrink-0 rounded-full border border-primary-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-primary-700 dark:border-primary-800 dark:bg-primary-950 dark:text-primary-300">
+                  {t.officeTypes[res.local_office.office_type]}
+                </span>
+                <span className="truncate text-xs font-medium text-slate-950 dark:text-zinc-100">
+                  {res.local_office.office_name}
+                </span>
+                <span className="hidden shrink-0 font-mono text-[10px] text-slate-700 dark:text-zinc-400 sm:inline">
+                  {res.local_office.commune_name} ({res.local_office.department})
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOfficeExpanded(true)}
+                className="shrink-0 rounded-lg px-2.5 py-1 text-xs font-medium text-primary-700 transition-colors hover:bg-primary-100 dark:text-primary-300 dark:hover:bg-primary-950/50"
+              >
+                {t.showOfficeDetails}
+              </button>
+            </section>
+          )}
+          {res.local_office && (!collapseOfficeCard || officeExpanded) && (
             <section
               aria-label={t.localOfficeHeading}
               className="flex flex-col gap-3 rounded-2xl border border-primary-200/80 bg-primary-50/40 p-4 dark:border-primary-900/60 dark:bg-primary-950/20"
@@ -847,9 +937,20 @@ export function TurnCard({
                     {t.officeTypes[res.local_office.office_type]}
                   </span>
                 </div>
-                <span className="font-mono text-[10px] text-slate-700 dark:text-zinc-400">
-                  {res.local_office.commune_name} ({res.local_office.department})
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-[10px] text-slate-700 dark:text-zinc-400">
+                    {res.local_office.commune_name} ({res.local_office.department})
+                  </span>
+                  {collapseOfficeCard && (
+                    <button
+                      type="button"
+                      onClick={() => setOfficeExpanded(false)}
+                      className="text-xs font-medium text-primary-700 transition-colors hover:text-primary-800 dark:text-primary-300 dark:hover:text-primary-200"
+                    >
+                      {t.hideOfficeDetails}
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="flex flex-col gap-1.5 text-xs text-slate-700 dark:text-zinc-300">

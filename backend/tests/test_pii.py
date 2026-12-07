@@ -56,9 +56,9 @@ def test_graph_scrubs_pii_before_retrieval_and_generation() -> None:
     seen_questions: list[str] = []
 
     class CapturingRetriever(FakeRetriever):
-        def retrieve(self, question, filters, depth=10, query_vector=None):  # type: ignore[no-untyped-def]
+        def retrieve(self, question, filters, depth=10, query_vector=None, lexical_query=None):  # type: ignore[no-untyped-def]
             seen_questions.append(question)
-            return super().retrieve(question, filters, depth, query_vector)
+            return super().retrieve(question, filters, depth, query_vector, lexical_query)
 
     class CapturingAnswerer(FakeAnswerer):
         def answer(self, question, lang, chunks, decision, rules=(), history=(), tool_facts=()):  # type: ignore[no-untyped-def]

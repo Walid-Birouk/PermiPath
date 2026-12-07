@@ -80,7 +80,7 @@ fact_sheets:
     # --- Algerian nationals -------------------------------------------------------------
     - id: F2215
       title: "Certificat de résidence d'1 an pour Algérien"
-      journey_stages: [arriving, renewing, finishing, job_offer]
+      journey_stages: [arriving, renewing]
       nationality_scope: algerian
     - id: F2733
       title: "Autorisation de travail d'un Algérien salarié en France"
