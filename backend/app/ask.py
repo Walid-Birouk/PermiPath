@@ -27,7 +27,7 @@ from rag.answer import ANSWER_MODEL
 log = logging.getLogger(__name__)
 router = APIRouter()
 
-AllowedModel = Literal["mistral-medium-2604", "deepseek-v4-1-flash-1017"]
+AllowedModel = Literal["zai-glm-5-3", "deepseek-v4-1-flash-1017"]
 AllowedPermitType = Literal[
     "student", "employee", "pluriannual", "visitor", "private_family", "receipt", "other"
 ]

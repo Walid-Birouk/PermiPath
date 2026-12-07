@@ -158,3 +158,27 @@ expanded_immigration 0.979 · multi_regime 0.902 · tool_verification 1.000 · a
 The public `/metrics` page shows the golden_v2 production retrieval and agent runs plus
 per-slice breakdowns, and the golden v1 agent run as a labelled reference
 (`evals/export_metrics.py`).
+
+### Four-model golden_v2 comparison and default switch to `zai-glm-5-3` (2026-12-07, D-035)
+
+Suite: `golden_v2` (50 items, 42 answered), 1,315 chunks, 53 verified rules, `answer.md`.
+Judge: cross-family `mistral-large-4-0` (low, offline). Faithfulness was judged for the two
+selectable models only; eliminated models are shown without a faithfulness score.
+
+| Model | Effort | Status | Behaviour | Faithfulness | Expected source | Governing first | Citation precision | Figure recall | Removed | p50 / p95 (ms) | Completion tokens | $/M (in / out) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `zai-glm-5-3` | low | default | 1.000 | **0.993** (266/268) | 0.976 | **0.667** | **0.577** | 0.739 | 0.025 | **4,300 / 6,283** | 31,282 | 1.40 / 4.40 |
+| `deepseek-v4-1-flash-1017` | — | available | 1.000 | **0.997** (292/293) | 0.976 | 0.583 | 0.507 | **0.773** | 0.027 | 4,540 / 6,933 | 33,672 | 0.30 / 1.20 |
+| `mistral-large-4-0` | low | judge only | 1.000 | — | 0.952 | 0.750 | 0.522 | 0.759 | 0.017 | 17,666 / 49,106 | 155,559 | 0.70 / 2.10 |
+| `mistral-medium-2604` | — | retired | 1.000 | — | 0.905 | 0.583 | 0.554 | 0.528 | 0.044 | 4,740 / 7,759 | 16,853 | 1.50 / 7.50 |
+
+Reading: `zai-glm-5-3` with `reasoning_effort="low"` leads on governing-source-first
+(66.7%), citation precision (57.7%) and latency (p50 4.3 s, p95 6.3 s) at 99.3% faithfulness,
+and becomes the default (`D-035`); the low effort prevents the unconstrained reasoning drift
+observed at 190 s and above. `deepseek-v4-1-flash-1017` stays selectable: highest faithfulness
+(99.7%) and key-fact recall (77.3%) at roughly 4.5x lower token cost. `mistral-large-4-0`
+stays judge-only (49.1 s p95, about 5x the completion tokens) and `mistral-medium-2604` is
+retired (90.5% expected source, 52.8% figure recall, $1.50/$7.50). Shared retrieval and
+generation ceiling: `F16922` is still missed on `v2_020` despite rank-3 retrieval; remaining
+gains target reranking and citation ordering. The table is published at
+`/metrics#model-benchmark` (`frontend/src/app/metrics/data.json`).

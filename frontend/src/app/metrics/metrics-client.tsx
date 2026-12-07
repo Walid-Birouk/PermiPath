@@ -78,12 +78,44 @@ export interface CorpusStats {
   v2_verified_items: number;
 }
 
+export interface ModelBenchmarkRow {
+  model: string;
+  reasoning_effort: string | null;
+  status: "default" | "available" | "judge_only" | "retired";
+  behaviour: number;
+  faithfulness: number | null;
+  faithfulness_detail: string | null;
+  expected_source: number;
+  governing_first: number;
+  citation_precision: number;
+  figure_recall: number;
+  removed_rate: number;
+  p50_ms: number;
+  p95_ms: number;
+  completion_tokens: number;
+  input_usd_per_m: number;
+  output_usd_per_m: number;
+  doc_url?: string | null;
+}
+
+export interface ModelBenchmark {
+  suite: string;
+  items: number;
+  answer_items: number;
+  chunks: number;
+  verified_rules: number;
+  evaluated_at: string;
+  judge: string;
+  rows: ModelBenchmarkRow[];
+}
+
 export interface MetricsSnapshot {
   schema: string;
   golden_set: { name: string; version: number; verified_items: number };
   corpus?: CorpusStats;
   retrieval: RetrievalRun[];
   agent: AgentRun[];
+  model_benchmark?: ModelBenchmark;
 }
 
 interface PeriodUsage {
@@ -122,8 +154,8 @@ interface UsageSummary {
 // Verified Mistral EU API list rates (USD per 1M tokens), matching `backend/app/limits.py`.
 const DEEPSEEK_FLASH_INPUT_PER_M = 0.3;
 const DEEPSEEK_FLASH_OUTPUT_PER_M = 1.2;
-const MISTRAL_MEDIUM_INPUT_PER_M = 1.5;
-const MISTRAL_MEDIUM_OUTPUT_PER_M = 7.5;
+const GLM_INPUT_PER_M = 1.4;
+const GLM_OUTPUT_PER_M = 4.4;
 
 const VOLUME_PRESETS = [100, 500, 1000, 5000, 10000] as const;
 
@@ -175,8 +207,8 @@ const COPY = {
     perDay: "/ jour",
     optFlash: "DeepSeek V4.1 Flash · deepseek-v4-1-flash-1017 · $0.30 / $1.20 / M",
     optFlashNote: (faith: string, savings: number) =>
-      `${faith} de fidélité vérifiée · ${savings} % moins cher que mistral-medium-2604`,
-    optMedium: "Mistral Medium · mistral-medium-2604 · $1.50 / $7.50 / M",
+      `${faith} de fidélité vérifiée · ${savings} % moins cher que zai-glm-5-3`,
+    optMedium: "GLM 5.3 · zai-glm-5-3 · $1.40 / $4.40 / M",
     optMediumNote: "Réponse /ask par défaut (tarifs en vigueur de /api/usage)",
     exceedsCap: (cap: number) => `Dépasse le plafond actuel de ${cap.toFixed(0)} €/mois`,
     withinCap: (cap: number) => `Sous le plafond de ${cap.toFixed(0)} €/mois`,
@@ -209,6 +241,34 @@ const COPY = {
     colMrr: "MRR",
     colRightSource: "Source gagnante",
     colLatency: "Latence p50",
+
+    benchmarkTitle: "3. Benchmark des modèles de réponse",
+    benchmarkMeta: (items: number, chunks: string, rules: number, date: string, judge: string) =>
+      `Suite ${items} questions golden_v2 · ${chunks} extraits / ${rules} règles vérifiées · ${date} · juge cross-famille ${judge}`,
+    benchmarkInterpTitle: "Interprétation",
+    benchmarkNotes: [
+      "zai-glm-5-3 (reasoning_effort=low) est le modèle par défaut : il mène sur la priorité à la source gouvernante (66,7 %), la précision de citation (57,7 %) et la latence (p50 4,3 s, p95 6,3 s), avec 99,3 % de fidélité vérifiée. L’effort de raisonnement « low » évite les dérives de raisonnement non contraintes (190 s et plus).",
+      "deepseek-v4-1-flash-1017 reste sélectionnable : fidélité la plus haute (99,7 %) et meilleur rappel des chiffres clés (77,3 %), pour un coût par token environ 4,5× inférieur.",
+      "mistral-large-4-0 reste réservé au juge : p95 de 49,1 s et environ 5× plus de tokens générés. mistral-medium-2604 est retiré : 90,5 % de source officielle attendue citée, 52,8 % de rappel des chiffres clés, à $1.50/$7.50 par million de tokens.",
+      "Plafond partagé recherche/génération : la question F16922 reste manquée sur v2_020 malgré une récupération au rang 3 — les prochains gains visent le reranking et l’ordre des citations.",
+    ],
+    colModel: "Modèle",
+    colEffort: "Raisonnement",
+    colStatus: "Statut",
+    colBehaviour: "Comportement",
+    colFaithfulness: "Fidélité",
+    colExpectedSource: "Source attendue",
+    colGoverningFirst: "Source gouvernante en tête",
+    colCitation: "Précision de citation",
+    colFigures: "Rappel des chiffres",
+    colRemoved: "Phrases retirées",
+    colLatencyPair: "Latence p50 / p95",
+    colTokens: "Tokens générés",
+    colPrice: "Prix $/M (in / out)",
+    statusDefault: "Défaut",
+    statusAvailable: "Disponible",
+    statusJudgeOnly: "Juge seul",
+    statusRetired: "Retiré",
 
     methodTitle: "Méthodologie, garde-fous & confidentialité",
     methodCorpusItem: (chunks: string, rules: number, items: number) =>
@@ -266,8 +326,8 @@ const COPY = {
     perDay: "/ day",
     optFlash: "DeepSeek V4.1 Flash · deepseek-v4-1-flash-1017 · $0.30 / $1.20 / M",
     optFlashNote: (faith: string, savings: number) =>
-      `${faith} verified faithfulness · ${savings}% cheaper than mistral-medium-2604`,
-    optMedium: "Mistral Medium · mistral-medium-2604 · $1.50 / $7.50 / M",
+      `${faith} verified faithfulness · ${savings}% cheaper than zai-glm-5-3`,
+    optMedium: "GLM 5.3 · zai-glm-5-3 · $1.40 / $4.40 / M",
     optMediumNote: "Default /ask tier (live /api/usage rates)",
     exceedsCap: (cap: number) => `Exceeds current €${cap.toFixed(0)}/mo cap`,
     withinCap: (cap: number) => `Within €${cap.toFixed(0)}/mo cap`,
@@ -300,6 +360,34 @@ const COPY = {
     colMrr: "MRR",
     colRightSource: "Right source wins",
     colLatency: "Latency p50",
+
+    benchmarkTitle: "3. Answer model benchmark",
+    benchmarkMeta: (items: number, chunks: string, rules: number, date: string, judge: string) =>
+      `${items}-item golden_v2 suite · ${chunks} chunks / ${rules} verified rules · ${date} · cross-family judge ${judge}`,
+    benchmarkInterpTitle: "Interpretation",
+    benchmarkNotes: [
+      "zai-glm-5-3 (reasoning_effort=low) is the default model: it leads on governing-source-first (66.7%), citation precision (57.7%) and latency (p50 4.3 s, p95 6.3 s), with 99.3% verified faithfulness. The low reasoning effort prevents unconstrained reasoning drift (190 s and above).",
+      "deepseek-v4-1-flash-1017 remains selectable: highest faithfulness (99.7%) and key-fact recall (77.3%), at roughly 4.5x lower token cost.",
+      "mistral-large-4-0 stays judge-only: a 49.1 s p95 and about 5x the completion tokens. mistral-medium-2604 is retired: 90.5% expected-source recall, 52.8% figure recall, at $1.50/$7.50 per million tokens.",
+      "Shared retrieval/generation ceiling: F16922 is still missed on v2_020 despite rank-3 retrieval — remaining gains target reranking and citation ordering.",
+    ],
+    colModel: "Model",
+    colEffort: "Reasoning",
+    colStatus: "Status",
+    colBehaviour: "Behaviour",
+    colFaithfulness: "Faithfulness",
+    colExpectedSource: "Expected source",
+    colGoverningFirst: "Governing source first",
+    colCitation: "Citation precision",
+    colFigures: "Figure recall",
+    colRemoved: "Sentences removed",
+    colLatencyPair: "Latency p50 / p95",
+    colTokens: "Completion tokens",
+    colPrice: "Price $/M (in / out)",
+    statusDefault: "Default",
+    statusAvailable: "Available",
+    statusJudgeOnly: "Judge only",
+    statusRetired: "Retired",
 
     methodTitle: "Methodology, guardrails & privacy",
     methodCorpusItem: (chunks: string, rules: number, items: number) =>
@@ -433,8 +521,8 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
 
   const flashInRate = DEEPSEEK_FLASH_INPUT_PER_M;
   const flashOutRate = DEEPSEEK_FLASH_OUTPUT_PER_M;
-  const mediumInRate = usage?.pricing.chat_input_per_m ?? MISTRAL_MEDIUM_INPUT_PER_M;
-  const mediumOutRate = usage?.pricing.chat_output_per_m ?? MISTRAL_MEDIUM_OUTPUT_PER_M;
+  const glmInRate = usage?.pricing.chat_input_per_m ?? GLM_INPUT_PER_M;
+  const glmOutRate = usage?.pricing.chat_output_per_m ?? GLM_OUTPUT_PER_M;
   const embedRate = usage?.pricing.embed_input_per_m ?? 0.1;
   const monthlyCap = usage?.monthly_cap_eur ?? 5.0;
 
@@ -443,13 +531,13 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
       avgCompletionTokens * flashOutRate +
       avgEmbedTokens * embedRate) /
     1_000_000;
-  const mediumUnitUsd =
-    (avgPromptTokens * mediumInRate +
-      avgCompletionTokens * mediumOutRate +
+  const glmUnitUsd =
+    (avgPromptTokens * glmInRate +
+      avgCompletionTokens * glmOutRate +
       avgEmbedTokens * embedRate) /
     1_000_000;
   const flashSavingsPct = Math.round(
-    ((mediumUnitUsd - flashUnitUsd) / Math.max(mediumUnitUsd, 1e-9)) * 100,
+    ((glmUnitUsd - flashUnitUsd) / Math.max(glmUnitUsd, 1e-9)) * 100,
   );
 
   // KPI: live cost per query when live queries exist, else the benchmark model's unit cost.
@@ -471,7 +559,7 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
 
   // Simulator projections
   const projFlashUsd = flashUnitUsd * monthlyVolume;
-  const projMediumUsd = mediumUnitUsd * monthlyVolume;
+  const projGlmUsd = glmUnitUsd * monthlyVolume;
 
   const corpusChunks =
     data.corpus?.chunks ??
@@ -581,7 +669,7 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
             <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-medium text-blue-700 dark:border-blue-900/70 dark:bg-blue-950/60 dark:text-blue-300">
               {usage
                 ? `${usage.model} · ${usage.prompt_version}`
-                : `${prodAgent.model ?? "mistral-medium-2604"} · ${prodAgent.prompt ?? "answer"}`}
+                : `${prodAgent.model ?? "zai-glm-5-3"} · ${prodAgent.prompt ?? "answer"}`}
             </span>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:border-emerald-900/70 dark:bg-emerald-950/60 dark:text-emerald-300">
               {t.stackBadge}
@@ -881,7 +969,7 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
                 </div>
               </div>
 
-              {/* Mistral Medium (default /ask tier) */}
+              {/* GLM 5.3 (default /ask tier) */}
               <div className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-300 bg-slate-50/70 p-5 dark:border-zinc-800 dark:bg-zinc-950/60">
                 <div className="flex flex-col gap-1">
                   <div className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
@@ -893,16 +981,16 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
                 </div>
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <span className="font-mono text-3xl font-semibold text-slate-950 dark:text-zinc-50">
-                    {fmtUsd(projMediumUsd)}
+                    {fmtUsd(projGlmUsd)}
                   </span>
                   <span
                     className={`text-xs font-medium ${
-                      projMediumUsd > monthlyCap
+                      projGlmUsd > monthlyCap
                         ? "text-amber-700 dark:text-amber-400"
                         : "text-emerald-700 dark:text-emerald-400"
                     }`}
                   >
-                    {projMediumUsd > monthlyCap
+                    {projGlmUsd > monthlyCap
                       ? t.exceedsCap(monthlyCap)
                       : t.withinCap(monthlyCap)}
                   </span>
@@ -1085,7 +1173,131 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
           )}
         </section>
 
-        {/* Section 3: Methodology, Guardrails & Privacy */}
+        {/* Section 3: Answer model benchmark (always visible, D-035) */}
+        {data.model_benchmark && (
+          <section id="model-benchmark" className="scroll-mt-20 flex flex-col gap-5">
+            <div>
+              <h2 className="text-lg font-semibold text-slate-950 dark:text-zinc-50">
+                {t.benchmarkTitle}
+              </h2>
+              <p className="text-sm text-slate-700 dark:text-zinc-400">
+                {t.benchmarkMeta(
+                  data.model_benchmark.items,
+                  data.model_benchmark.chunks.toLocaleString(
+                    lang === "fr" ? "fr-FR" : "en-US",
+                  ),
+                  data.model_benchmark.verified_rules,
+                  data.model_benchmark.evaluated_at,
+                  data.model_benchmark.judge,
+                )}
+              </p>
+            </div>
+
+            <div className="overflow-x-auto rounded-2xl border border-slate-300 bg-white dark:border-zinc-800 dark:bg-zinc-900/60">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-slate-300 bg-slate-50 text-slate-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
+                  <tr>
+                    <th className="px-4 py-3 font-semibold">{t.colModel}</th>
+                    <th className="px-3 py-3 font-semibold">{t.colEffort}</th>
+                    <th className="px-3 py-3 font-semibold">{t.colStatus}</th>
+                    <th className="px-3 py-3 font-semibold">{t.colBehaviour}</th>
+                    <th className="px-3 py-3 font-semibold">{t.colFaithfulness}</th>
+                    <th className="px-3 py-3 font-semibold">{t.colExpectedSource}</th>
+                    <th className="px-3 py-3 font-semibold">{t.colGoverningFirst}</th>
+                    <th className="px-3 py-3 font-semibold">{t.colCitation}</th>
+                    <th className="px-3 py-3 font-semibold">{t.colFigures}</th>
+                    <th className="px-3 py-3 font-semibold">{t.colRemoved}</th>
+                    <th className="px-3 py-3 font-semibold">{t.colLatencyPair}</th>
+                    <th className="px-3 py-3 font-semibold">{t.colTokens}</th>
+                    <th className="px-3 py-3 font-semibold">{t.colPrice}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-zinc-800/80">
+                  {data.model_benchmark.rows.map((row) => (
+                    <tr
+                      key={row.model}
+                      className={
+                        row.status === "default"
+                          ? "bg-blue-50/40 text-slate-950 dark:bg-blue-950/20 dark:text-zinc-50"
+                          : "text-slate-800 dark:text-zinc-200"
+                      }
+                    >
+                      <td className="px-4 py-3 font-medium">
+                        {row.doc_url ? (
+                          <a
+                            href={row.doc_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-blue-700 underline decoration-blue-300 underline-offset-2 hover:text-blue-900 dark:text-blue-300 dark:decoration-blue-700 dark:hover:text-blue-200"
+                          >
+                            {row.model} ↗
+                          </a>
+                        ) : (
+                          row.model
+                        )}
+                      </td>
+                      <td className="px-3 py-3 font-mono">
+                        {row.reasoning_effort ?? "—"}
+                      </td>
+                      <td className="px-3 py-3">
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                            row.status === "default"
+                              ? "bg-blue-700 text-white dark:bg-blue-600"
+                              : row.status === "available"
+                                ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                : row.status === "judge_only"
+                                  ? "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                                  : "bg-slate-200 text-slate-700 dark:bg-zinc-800 dark:text-zinc-400"
+                          }`}
+                        >
+                          {row.status === "default"
+                            ? t.statusDefault
+                            : row.status === "available"
+                              ? t.statusAvailable
+                              : row.status === "judge_only"
+                                ? t.statusJudgeOnly
+                                : t.statusRetired}
+                        </span>
+                      </td>
+                      <td className="px-3 py-3 font-mono">{pct(row.behaviour)}</td>
+                      <td className="px-3 py-3 font-mono">
+                        {row.faithfulness === null
+                          ? "—"
+                          : `${pct(row.faithfulness)} (${row.faithfulness_detail ?? ""})`}
+                      </td>
+                      <td className="px-3 py-3 font-mono">{pct(row.expected_source)}</td>
+                      <td className="px-3 py-3 font-mono">{pct(row.governing_first)}</td>
+                      <td className="px-3 py-3 font-mono">{pct(row.citation_precision)}</td>
+                      <td className="px-3 py-3 font-mono">{pct(row.figure_recall)}</td>
+                      <td className="px-3 py-3 font-mono">{pct(row.removed_rate)}</td>
+                      <td className="px-3 py-3 font-mono">
+                        {fmtMs(row.p50_ms)} / {fmtMs(row.p95_ms)}
+                      </td>
+                      <td className="px-3 py-3 font-mono">
+                        {row.completion_tokens.toLocaleString()}
+                      </td>
+                      <td className="px-3 py-3 font-mono">
+                        ${row.input_usd_per_m.toFixed(2)} / ${row.output_usd_per_m.toFixed(2)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="flex flex-col gap-1.5 rounded-2xl border border-slate-300 bg-slate-50 p-5 text-xs leading-relaxed text-slate-700 dark:border-zinc-800 dark:bg-zinc-900/60 dark:text-zinc-400">
+              <span className="font-semibold text-slate-900 dark:text-zinc-100">
+                {t.benchmarkInterpTitle}
+              </span>
+              {t.benchmarkNotes.map((note) => (
+                <p key={note}>{note}</p>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Section 4: Methodology, Guardrails & Privacy */}
         <section className="rounded-2xl border border-slate-300 bg-slate-100 p-5 text-xs leading-relaxed text-slate-700 dark:border-zinc-800 dark:bg-zinc-900/50 dark:text-zinc-400">
           <h2 className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-zinc-300">
             {t.methodTitle}

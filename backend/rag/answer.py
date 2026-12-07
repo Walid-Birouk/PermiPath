@@ -4,7 +4,7 @@ The model is behind `Answerer`, so the graph is tested with a fake. `MistralAnsw
 `langchain_mistralai.ChatMistralAI.with_structured_output` (`json_schema` mode: with
 function calling the model returned sentences as `[text, "[id]"]` lists that fail the schema,
 21 of 24 answer items on golden v1, 2026-11-27) with the pinned
-model `mistral-medium-2604` (EU-hosted, D-026).
+model `zai-glm-5-3` (EU-hosted, D-035; reasoning effort `low`).
 """
 
 import hashlib
@@ -33,7 +33,9 @@ History: v1..v10 were iterated during the 2026-11-27..29 evals (labelled sources
 conversational history block, Socratic follow-up, vague-renewal handling); the consolidated
 active prompt is the v10 content."""
 PROMPT_PATH = Path(__file__).parent / "prompts" / f"{PROMPT_VERSION}.md"
-ANSWER_MODEL = "mistral-medium-2604"
+ANSWER_MODEL = "zai-glm-5-3"
+MODEL_DEFAULT_REASONING_EFFORT: dict[str, str] = {"zai-glm-5-3": "low"}
+"""Per-model default reasoning effort (D-035); models absent here never send the parameter."""
 ANSWER_TIMEOUT_S = 60.0
 ANSWER_MAX_RETRIES = 2
 DEEPSEEK_MODEL = "deepseek-chat"
@@ -383,8 +385,13 @@ class MistralAnswerer:
     ) -> None:
         from langchain_mistralai import ChatMistralAI
 
-        # Inert by default: `reasoning_effort` is only sent when explicitly set, so
-        # production calls stay byte-identical and never hit an invalid-enum HTTP 400.
+        # `reasoning_effort` is only sent when the model has a default (or it is set
+        # explicitly), so models without a default stay byte-identical.
+        effective_reasoning = (
+            reasoning_effort
+            if reasoning_effort is not None
+            else MODEL_DEFAULT_REASONING_EFFORT.get(model)
+        )
         chat_kwargs: dict[str, Any] = {
             "model": model,
             "api_key": api_key,
@@ -392,12 +399,12 @@ class MistralAnswerer:
             "timeout": timeout_s,
             "max_retries": max_retries,
         }
-        if reasoning_effort is not None:
-            chat_kwargs["reasoning_effort"] = reasoning_effort
+        if effective_reasoning is not None:
+            chat_kwargs["reasoning_effort"] = effective_reasoning
         chat = ChatMistralAI(**chat_kwargs)
         self.model = model
         self.temperature = temperature
-        self.reasoning_effort = reasoning_effort
+        self.reasoning_effort = effective_reasoning
         self._structured = chat.with_structured_output(
             StructuredAnswer, method="json_schema", include_raw=True
         )

@@ -183,5 +183,89 @@
         }
       }
     }
-  ]
+  ],
+  "model_benchmark": {
+    "suite": "golden_v2",
+    "items": 50,
+    "answer_items": 42,
+    "chunks": 1315,
+    "verified_rules": 53,
+    "evaluated_at": "2026-12-07",
+    "judge": "mistral-large-4-0 (low, offline)",
+    "rows": [
+      {
+        "model": "zai-glm-5-3",
+        "reasoning_effort": "low",
+        "status": "default",
+        "behaviour": 1.0,
+        "faithfulness": 0.993,
+        "faithfulness_detail": "266/268",
+        "expected_source": 0.976,
+        "governing_first": 0.667,
+        "citation_precision": 0.577,
+        "figure_recall": 0.739,
+        "removed_rate": 0.025,
+        "p50_ms": 4300,
+        "p95_ms": 6283,
+        "completion_tokens": 31282,
+        "input_usd_per_m": 1.4,
+        "output_usd_per_m": 4.4,
+        "doc_url": "https://docs.mistral.ai/models/zai-glm-5-3"
+      },
+      {
+        "model": "deepseek-v4-1-flash-1017",
+        "reasoning_effort": null,
+        "status": "available",
+        "behaviour": 1.0,
+        "faithfulness": 0.997,
+        "faithfulness_detail": "292/293",
+        "expected_source": 0.976,
+        "governing_first": 0.583,
+        "citation_precision": 0.507,
+        "figure_recall": 0.773,
+        "removed_rate": 0.027,
+        "p50_ms": 4540,
+        "p95_ms": 6933,
+        "completion_tokens": 33672,
+        "input_usd_per_m": 0.3,
+        "output_usd_per_m": 1.2
+      },
+      {
+        "model": "mistral-large-4-0",
+        "reasoning_effort": "low",
+        "status": "judge_only",
+        "behaviour": 1.0,
+        "faithfulness": null,
+        "faithfulness_detail": null,
+        "expected_source": 0.952,
+        "governing_first": 0.75,
+        "citation_precision": 0.522,
+        "figure_recall": 0.759,
+        "removed_rate": 0.017,
+        "p50_ms": 17666,
+        "p95_ms": 49106,
+        "completion_tokens": 155559,
+        "input_usd_per_m": 0.7,
+        "output_usd_per_m": 2.1
+      },
+      {
+        "model": "mistral-medium-2604",
+        "reasoning_effort": null,
+        "status": "retired",
+        "behaviour": 1.0,
+        "faithfulness": null,
+        "faithfulness_detail": null,
+        "expected_source": 0.905,
+        "governing_first": 0.583,
+        "citation_precision": 0.554,
+        "figure_recall": 0.528,
+        "removed_rate": 0.044,
+        "p50_ms": 4740,
+        "p95_ms": 7759,
+        "completion_tokens": 16853,
+        "input_usd_per_m": 1.5,
+        "output_usd_per_m": 7.5
+      }
+    ]
+  }
 }
