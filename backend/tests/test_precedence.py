@@ -568,8 +568,8 @@ def test_partial_rights_question_keeps_four_treaty_and_six_general_at_depth_ten(
     )
     assert result.decision.governing == "agreement"
     assert result.decision.exclusivity == "partial"
-    # Main fetch (depth * 2), wide partial-treaty supplement, case-law supplement.
-    assert retriever.depths == [20, PARTIAL_TREATY_CANDIDATES, 2]
+    # Main fetch (max(depth * 2, 40)), wide partial-treaty supplement, case-law supplement.
+    assert retriever.depths == [40, PARTIAL_TREATY_CANDIDATES, 2]
     treaty = [c for c in result.chunks if c.source_type == "treaty"]
     general = [c for c in result.chunks if c.source_type != "treaty"]
     assert len(treaty) == 4
@@ -589,6 +589,7 @@ def test_partial_bucket_backfills_at_depth_twenty_when_general_runs_short() -> N
         regime_id="tunisian_1988",
     )
     treaty = [c for c in result.chunks if c.source_type == "treaty"]
+    assert retriever.depths[0] == 40
     # 4 treaty bucket slots + 10 general + backfill of the 2 remaining treaty articles.
     assert len(result.chunks) == 16
     assert len(treaty) == 6
@@ -689,7 +690,7 @@ def test_search_forwards_topic_override_to_decide() -> None:
     # Procedure: the general sources govern, no treaty/case-law supplement is fetched.
     assert result.decision.topic == "procedure"
     assert result.decision.governing == "general"
-    assert retriever.depths == [20]
+    assert retriever.depths == [40]
 
 
 def test_max_per_treaty_is_three_and_keeps_the_third_algerian_article() -> None:
@@ -723,3 +724,60 @@ def test_search_result_pool_chunks_capture_the_pre_precedence_pool() -> None:
     assert len(pool_ids) > len(result.chunks)
     assert all(c.id in pool_ids for c in result.chunks)
     assert sum(c.source_type == "treaty" for c in result.pool_chunks) == 5
+
+
+def test_search_resists_single_sheet_flooding_at_depth_ten() -> None:
+    flood_chunks = [
+        RetrievedChunk(
+            f"fact_sheet:F2728:{i}",
+            "fact_sheet",
+            "F2728",
+            "Autorisation de travail",
+            "https://example.test/F2728",
+            "Texte fictif.",
+            "all",
+            "official",
+            0.9 - i * 0.01,
+            i + 1,
+            i + 1,
+        )
+        for i in range(25)
+    ]
+    secondary_specs = (
+        ("law", "LEGIARTI000042771530"),
+        ("law", "LEGIARTI000018495606"),
+        ("fact_sheet", "F2229"),
+        ("law", "LEGIARTI000042771556"),
+        ("fact_sheet", "F16922"),
+        ("fact_sheet", "F2231"),
+    )
+    other_chunks = [
+        RetrievedChunk(
+            f"{st}:{sid}:0",
+            st,
+            sid,
+            f"Titre {sid}",
+            f"https://example.test/{sid}",
+            "Texte fictif.",
+            "all",
+            "official",
+            0.6 - idx * 0.01,
+            26 + idx,
+            26 + idx,
+        )
+        for idx, (st, sid) in enumerate(secondary_specs)
+    ]
+    retriever = _SearchRetriever([*flood_chunks, *other_chunks])
+    result = search(
+        retriever,
+        "When is an employer exempt from the labour-market test?",
+        algerian=False,
+        on=date(2026, 12, 7),
+        depth=10,
+    )
+    refs = [c.source_ref for c in result.chunks]
+    assert retriever.depths == [40]
+    assert len(result.chunks) == 10
+    assert sum(ref == "fact_sheet:F2728" for ref in refs) == MAX_PER_SOURCE
+    for st, sid in secondary_specs:
+        assert f"{st}:{sid}" in refs

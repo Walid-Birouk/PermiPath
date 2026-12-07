@@ -204,9 +204,11 @@ def search(
     scopes: tuple[str, ...] = (
         ("all", decision.nationality_scope) if decision.nationality_scope != "all" else ("all",)
     )
+    # Fetch at least 40 candidates before `diversify` so a single multi-chunk fact sheet
+    # cannot saturate the pool at `depth=10`, without inflating `depth=20` past 40.
     result = fetch(
         Filters(nationality_scopes=scopes, domains=domains, in_force_on=on, journey_stages=stages),
-        depth * 2,
+        max(depth * 2, 40),
     )
     chunks = result.chunks
     tokens = result.embedding_tokens
