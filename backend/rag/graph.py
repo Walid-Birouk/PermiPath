@@ -59,7 +59,7 @@ from rag.jev_router import (
 )
 from rag.jev_router import enabled as jev_enabled
 from rag.local_office import LocalOfficeLookup, office_to_dict
-from rag.precedence import Topic, get_regime, regime_for_iso, regime_governs_domain
+from rag.precedence import Topic, get_regime, order, regime_for_iso, regime_governs_domain
 from rag.retrieval import RetrievedChunk
 from rag.rules import RuleRow, RulesLookup, scoped_lookup
 from rag.search import Retriever, SearchResult, search
@@ -647,13 +647,10 @@ def build_graph(deps: Deps) -> Any:
                 jev = None
             if jev is not None and jev.handoff and scope.route == "in_scope":
                 # Jev detected an active personal refusal/OQTF that regex missed → handoff,
-                # but only when the handoff Noul is confident and the text is not a routine
-                # renewal/prolongation/API question without an explicit urgent marker (v3_004).
-                if handoff_override_allowed(
-                    scrubbed.text,
-                    jev.confidences.get("handoff", 0.0),
-                    scope.reason,
-                ):
+                # but only when the handoff Noul clears the strict override threshold. No
+                # text regexes: Jev's own `handoff` criteria already exclude routine
+                # renewal/prolongation/API contexts without an urgent marker (v3_004).
+                if handoff_override_allowed(jev.confidences.get("handoff", 0.0)):
                     scope = ScopeDecision("handoff", "jev_refusal_appeal", scope.personal)
             elif (
                 jev is not None
@@ -835,8 +832,11 @@ def build_graph(deps: Deps) -> Any:
             mapped = field_map.get(jev.missing_field)
             if mapped:
                 jev_missing.append(mapped)
-        # Precedence: explicit panel > Jev regime > regex nationality detection
-        if not regime_id and given == "unknown" and jev is not None:
+        # Precedence: explicit panel > Jev regime (non-general) > regex nationality detection.
+        # A Jev "general" never erases a deterministic treaty hit: when the classifier
+        # falls back to its default label, detect_regime runs on the question text and
+        # its verdict wins before the generic fallback applies.
+        if not regime_id and given == "unknown" and jev is not None and jev.regime != "general":
             regime_id = jev.regime
         if not regime_id:
             regime_id = _NATIONALITY_REGIME.get(given) or detect_regime(
@@ -1095,6 +1095,14 @@ def build_graph(deps: Deps) -> Any:
         primary_regime = state.get("regime_id") or "general"
         if not regime_ids_to_try:
             regime_ids_to_try = [primary_regime]
+        # Deterministic detect_regime joins the soft union too: a treaty regime detected
+        # in the question text is never erased by a Jev "general" label — it is appended
+        # (before the general union) so its bucket stays in the retrieval pool, while the
+        # Score reranker and precedence.order decide what survives post-retrieval.
+        if not explicit_regime:
+            detected = detect_regime(state["question"], state.get("nationality_code"))
+            if detected != "general" and detected not in regime_ids_to_try:
+                regime_ids_to_try.append(detected)
         # Soft union: inferred non-general regimes always include "general".
         if not explicit_regime and "general" not in regime_ids_to_try:
             regime_ids_to_try.append("general")
@@ -1158,11 +1166,14 @@ def build_graph(deps: Deps) -> Any:
                     if c.id not in seen_ids:
                         seen_ids.add(c.id)
                         all_chunks.append(c)
-            # Sort by score descending for a stable merged order.
+            # Sort by score descending for a stable merged order, then re-apply the
+            # deterministic precedence order so governing treaty chunks always rank
+            # ahead of general CESEDA chunks in the merged pool.
             all_chunks.sort(key=lambda c: -c.score)
+            ordered = order(all_chunks, results[0].decision)
             tokens = sum(r.embedding_tokens for r in results)
             return SearchResult(
-                chunks=all_chunks,
+                chunks=ordered,
                 decision=results[0].decision,
                 embedding_tokens=tokens,
                 pool_chunks=tuple(all_chunks),
@@ -1186,12 +1197,13 @@ def build_graph(deps: Deps) -> Any:
             reranked = rerank_chunks_sync(query, top, threshold=RERANK_THRESHOLD)
             kept_count = len(reranked)
             if reranked:
-                # Preserve chunks that were not in the top-20 (they stay after reranked ones).
-                reranked_ids = {c.id for c in reranked}
-                rest = [c for c in found.chunks if c.id not in reranked_ids]
-                merged_chunks = reranked + rest
+                # Below-threshold chunks inside the top-20 are dropped (not re-appended);
+                # only the un-reranked tail beyond the top slice survives, after the
+                # kept ones. Precedence order is re-applied so a governing treaty chunk
+                # still ranks ahead of general CESEDA chunks after Jev reranking.
+                merged_chunks = reranked + found.chunks[len(top) :]
                 merged = SearchResult(
-                    chunks=merged_chunks[: len(found.chunks)],
+                    chunks=order(merged_chunks, found.decision),
                     decision=found.decision,
                     embedding_tokens=found.embedding_tokens,
                     pool_chunks=found.pool_chunks,

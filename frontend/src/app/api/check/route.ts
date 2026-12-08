@@ -26,14 +26,12 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ detail: "invalid_json" }, { status: 400 });
   }
 
+  // No client-supplied x-forwarded-for is forwarded: the backend must only see the
+  // proxy peer IP or the platform-injected XFF (client XFF entries are spoofable).
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     "X-API-Key": apiKey,
   };
-  const forwardedFor = request.headers.get("x-forwarded-for");
-  if (forwardedFor) {
-    headers["x-forwarded-for"] = forwardedFor;
-  }
 
   let upstream: Response;
   try {

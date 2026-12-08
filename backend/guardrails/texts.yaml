@@ -83,10 +83,12 @@ topics:
   detention: {fr: "rétention", en: "detention"}
 
 handoff_links:
-  oqtf:
+  oqtf: &oqtf_link
     - url: https://www.service-public.gouv.fr/particuliers/vosdroits/F18362
       fr: "Service-Public — Obligation de quitter le territoire français (OQTF)"
       en: "Service-Public — Order to leave French territory (OQTF)"
+  # Jev handoff override on an in-scope question: same official OQTF/recourse sheet.
+  jev_refusal_appeal: *oqtf_link
   default:
     - url: https://www.aidejuridictionnelle.justice.fr/
       fr: "Aide juridictionnelle — demande en ligne (justice.fr)"

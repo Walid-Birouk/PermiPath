@@ -93,8 +93,10 @@ source governs.
 ## Stack
 - Backend: Python 3.12, FastAPI, Pydantic v2, managed by **uv**. HTTP client: httpx2.
 - DB: Postgres + pgvector (EU region); `tsvector` (french config) for lexical retrieval.
-- LLM + embeddings: **Mistral** — answer `mistral-medium-2604`, silent intent extractor
-  `mistral-small-2506`, embeddings `mistral-embed`. Eval-only cross-check: DeepSeek.
+- LLM + embeddings: answer `deepseek-flash` via the **direct DeepSeek API (CN)** when
+  `DEEPSEEK_API_KEY` is set (default), else **Mistral** `zai-glm-5-3` (EU); models are
+  selectable and listed with EU/CN region badges via `GET /models` (D-041). Silent intent
+  extractor `mistral-small-2506`, embeddings `mistral-embed` (Mistral EU API).
 - Orchestration: LangGraph `StateGraph` with typed state; project logic in our own
   unit-tested modules (fusion, precedence, citations, guardrails).
 - Frontend: **Next.js 16** (App Router) + TypeScript + Tailwind; i18n FR/EN; local-only

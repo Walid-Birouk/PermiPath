@@ -16,11 +16,12 @@ from sqlalchemy.orm import Session
 from app.ask import api_engine
 from app.config import get_settings
 from app.limits import Prices, month_start, rates_for_model
+from app.models import default_model_id
 from db.models import QueryLog
-from rag.answer import ANSWER_MODEL, PROMPT_VERSION
+from rag.answer import PROMPT_VERSION
+from rag.embeddings import EMBEDDING_MODEL
 
 router = APIRouter()
-EMBED_MODEL = "mistral-embed"
 
 
 class PricingOut(BaseModel):
@@ -151,8 +152,8 @@ def compute_usage(engine: Engine, now: datetime | None = None) -> UsageResponse:
     est_remaining = int(remaining_budget / unit_cost) if unit_cost and unit_cost > 0 else None
 
     return UsageResponse(
-        model=ANSWER_MODEL,
-        embed_model=EMBED_MODEL,
+        model=default_model_id(),
+        embed_model=EMBEDDING_MODEL,
         prompt_version=PROMPT_VERSION,
         pricing=PricingOut(
             chat_input_per_m=prices.chat_input_per_m,
