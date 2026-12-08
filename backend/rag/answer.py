@@ -38,7 +38,11 @@ MODEL_DEFAULT_REASONING_EFFORT: dict[str, str] = {"zai-glm-5-3": "low"}
 """Per-model default reasoning effort (D-035); models absent here never send the parameter."""
 ANSWER_TIMEOUT_S = 60.0
 ANSWER_MAX_RETRIES = 2
-DEEPSEEK_MODEL = "deepseek-chat"
+DEEPSEEK_MODEL = "deepseek-flash"
+"""Active direct-API model, per the live `GET https://api.deepseek.com/models` listing
+(checked 2026-12-08): only `deepseek-flash` (DeepSeek-V4.1-Flash) and `deepseek-v4-pro`
+remain — the `deepseek-chat` / `deepseek-reasoner` aliases are retired and must never be
+used."""
 DEEPSEEK_BASE_URL = "https://api.deepseek.com"
 _RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
 _MAX_RETRY_DELAY_S = 30.0

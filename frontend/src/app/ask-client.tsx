@@ -29,7 +29,7 @@ import { ModelSwitcher } from "../components/model-switcher";
 import { SourcesPill } from "../components/sources-pill";
 import { Select } from "../components/ui/select";
 
-const MODELS = ["zai-glm-5-3", "deepseek-v4-1-flash-1017"] as const;
+const MODELS = ["deepseek", "zai-glm-5-3", "deepseek-v4-1-flash-1017"] as const;
 
 const STORAGE_KEY = "permipath:session:v1";
 
@@ -60,7 +60,7 @@ function loadSession(): PersistedSession | null {
     // A session saved by an older or newer build may carry a model or lang this
     // build does not know: fall back to the defaults instead of restoring a
     // value the API would reject (model) or a missing copy table (lang).
-    if (!MODELS.includes(parsed.model)) parsed.model = "zai-glm-5-3";
+    if (!MODELS.includes(parsed.model)) parsed.model = "deepseek";
     if (parsed.lang !== "fr" && parsed.lang !== "en") parsed.lang = "fr";
     return parsed;
   } catch {
@@ -174,7 +174,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
   const [stage, setStage] = useState<JourneyStage | "">("");
   const [location, setLocation] = useState<CommuneOption | null>(null);
   const [permitType, setPermitType] = useState<PermitType | "">("");
-  const [model, setModel] = useState<ModelId>("zai-glm-5-3");
+  const [model, setModel] = useState<ModelId>("deepseek");
   const [inputError, setInputError] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);

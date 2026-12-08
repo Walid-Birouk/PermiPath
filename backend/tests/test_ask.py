@@ -274,3 +274,124 @@ def test_stage_flows_from_the_request_into_the_graph_state(client: TestClient) -
     body = client.post("/ask", json={"question": QUESTION, "stage": "job_offer"}).json()
     assert body["kind"] == "answer"
     assert seen and seen[0].get("stage") == "job_offer"
+
+
+def _fake_settings(monkeypatch: pytest.MonkeyPatch, deepseek: bool) -> None:
+    """Deterministic settings for routing tests: `DEEPSEEK_API_KEY` on/off, Mistral always
+    present (the embedder/extractor need it regardless of the answerer)."""
+    import os
+    from types import SimpleNamespace
+
+    from pydantic import SecretStr
+
+    monkeypatch.setattr(
+        "app.config.get_settings",
+        lambda: SimpleNamespace(
+            deepseek_api_key=SecretStr("ds-key") if deepseek else None,
+            mistral_api_key=SecretStr("mi-key"),
+            deepseek_model="deepseek-flash",
+            tracing_mode="off",
+            database_url=os.environ["DATABASE_URL"],
+            trust_forwarded_for=False,
+        ),
+    )
+
+
+def test_default_answerer_prefers_direct_deepseek_when_key_present(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.ask import default_answerer
+    from rag.answer import DeepSeekAnswerer
+
+    _fake_settings(monkeypatch, deepseek=True)
+    answerer = default_answerer()
+    assert isinstance(answerer, DeepSeekAnswerer)
+    assert answerer.model == "deepseek-flash"
+
+
+def test_default_answerer_falls_back_to_mistral_without_deepseek_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.ask import default_answerer
+    from rag.answer import ANSWER_MODEL, MistralAnswerer
+
+    _fake_settings(monkeypatch, deepseek=False)
+    answerer = default_answerer()
+    assert isinstance(answerer, MistralAnswerer)
+    assert answerer.model == ANSWER_MODEL
+
+
+def test_default_answerer_raises_without_any_provider_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from app.ask import default_answerer
+
+    monkeypatch.setattr(
+        "app.config.get_settings",
+        lambda: SimpleNamespace(deepseek_api_key=None, mistral_api_key=None),
+    )
+    with pytest.raises(RuntimeError):
+        default_answerer()
+
+
+def test_model_agent_factory_routes_catalog_ids_to_matching_answerers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`deepseek` builds a DeepSeek-backed agent; Mistral ids build Mistral agents with the
+    id passed through (the factory never rewrites the model)."""
+    from app.ask import _default_agent, get_model_agent_factory
+    from rag.answer import DeepSeekAnswerer, MistralAnswerer
+
+    captured: dict[str, Any] = {}
+
+    def fake_make_agent(rules: str, tracing: Any, engine: Any = None, answerer: Any = None) -> Any:
+        captured["answerer"] = answerer
+        return lambda state: state
+
+    _fake_settings(monkeypatch, deepseek=True)
+    monkeypatch.setattr("app.ask.make_agent", fake_make_agent)
+    _default_agent.cache_clear()
+    try:
+        factory = get_model_agent_factory()
+        factory("deepseek")
+        assert isinstance(captured["answerer"], DeepSeekAnswerer)
+        assert captured["answerer"].model == "deepseek-flash"
+        for mistral_id in ("zai-glm-5-3", "deepseek-v4-1-flash-1017"):
+            factory(mistral_id)
+            assert isinstance(captured["answerer"], MistralAnswerer)
+            assert captured["answerer"].model == mistral_id
+    finally:
+        _default_agent.cache_clear()
+
+
+def test_ask_routes_deepseek_to_the_factory_only_when_it_is_not_the_default(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without DEEPSEEK_API_KEY the default is Mistral, so `model="deepseek"` goes through
+    the factory; with the key set, `deepseek` IS the default and bypasses it."""
+    from app.ask import get_model_agent_factory
+
+    seen_models: list[str] = []
+    graph = build_graph(Deps(FakeRetriever([SHEET]), FakeAnswerer(SUPPORTED)))
+
+    def factory(model: str) -> Any:
+        seen_models.append(model)
+        return graph.invoke
+
+    client.app.dependency_overrides[get_model_agent_factory] = lambda: factory  # type: ignore[attr-defined]
+
+    _fake_settings(monkeypatch, deepseek=False)
+    res = client.post("/ask", json={"question": QUESTION, "model": "deepseek"})
+    assert res.status_code == 200
+    assert seen_models == ["deepseek"]
+
+    seen_models.clear()
+    _fake_settings(monkeypatch, deepseek=True)
+    res = client.post("/ask", json={"question": QUESTION, "model": "deepseek"})
+    assert res.status_code == 200
+    assert seen_models == []  # equals the resolved default: the default agent answers
+    res = client.post("/ask", json={"question": QUESTION, "model": "zai-glm-5-3"})
+    assert res.status_code == 200
+    assert seen_models == ["zai-glm-5-3"]
