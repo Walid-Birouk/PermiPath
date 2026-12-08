@@ -1237,7 +1237,7 @@ while preserving `right_source_wins 11/12` and `golden` v1 `7/7` (`recall@10 0.8
 
 2. **Conditional extract skip (`backend/rag/graph.py`).** When Jev is active and `needs_slot_extraction < 0.30` (`EXTRACT_SKIP_THRESHOLD`) with no explicit tool-triggering request fields, the `mistral-small-2506` extract LLM call is skipped entirely — cutting p50 latency and token spend on general-rule questions.
 
-3. **Dual-regime retrieval (`backend/rag/graph.py`, `dual_regimes()`).** Regimes with probability >= 0.25 (`DUAL_REGIME_THRESHOLD`, max 2) are retrieved in parallel and merged before fusion/reranking. Explicit request fields (nationality, regime_id) always win over Jev's distribution.
+3. **Dual-regime retrieval + soft-routing rule (`backend/rag/graph.py`, `dual_regimes()`).** Regimes with probability >= 0.25 (`DUAL_REGIME_THRESHOLD`, max 2) are retrieved in parallel and merged before fusion/reranking. **Soft-routing rule:** explicit request fields (`nationality`, `regime_id` set in the panel, captured as `explicit_regime_set` in `route` before `clarify` overwrites them) are HARD filters — only that regime is searched. An INFERRED regime (Jev or regex fallback) is a SOFT label: always unioned with `"general"` (`inferred ∪ {"general"}`) so no inferred classifier label can erase valid general CESEDA evidence before reranking. The Jev Noul reranker then prunes irrelevant chunks and `precedence.py` (unchanged) still enforces treaty superiority and `governing_source_cited_first` on the merged pool.
 
 4. **Lazy-prompt clarify routing.** `missing_critical_context >= 0.70` (`MISSING_CONTEXT_THRESHOLD`) + `missing_field` feeds the `clarify` node's `missing_context` chips so vague queries surface the right clarification instead of assuming a default profile.
 

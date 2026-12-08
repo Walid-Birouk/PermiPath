@@ -304,6 +304,10 @@ class AskState(TypedDict, total=False):
     jev_missing_fields: list[str]
     """Missing-context keys flagged by Jev's lazy-prompt triage (D-040), merged into the
     response's `missing_context` chips."""
+    explicit_regime_set: bool
+    """True when the request explicitly set `nationality` or `regime_id` (captured in `route`
+    before `clarify` overwrites them from inferred signals). Drives the soft-union rule:
+    explicit = hard filter, inferred = union with `general`."""
 
 
 def _retrieval_query(question: str, history: Sequence[tuple[str, str]]) -> str:
@@ -644,6 +648,10 @@ def build_graph(deps: Deps) -> Any:
             "lang": lang,
             "lang_detected": lang_detected,
             "jev": jev,
+            # Captured before `clarify` overwrites nationality/regime_id from inferred
+            # signals: explicit request fields are hard filters, inferred ones soft-union.
+            "explicit_regime_set": bool(state.get("regime_id"))
+            or state.get("nationality", "unknown") != "unknown",
         }
 
     def after_route(state: AskState) -> str:
@@ -1005,19 +1013,23 @@ def build_graph(deps: Deps) -> Any:
         if raw_topic == "rights" or raw_topic == "procedure":
             topic_override = raw_topic
 
-        # Dual-regime retrieval (D-040): when Jev's regime distribution is ambiguous (2+
-        # regimes >= DUAL_REGIME_THRESHOLD), retrieve from both buckets before fusion.
-        # Explicit request fields (nationality, regime_id) always win over Jev's distribution.
+        # Soft-routing rule (D-040 update): explicit request fields (nationality, regime_id)
+        # are HARD filters — only that regime is searched. An INFERRED regime (Jev or regex
+        # fallback) is a SOFT label: always union with "general" so no inferred classifier
+        # label can erase valid general CESEDA evidence before reranking. The Jev Noul
+        # reranker then prunes irrelevant chunks and `precedence.py` still enforces treaty
+        # superiority / governing_source_cited_first on the merged pool.
         jev = state.get("jev")
-        explicit_regime = (
-            bool(state.get("regime_id")) or state.get("nationality", "unknown") != "unknown"
-        )
+        explicit_regime = bool(state.get("explicit_regime_set"))
         regime_ids_to_try: list[str] = []
         if jev is not None and jev.regime_probabilities and not explicit_regime:
             regime_ids_to_try = dual_regimes(jev)
         primary_regime = state.get("regime_id") or "general"
         if not regime_ids_to_try:
             regime_ids_to_try = [primary_regime]
+        # Soft union: inferred non-general regimes always include "general".
+        if not explicit_regime and "general" not in regime_ids_to_try:
+            regime_ids_to_try.append("general")
         # Deduplicate while preserving order.
         seen: set[str] = set()
         dual_regime_ids: list[str] = []
