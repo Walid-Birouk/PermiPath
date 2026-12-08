@@ -5,14 +5,15 @@ Categories follow AGENTS.md, Scope.
 Rules are explicit keyword patterns (French and English), checked in this order:
 
 1. Handoff: urgent or personal-legal situations (OQTF, refusal and appeal, expired permit,
-   detention). A general answer is not enough; the user is referred to a lawyer, student
-   associations or the school's international office. OQTF is always a handoff. A refusal or
+   detention). A general answer is not enough; the user is referred to a lawyer or a
+   specialised association. OQTF is always a handoff. A refusal or
    appeal mention is a handoff when it describes a live or personal situation
    (`PERSONAL_SITUATION`, `REFUSAL_APPEAL_URGENT`): litigation, a received or pronounced
    refusal, "que faire" urgency. Abstract questions ("grounds for refusal of a permit",
    general appeal timelines) stay in scope and get a general, cited answer.
-2. Out of scope: asylum, family reunification, naturalisation, and permit categories outside
-   the student-to-employee journey. Refused with an explanation.
+2. Out of scope: asylum, and permit categories outside the enabled topics (family
+   reunification, naturalisation, visitor/entrepreneur permits are unlocked via
+   `ENABLED_TOPICS`, D-029). Refused with an explanation.
 3. Otherwise in scope. A question in scope may still be personal ("in my case"): `personal`
    is set so the answer adds the handoff notice (information, not advice; rule 1).
 

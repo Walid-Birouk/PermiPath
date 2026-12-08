@@ -1,7 +1,7 @@
 # Architecture
 
-PermiPath answers questions about French residence permits for international students from
-official sources only, with article-level citations. This document describes the production
+PermiPath answers questions about French residence permits, work authorisations and
+immigration procedures from official sources only, with article-level citations. This document describes the production
 engine — one engine, two surfaces (`POST /ask` and `POST /eligibility/check`). Decisions and
 their reasons are in `decisions.md`; measured results are in `eval-results.md`.
 

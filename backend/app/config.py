@@ -64,7 +64,7 @@ class Settings(BaseSettings):
     enabled_topics: Annotated[list[str], NoDecode] = Field(default_factory=list)
     """Optional `OUT_OF_SCOPE` guardrail topics unlocked once their official sources are indexed
     (e.g. `["naturalisation", "family_reunification", "other_permit"]`; D-029). Empty by default
-    (student-to-employee journey); production unlocks all three via render.yaml (D-032)."""
+    (core residence/work journey); production unlocks all three via render.yaml (D-032)."""
     fallback_answer_model: Literal["deepseek"] | None = None
     """Optional fallback answerer on the direct DeepSeek API (separate budget from Mistral),
     used when the primary Mistral answerer raises — provider-outage resilience (D-033). Requires

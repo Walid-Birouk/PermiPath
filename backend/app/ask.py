@@ -278,7 +278,7 @@ def make_agent(
             answerer or MistralAnswerer(key),
             tool,
             tracing.tracer,
-            office_tool,
+            local_office=office_tool,
             enabled_topics=(
                 frozenset(enabled_topics)
                 if enabled_topics is not None
