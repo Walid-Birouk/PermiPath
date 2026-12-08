@@ -1452,6 +1452,38 @@ def test_unindexed_agreement_detected_from_free_text_and_respects_explicit_iso()
     assert answerer.seen[1].unindexed_agreement is None
 
 
+@pytest.mark.parametrize(
+    ("code", "agreement"),
+    [("SN", "Accord bilatéral franco-sénégalais"), ("CI", "Accord bilatéral franco-ivoirien")],
+)
+def test_unindexed_bilateral_agreement_emits_the_deterministic_notice(
+    code: str, agreement: str
+) -> None:
+    """D-033: an SN/CI (any unindexed-bilateral) national gets the caveat as a notice on the
+    answer, so it renders without going through the citation gate (`no_citation`)."""
+    answerer = FakeAnswerer(SUPPORTED)
+    state = build_graph(Deps(FakeRetriever([SHEET]), answerer)).invoke(
+        {
+            "question": "Comment changer de statut étudiant vers salarié ?",
+            "on": ON,
+            "nationality_code": code,
+        }
+    )
+    assert state["response"]["kind"] == "answer"
+    assert state["response"]["regime_id"] == "general"
+    assert texts.unindexed_agreement_notice("fr", agreement) in state["response"]["notices"]
+
+
+def test_no_unindexed_bilateral_notice_without_agreement() -> None:
+    answerer = FakeAnswerer(SUPPORTED)
+    state = build_graph(Deps(FakeRetriever([SHEET]), answerer)).invoke(
+        {"question": "Comment changer de statut ?", "on": ON}
+    )
+    assert state["response"]["kind"] == "answer"
+    head = texts.notice("unindexed_bilateral_agreement", "fr").split("{agreement}")[0]
+    assert all(not n.startswith(head) for n in state["response"]["notices"])
+
+
 def test_stage_flows_from_the_request_into_the_search_filters() -> None:
     retriever = FakeRetriever([SHEET, SHEET_2])
     graph = build_graph(Deps(retriever, FakeAnswerer(SUPPORTED)))
@@ -1724,6 +1756,7 @@ def _jev(
     missing_critical_context: float = 0.1,
     missing_field: str = "none",
     personal_noul: float = 0.1,
+    topic_conf: float = 0.0,
 ) -> JevRouting:
     noul = handoff_noul if handoff_noul is not None else (0.98 if handoff else 0.1)
     if regime_probabilities is None:
@@ -1744,7 +1777,7 @@ def _jev(
         needs_slot_extraction=needs_slot_extraction,
         missing_critical_context=missing_critical_context,
         missing_field=missing_field,
-        confidences={"handoff": noul, "personal": personal_noul},
+        confidences={"handoff": noul, "personal": personal_noul, "topic": topic_conf},
     )
 
 
@@ -2022,6 +2055,104 @@ def test_jev_extract_not_skipped_for_followup_with_history() -> None:
     )
     assert state.get("extract_skipped") is not True
     assert len(extractor.calls) == 1
+
+
+def test_jev_extract_not_skipped_on_renewal_without_detectable_permit() -> None:
+    """v2_009 regression guard: a renewal question whose permit type no deterministic
+    pattern catches (RECE / recherche d'emploi) must still run the extractor — without a
+    permit_type the orient gate would misroute it to the generic vague_renewal answer."""
+    from rag.graph import Deps, build_graph
+
+    class FakeExtractor:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        def extract(self, question: str, history: Any = ()) -> Any:
+            self.calls.append(question)
+            from rag.extract import ExtractedIntent
+
+            return ExtractedIntent(permit_type="other")
+
+    extractor = FakeExtractor()
+    jev = FakeJev(_jev(needs_slot_extraction=0.1))
+    graph = build_graph(
+        Deps(FakeRetriever([SHEET, SHEET_2]), FakeAnswerer(SUPPORTED), jev=jev, extractor=extractor)
+    )
+    state = graph.invoke(
+        {
+            "question": (
+                "Peut-on renouveler la carte à recherche d'emploi (RECE) une deuxième fois ?"
+            ),
+            "on": ON,
+        }
+    )
+    assert state.get("extract_skipped") is not True
+    assert len(extractor.calls) == 1
+    assert state["response"]["kind"] == "answer"
+    assert state["response"].get("reason") != "vague_renewal"
+
+
+def test_jev_extract_skipped_on_renewal_with_detectable_permit() -> None:
+    """A renewal question whose permit type IS detectable deterministically (étudiant)
+    still skips the extract call — the orient gate sees permit_type from the fallback."""
+    from rag.graph import Deps, build_graph
+
+    class FakeExtractor:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        def extract(self, question: str, history: Any = ()) -> Any:
+            self.calls.append(question)
+            from rag.extract import ExtractedIntent
+
+            return ExtractedIntent()
+
+    extractor = FakeExtractor()
+    jev = FakeJev(_jev(needs_slot_extraction=0.1))
+    graph = build_graph(
+        Deps(FakeRetriever([SHEET, SHEET_2]), FakeAnswerer(SUPPORTED), jev=jev, extractor=extractor)
+    )
+    state = graph.invoke({"question": "Comment renouveler ma carte étudiant ?", "on": ON})
+    assert state.get("extract_skipped") is True
+    assert len(extractor.calls) == 0
+
+
+def test_jev_general_argmax_skips_secondary_regime_fanout() -> None:
+    """v2_022 guard: when Jev's ARGMAX regime is "general", a secondary regime sitting at
+    the dual threshold (eu_eea_swiss 0.30 here) must NOT join the fan-out — it would
+    pollute the merged pool with a wrong-regime bucket. Only a non-general argmax (or a
+    deterministic detect_regime hit) fans out."""
+    jev = FakeJev(
+        _jev(
+            regime="general",
+            regime_probabilities={"eu_eea_swiss": 0.30, "general": 0.60},
+        )
+    )
+    graph = build_graph(Deps(FakeRetriever([SHEET, SHEET_2]), FakeAnswerer(SUPPORTED), jev=jev))
+    state = graph.invoke({"question": "What are the Blue Card requirements in France?", "on": ON})
+    assert state["dual_regime_ids"] == ["general"]
+
+
+def test_jev_confident_topic_used_as_topic_override_when_extract_skipped() -> None:
+    """Extract skipped + Jev topic confidence >= 0.90 → Jev's topic drives
+    precedence.decide (which also sets `governing` for treaty regimes), instead of the
+    regex fallback."""
+    jev = FakeJev(_jev(regime="algerian_1968", topic="procedure", topic_conf=0.95))
+    graph = build_graph(Deps(FakeRetriever([SHEET, AGREEMENT]), FakeAnswerer(SUPPORTED), jev=jev))
+    state = graph.invoke({"question": "Ma femme est algérienne, quel titre demander ?", "on": ON})
+    found = state.get("search")
+    assert found is not None
+    assert found.decision.topic == "procedure"
+
+
+def test_jev_low_confidence_topic_ignored_when_extract_skipped() -> None:
+    """Below JEV_TOPIC_MIN_CONFIDENCE the regex topic fallback stays in charge."""
+    jev = FakeJev(_jev(regime="algerian_1968", topic="procedure", topic_conf=0.5))
+    graph = build_graph(Deps(FakeRetriever([SHEET, AGREEMENT]), FakeAnswerer(SUPPORTED), jev=jev))
+    state = graph.invoke({"question": "Ma femme est algérienne, quel titre demander ?", "on": ON})
+    found = state.get("search")
+    assert found is not None
+    assert found.decision.topic == "rights"
 
 
 def test_jev_dual_regime_retrieval_fires() -> None:

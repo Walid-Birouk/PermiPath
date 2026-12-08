@@ -49,6 +49,7 @@ from rag.extract import IntentExtractor
 from rag.faithfulness import citable_texts
 from rag.jev_router import (
     EXTRACT_SKIP_THRESHOLD,
+    JEV_TOPIC_MIN_CONFIDENCE,
     MISSING_CONTEXT_THRESHOLD,
     RERANK_THRESHOLD,
     JevRouting,
@@ -725,10 +726,20 @@ def build_graph(deps: Deps) -> Any:
             state.get(k) is not None
             for k in ("salary_gross", "employer_query", "commune_code", "job_query", "rome_code")
         )
+        # A renewal question whose permit type cannot be detected deterministically must
+        # still run the extractor: without any `permit_type` the orient gate (`after_clarify`)
+        # would misroute a specific question like "renouveler la RECE une deuxième fois ?"
+        # to the generic orientation answer (golden v2_009 regression in the triage-only
+        # ablation). The extractor naming any permit type keeps the answer-first path.
+        renewal_without_permit = bool(
+            _RENEWAL_INTENT_RE.search(state["question"])
+            and _detect_permit_type(state["question"]) is None
+        )
         if (
             jev is not None
             and jev.needs_slot_extraction < EXTRACT_SKIP_THRESHOLD
             and not explicit_tool_fields
+            and not renewal_without_permit
             and state.get("lang", "fr") == "fr"
             and not state.get("history")
         ):
@@ -1084,7 +1095,17 @@ def build_graph(deps: Deps) -> Any:
             else None
         )
         # Validate `AskState.intent_topic` against the two literals; else fall back to regex.
+        # When the extract call was skipped, a confident Jev `topic` stands in for it —
+        # `topic` also drives `governing` for treaty regimes in `precedence.decide`, so this
+        # keeps governing-source ranking right without the extractor (JEV_TOPIC_MIN_CONFIDENCE).
+        jev_state = state.get("jev")
         raw_topic = cast(Topic | None, state.get("intent_topic"))
+        if (
+            raw_topic is None
+            and jev_state is not None
+            and jev_state.confidences.get("topic", 0.0) >= JEV_TOPIC_MIN_CONFIDENCE
+        ):
+            raw_topic = jev_state.topic
         topic_override: Topic | None = None
         if raw_topic == "rights" or raw_topic == "procedure":
             topic_override = raw_topic
@@ -1113,7 +1134,15 @@ def build_graph(deps: Deps) -> Any:
             detected = detect_regime(state["question"], state.get("nationality_code"))
             if detected != "general":
                 non_general.append(detected)
-            jev_dual = dual_regimes(jev) if jev is not None and jev.regime_probabilities else []
+            # Jev-driven fan-out only when Jev's ARGMAX regime is non-general: when the
+            # argmax is "general", a secondary regime sitting at the 0.25 threshold (e.g.
+            # eu_eea_swiss on a Blue-Card question, golden v2_022) pollutes the merged pool
+            # with a wrong-regime bucket and costs governing-first / figure recall.
+            jev_dual = (
+                dual_regimes(jev)
+                if jev is not None and jev.regime != "general" and jev.regime_probabilities
+                else []
+            )
             for r in jev_dual:
                 if r != "general" and r not in non_general and len(non_general) < 2:
                     non_general.append(r)
@@ -1445,6 +1474,10 @@ def build_graph(deps: Deps) -> Any:
             extra.append("algerian_rules_differ")
         if state["scope"].personal:
             extra.append("personal")
+        # D-033: a non-indexed Franco-bilateral agreement (SN, CI, ...) never changes which
+        # sources govern, but the answer must carry the caveat as a deterministic notice —
+        # never as a model sentence, which the citation gate would drop (`no_citation`).
+        unindexed_agreement = found.decision.unindexed_agreement
         office = state.get("local_office")
         # With the conversational extractor active, the advisor prompt already asks its own
         # prose follow-up — don't double-ask the hardcoded location question.
@@ -1479,7 +1512,12 @@ def build_graph(deps: Deps) -> Any:
                 "links": [],
                 "governing": found.decision.governing,
                 "regime_id": found.decision.regime_id,
-                "notices": _notices(state, *extra),
+                "notices": _notices(state, *extra)
+                + (
+                    [texts.unindexed_agreement_notice(state["lang"], unindexed_agreement)]
+                    if unindexed_agreement
+                    else []
+                ),
             }
         }
 

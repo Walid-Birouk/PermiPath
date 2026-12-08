@@ -89,19 +89,17 @@ def test_prompt_lists_sources_and_precedence_instruction() -> None:
     assert '"nationality", "permit_type", "city"' in general
 
 
-def test_unindexed_agreement_decision_gets_the_caveat_instruction() -> None:
+def test_unindexed_agreement_decision_gets_no_prompt_caveat() -> None:
+    # D-033: the unindexed bilateral caveat is a deterministic notice (guardrails/texts.yaml
+    # + rag/graph.py `respond`), not a prompt instruction — a model sentence citing nothing
+    # from the agreement would be dropped by the citation gate (`no_citation`).
     decision = PrecedenceDecision(
         "general", None, unindexed_agreement="Accord bilatéral franco-sénégalais"
     )
-    assert _precedence_instruction(decision) == PRECEDENCE_INSTRUCTIONS["unindexed_agreement"]
+    assert _precedence_instruction(decision) == PRECEDENCE_INSTRUCTIONS["general"]
     prompt = render_prompt("Q ?", "en", [CHUNK], decision)
-    # The caveat says the agreement exists and is not indexed, and forbids inventing any
-    # of its provisions (AGENTS.md, rule 6); the cited sources still govern.
-    assert "bilateral agreement exists between France and that country" in prompt
-    assert "not part of PermiPath's indexed sources" in prompt
-    assert "general CESEDA rules" in prompt
-    assert "Never state, summarise or invent" in prompt
-    # A general decision without an unindexed agreement gets no caveat.
+    assert "bilateral agreement exists" not in prompt
+    # A general decision without an unindexed agreement gets no caveat either.
     plain = render_prompt("Q ?", "en", [CHUNK], PrecedenceDecision("general", None))
     assert "bilateral agreement exists" not in plain
 

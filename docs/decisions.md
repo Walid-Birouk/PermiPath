@@ -1294,6 +1294,23 @@ the `mistral-small-2506` extract call (`extract_skipped_rate` 0.304).
 Jev OFF vs Jev FULL vs Jev triage-only is in the commit message; `/metrics` refreshed via
 `evals.export_metrics`.
 
+**Tuning follow-up (branch `jev-golden-v3-tuning`).** The triage-only run still trailed Jev
+OFF on golden_v3 (behaviour 0.982 vs 1.000, governing-first 0.857 vs 0.929). Item-level diff
+pinned three causes, fixed with Jev signals used more carefully:
+
+1. **Extract-skip vs the orient gate** (`extract_entities`): a renewal question whose permit
+   type no deterministic pattern catches (e.g. "renouveler la RECE une deuxième fois ?",
+   v2_009) now always runs the extractor — without a `permit_type` the `after_clarify` orient
+   gate misroutes it to the generic `vague_renewal` answer.
+2. **Jev regime fan-out only on a non-general argmax** (`retrieve`): when Jev's argmax regime
+   is `general`, a secondary regime at the 0.25 dual threshold (eu_eea_swiss on the Blue-Card
+   question, v2_022) no longer joins the fan-out and pollutes the merged pool. A deterministic
+   `detect_regime` hit still joins the soft union first, unchanged.
+3. **Confident Jev `topic` as retrieval override** (`retrieve`, `JEV_TOPIC_MIN_CONFIDENCE =
+   0.90`): when the extract call was skipped, a confident Jev `topic` stands in for the
+   extractor's `intent_topic` — `topic` also drives `governing` for treaty regimes in
+   `precedence.decide`, so governing-source ranking survives without the extractor.
+
 
 ## D-041 - DeepSeek (CN, direct API) as default answerer, `GET /models` catalog with EU/CN region badges (2026-12-08)
 

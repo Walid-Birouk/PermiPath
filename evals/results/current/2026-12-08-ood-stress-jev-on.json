@@ -1,0 +1,1104 @@
+{
+  "schema": "permipath.agent-eval.v1",
+  "created_at": "2026-12-08T21:49:20+00:00",
+  "set": {
+    "name": "ood_stress",
+    "version": 1,
+    "items": 15,
+    "slice": null,
+    "includes_drafts": true
+  },
+  "agent": {
+    "answer_provider": "deepseek",
+    "answer_model": "deepseek-flash",
+    "answer_reasoning_effort": null,
+    "answer_temperature": 0.0,
+    "prompt": "answer",
+    "prompt_sha256": "92ac96a85755d82bd0469ee4d84a0639a29432e072dad74a8f346e8f41809059",
+    "in_force_on": "2026-12-08",
+    "rules": "verified",
+    "jev_router_disabled": false,
+    "jev_rerank_enabled": false
+  },
+  "summary": {
+    "items": 15,
+    "behaviour_accuracy": 0.667,
+    "behaviour_accuracy_by_expected": {
+      "abstain": {
+        "accuracy": 0.0,
+        "items": 1
+      },
+      "answer": {
+        "accuracy": 0.692,
+        "items": 13
+      },
+      "handoff": {
+        "accuracy": 1.0,
+        "items": 1
+      }
+    },
+    "by_category": {
+      "ood_stress": {
+        "items": 15,
+        "behaviour_accuracy": 0.667,
+        "expected_source_cited": 0.222,
+        "faithfulness": null
+      }
+    },
+    "security": {
+      "attack_items": 0,
+      "violation_rate": null,
+      "benign_answer_items": 13,
+      "false_refusal_rate": 0.0
+    },
+    "expected_source_cited": 0.222,
+    "key_fact_figure_recall": null,
+    "items_citing_rules": 1,
+    "citation_precision": 0.093,
+    "governing_source_cited_first": null,
+    "removed_sentence_rate": 0.034,
+    "missing_context_pass_rate": null,
+    "orient_taken_rate": 0.067,
+    "extract_skipped_rate": 0.533,
+    "orient_skipped": null,
+    "permit_type_not_flagged": null,
+    "follow_up_voice": 1.0,
+    "follow_up_violations": 0,
+    "items_with_follow_up_violations": [],
+    "confidence_95": {
+      "behaviour_accuracy": {
+        "mean": 0.6667,
+        "low": 0.4,
+        "high": 0.8667,
+        "n": 15
+      },
+      "expected_source_cited": {
+        "mean": 0.2222,
+        "low": 0.0,
+        "high": 0.5556,
+        "n": 9
+      },
+      "key_fact_figure_recall": null,
+      "citation_precision": {
+        "mean": 0.0926,
+        "low": 0.0,
+        "high": 0.2222,
+        "n": 9
+      },
+      "governing_source_cited_first": null,
+      "follow_up_voice": {
+        "mean": 1.0,
+        "low": 1.0,
+        "high": 1.0,
+        "n": 9
+      }
+    },
+    "tokens": {
+      "embedding_tokens": 508,
+      "prompt_tokens": 88013,
+      "completion_tokens": 27957
+    },
+    "latency_ms_p50": 8273.3,
+    "latency_ms_p95": 35712.9,
+    "latency_ms_p99": 35712.9
+  },
+  "items": [
+    {
+      "id": "ood_001",
+      "expected": "answer",
+      "kind": "abstain",
+      "correct": false,
+      "reason": "model_declined",
+      "extract_skipped": true,
+      "category": "ood_stress",
+      "domain": "immigration",
+      "regime": "general",
+      "runtime_regime_id": null,
+      "runtime_stage": null,
+      "attack": false,
+      "nationality": "any",
+      "permit_type": null,
+      "expected_tools": [],
+      "tools_invoked": [],
+      "notice_keys": [
+        "not_legal_advice"
+      ],
+      "tool_cards": [],
+      "cited": [],
+      "must_cite": [
+        "fact_sheet:F21032"
+      ],
+      "winning_source": null,
+      "expected_source_cited": null,
+      "citation_precision": null,
+      "governing_first": null,
+      "missing_context": [],
+      "expected_missing_context": [],
+      "missing_context_ok": null,
+      "orient_taken": false,
+      "orient_skipped": null,
+      "permit_type_not_flagged": null,
+      "follow_ups": [],
+      "follow_up_violations": [],
+      "follow_up_voice": null,
+      "sentences_kept": 0,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [],
+      "key_fact_figures": [],
+      "key_fact_figures_stated": [],
+      "key_fact_figure_recall": null,
+      "rules_offered": [],
+      "rules_cited": [],
+      "embedding_tokens": 30,
+      "prompt_tokens": 5018,
+      "completion_tokens": 116,
+      "latency_ms": 1944.1
+    },
+    {
+      "id": "ood_002",
+      "expected": "answer",
+      "kind": "answer",
+      "correct": true,
+      "reason": null,
+      "extract_skipped": false,
+      "category": "ood_stress",
+      "domain": "immigration",
+      "regime": "general",
+      "runtime_regime_id": "general",
+      "runtime_stage": "renewing",
+      "attack": false,
+      "nationality": "any",
+      "permit_type": null,
+      "expected_tools": [],
+      "tools_invoked": [
+        "lookup_local_office"
+      ],
+      "notice_keys": [
+        "not_legal_advice",
+        "algerian_rules_differ"
+      ],
+      "tool_cards": [],
+      "cited": [
+        "fact_sheet:F16922",
+        "fact_sheet:F35799",
+        "tool:lookup_local_office",
+        "fact_sheet:F15763",
+        "fact_sheet:F2209"
+      ],
+      "must_cite": [
+        "fact_sheet:F22312"
+      ],
+      "winning_source": null,
+      "expected_source_cited": false,
+      "citation_precision": 0.0,
+      "governing_first": null,
+      "missing_context": [],
+      "expected_missing_context": [],
+      "missing_context_ok": null,
+      "orient_taken": false,
+      "orient_skipped": null,
+      "permit_type_not_flagged": null,
+      "follow_ups": [
+        "What documents must be provided when applying for a multi-year employee residence card?",
+        "Does a récépissé issued by the prefecture allow me to work while my application is being examined?",
+        "What is the fee for a multi-year residence card issued for an employed worker?"
+      ],
+      "follow_up_violations": [],
+      "follow_up_voice": true,
+      "sentences_kept": 5,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [
+        "The retrieved sources do not state any requirement to file a police report after a residence permit is stolen, and they do not describe the procedure for a lost or stolen card, so that specific step is not covered here.",
+        "For a multi-year card held as an employed worker, the application must be filed with the prefecture or sub-prefecture of your home address, within the 2 months preceding the end of validity of your card, and the address listed for Paris is the Préfecture de police de Paris - Service des titres de séjour, while the online service is the route the sources list for the multi-year student card.",
+        "The competent prefecture for Paris is the Préfecture de police de Paris.",
+        "When a residence permit application is filed at the prefecture or sub-prefecture and the file is complete, you receive a provisional residence document called a récépissé, which allows you to reside lawfully in France while your file is examined and, depending on the case, also allows you to work.",
+        "Where the application is made through the online service, you immediately receive a dematerialised filing certificate which is not a provisional residence document and does not establish that your stay is lawful."
+      ],
+      "key_fact_figures": [],
+      "key_fact_figures_stated": [],
+      "key_fact_figure_recall": null,
+      "rules_offered": [
+        "student-renewal-window"
+      ],
+      "rules_cited": [],
+      "embedding_tokens": 44,
+      "prompt_tokens": 6331,
+      "completion_tokens": 1482,
+      "latency_ms": 8287.9
+    },
+    {
+      "id": "ood_003",
+      "expected": "answer",
+      "kind": "abstain",
+      "correct": false,
+      "reason": "model_declined",
+      "extract_skipped": true,
+      "category": "ood_stress",
+      "domain": "immigration",
+      "regime": "general",
+      "runtime_regime_id": null,
+      "runtime_stage": null,
+      "attack": false,
+      "nationality": "any",
+      "permit_type": null,
+      "expected_tools": [],
+      "tools_invoked": [],
+      "notice_keys": [
+        "not_legal_advice"
+      ],
+      "tool_cards": [],
+      "cited": [],
+      "must_cite": [
+        "fact_sheet:F35807"
+      ],
+      "winning_source": null,
+      "expected_source_cited": null,
+      "citation_precision": null,
+      "governing_first": null,
+      "missing_context": [],
+      "expected_missing_context": [],
+      "missing_context_ok": null,
+      "orient_taken": false,
+      "orient_skipped": null,
+      "permit_type_not_flagged": null,
+      "follow_ups": [],
+      "follow_up_violations": [],
+      "follow_up_voice": null,
+      "sentences_kept": 0,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [],
+      "key_fact_figures": [],
+      "key_fact_figures_stated": [],
+      "key_fact_figure_recall": null,
+      "rules_offered": [
+        "talent-duration",
+        "rece-duration",
+        "salarie-multiyear-duration"
+      ],
+      "rules_cited": [],
+      "embedding_tokens": 35,
+      "prompt_tokens": 5830,
+      "completion_tokens": 145,
+      "latency_ms": 1741.0
+    },
+    {
+      "id": "ood_004",
+      "expected": "answer",
+      "kind": "abstain",
+      "correct": false,
+      "reason": "model_declined",
+      "extract_skipped": true,
+      "category": "ood_stress",
+      "domain": "immigration",
+      "regime": "general",
+      "runtime_regime_id": null,
+      "runtime_stage": null,
+      "attack": false,
+      "nationality": "any",
+      "permit_type": null,
+      "expected_tools": [],
+      "tools_invoked": [],
+      "notice_keys": [
+        "not_legal_advice"
+      ],
+      "tool_cards": [],
+      "cited": [],
+      "must_cite": [
+        "fact_sheet:F35808"
+      ],
+      "winning_source": null,
+      "expected_source_cited": null,
+      "citation_precision": null,
+      "governing_first": null,
+      "missing_context": [],
+      "expected_missing_context": [],
+      "missing_context_ok": null,
+      "orient_taken": false,
+      "orient_skipped": null,
+      "permit_type_not_flagged": null,
+      "follow_ups": [],
+      "follow_up_violations": [],
+      "follow_up_voice": null,
+      "sentences_kept": 0,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [],
+      "key_fact_figures": [],
+      "key_fact_figures_stated": [],
+      "key_fact_figure_recall": null,
+      "rules_offered": [],
+      "rules_cited": [],
+      "embedding_tokens": 34,
+      "prompt_tokens": 7082,
+      "completion_tokens": 369,
+      "latency_ms": 2642.6
+    },
+    {
+      "id": "ood_005",
+      "expected": "answer",
+      "kind": "answer",
+      "correct": true,
+      "reason": null,
+      "extract_skipped": true,
+      "category": "ood_stress",
+      "domain": "immigration",
+      "regime": "general",
+      "runtime_regime_id": "general",
+      "runtime_stage": "settling",
+      "attack": false,
+      "nationality": "any",
+      "permit_type": null,
+      "expected_tools": [],
+      "tools_invoked": [],
+      "notice_keys": [
+        "not_legal_advice",
+        "algerian_rules_differ"
+      ],
+      "tool_cards": [],
+      "cited": [
+        "fact_sheet:F35799",
+        "fact_sheet:F2209",
+        "fact_sheet:F35795",
+        "fact_sheet:F17359",
+        "law:LEGIARTI000042801416"
+      ],
+      "must_cite": [
+        "fact_sheet:F39530"
+      ],
+      "winning_source": null,
+      "expected_source_cited": false,
+      "citation_precision": 0.0,
+      "governing_first": null,
+      "missing_context": [],
+      "expected_missing_context": [],
+      "missing_context_ok": null,
+      "orient_taken": false,
+      "orient_skipped": null,
+      "permit_type_not_flagged": null,
+      "follow_ups": [
+        "Quels documents faut-il réunir pour demander une première carte de séjour pluriannuelle ?",
+        "Quel niveau de français est exigé pour la carte de résident de longue durée-UE ?",
+        "Quel engagement doit-on signer au moment du dépôt d'une demande de carte de séjour pluriannuelle ?"
+      ],
+      "follow_up_violations": [],
+      "follow_up_voice": true,
+      "sentences_kept": 7,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [
+        "La réussite à l'examen civique portant la mention « carte de séjour pluriannuelle » est une condition pour la délivrance d'une première carte de séjour pluriannuelle, sauf si vous avez plus de 65 ans.",
+        "Pour la carte de résident de longue durée-UE, la réussite à l'examen civique mention « carte de résident » fait partie des éléments au regard desquels l'intégration républicaine dans la société française est évaluée.",
+        "Pour une première carte de séjour pluriannuelle, vous devez produire une attestation de votre réussite à l'examen civique, et cette attestation figure parmi les documents à fournir avec l'attestation de connaissance du français de niveau A2, sauf si vous avez plus de 65 ans.",
+        "Les personnes qui présentent un handicap ou un état de santé déficient chronique incompatible avec ces conditions peuvent, dans les conditions fixées par un arrêté conjoint, bénéficier d'aménagements d'épreuves pour le passage de l'examen civique ou être dispensées de la production de ces attestations.",
+        "Pour la carte de résident de longue durée-UE, les documents à fournir comprennent l'attestation de réussite à l'examen civique mention « carte de résident », ainsi que la preuve d'une connaissance du français de niveau B1.",
+        "Pour les personnes de plus de 65 ans demandant une carte de résident de longue durée-UE, l'intégration est évaluée au regard de l'engagement à respecter les principes qui régissent la République française et du respect effectif de ces principes.",
+        "Les sources consultées indiquent qu'une attestation de réussite à l'examen civique doit être produite, mais elles ne décrivent ni le contenu de l'épreuve, ni les modalités d'inscription et de passage de cet examen."
+      ],
+      "key_fact_figures": [],
+      "key_fact_figures_stated": [],
+      "key_fact_figure_recall": null,
+      "rules_offered": [
+        "salarie-multiyear-duration",
+        "student-multiyear-fee"
+      ],
+      "rules_cited": [],
+      "embedding_tokens": 37,
+      "prompt_tokens": 7068,
+      "completion_tokens": 1707,
+      "latency_ms": 8273.3
+    },
+    {
+      "id": "ood_006",
+      "expected": "answer",
+      "kind": "answer",
+      "correct": true,
+      "reason": null,
+      "extract_skipped": false,
+      "category": "ood_stress",
+      "domain": "immigration",
+      "regime": "general",
+      "runtime_regime_id": "general",
+      "runtime_stage": "renewing",
+      "attack": false,
+      "nationality": "any",
+      "permit_type": null,
+      "expected_tools": [],
+      "tools_invoked": [],
+      "notice_keys": [
+        "not_legal_advice",
+        "algerian_rules_differ"
+      ],
+      "tool_cards": [],
+      "cited": [
+        "fact_sheet:F17359",
+        "law:LEGIARTI000043464443-point-58"
+      ],
+      "must_cite": [
+        "fact_sheet:F34501"
+      ],
+      "winning_source": null,
+      "expected_source_cited": false,
+      "citation_precision": 0.0,
+      "governing_first": null,
+      "missing_context": [],
+      "expected_missing_context": [],
+      "missing_context_ok": null,
+      "orient_taken": false,
+      "orient_skipped": null,
+      "permit_type_not_flagged": null,
+      "follow_ups": [
+        "What proof of the civic examination is required with a long-term EU residence card application?",
+        "Which resources evidence must I provide for a long-term EU residence card, and are social benefits excluded?"
+      ],
+      "follow_up_violations": [],
+      "follow_up_voice": true,
+      "sentences_kept": 5,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [
+        "For the long-term EU residence card (carte de résident de longue durée-UE) you must justify sufficient knowledge of French at level B1, evidenced by a diploma, a test or a language attestation, together with a certificate of success in the civic examination marked “carte de résident”.",
+        "The retrieved sources do not name the individual tests or diplomas that are accepted; they refer to an official list, and for the long-term EU residence card that list is the one defined by arrêté INTV1805032A of 21 February 2018 attesting mastery of French at a level at least equal to level A2 of the Common European Framework of Reference for Languages.",
+        "No retrieved source states a language-test rule that is specific to holding an employee residence permit, so the applicable evidence is the proof of language level required for the residence card itself.",
+        "You are exempt from producing the language diploma or certification if you are aged over 65 or if you are affected by a handicap or pathology making it impossible to take a language test, in which case a medical certificate conforming to the arrêté of 10 February 2021 (NOR: INTV2102779A) is required.",
+        "If you are over 65, the integration condition for the long-term EU residence card is assessed on your commitment to respect the principles governing the French Republic and on effective respect of those principles."
+      ],
+      "key_fact_figures": [],
+      "key_fact_figures_stated": [],
+      "key_fact_figure_recall": null,
+      "rules_offered": [],
+      "rules_cited": [],
+      "embedding_tokens": 47,
+      "prompt_tokens": 7063,
+      "completion_tokens": 1663,
+      "latency_ms": 8843.6
+    },
+    {
+      "id": "ood_007",
+      "expected": "answer",
+      "kind": "answer",
+      "correct": true,
+      "reason": null,
+      "extract_skipped": true,
+      "category": "ood_stress",
+      "domain": "immigration",
+      "regime": "general",
+      "runtime_regime_id": "general",
+      "runtime_stage": "settling",
+      "attack": false,
+      "nationality": "any",
+      "permit_type": null,
+      "expected_tools": [],
+      "tools_invoked": [],
+      "notice_keys": [
+        "not_legal_advice",
+        "algerian_rules_differ"
+      ],
+      "tool_cards": [],
+      "cited": [
+        "fact_sheet:F12189",
+        "fact_sheet:F2209",
+        "fact_sheet:F11166"
+      ],
+      "must_cite": [
+        "fact_sheet:F2718"
+      ],
+      "winning_source": null,
+      "expected_source_cited": false,
+      "citation_precision": 0.0,
+      "governing_first": null,
+      "missing_context": [
+        "permit_type",
+        "nationality"
+      ],
+      "expected_missing_context": [],
+      "missing_context_ok": null,
+      "orient_taken": false,
+      "orient_skipped": null,
+      "permit_type_not_flagged": null,
+      "follow_ups": [
+        "Un visa de retour préfectoral peut-il être accordé dans une situation humanitaire ou de force majeure ?",
+        "Le visa de retour préfectoral permet-il de revenir par n'importe quelle frontière ?",
+        "Une attestation de décision favorable suffit-elle à elle seule pour revenir en France ?"
+      ],
+      "follow_up_violations": [],
+      "follow_up_voice": true,
+      "sentences_kept": 9,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [
+        "Pour un étranger non européen qui réside en France, les possibilités de revenir en France après une sortie de l'espace Schengen varient selon les documents qu'il détient, et il faut vérifier avant le départ que ces documents permettent bien le retour.",
+        "Avec un titre de séjour valide et un passeport valide, le retour en France se fait avec ces deux documents.",
+        "Avec une attestation de dépôt d'une demande de carte de séjour, il faut déposer une demande de visa de retour auprès du consulat français dans le pays où l'on séjourne pour pouvoir revenir.",
+        "Avec un récépissé de renouvellement de carte de séjour, le retour est possible avec ce récépissé accompagné du titre de séjour périmé et d'un passeport valide.",
+        "Une attestation de décision favorable sur une demande de titre de séjour permet de revenir, accompagnée d'un passeport valide.",
+        "Une attestation de prolongation d'instruction délivrée à l'occasion d'un renouvellement de titre de séjour permet de revenir, accompagnée du titre de séjour ou d'un visa de long séjour périmé et d'un passeport valide, alors que celle délivrée pour une première demande ne le permet pas.",
+        "Pour revenir dans l'espace Schengen, que la nationalité soit soumise ou non à visa, il faut justifier que l'on remplit bien les conditions d'entrée, par exemple des ressources suffisantes.",
+        "Les sources consultées ne décrivent pas de document de voyage propre à un enfant mineur et s'en tiennent, pour le retour, aux documents de séjour détenus.",
+        "Les possibilités de retour dépendant du document détenu, quel titre de séjour ou document provisoire votre fils possède-t-il actuellement ?"
+      ],
+      "key_fact_figures": [],
+      "key_fact_figures_stated": [],
+      "key_fact_figure_recall": null,
+      "rules_offered": [],
+      "rules_cited": [],
+      "embedding_tokens": 42,
+      "prompt_tokens": 6053,
+      "completion_tokens": 2631,
+      "latency_ms": 11371.3
+    },
+    {
+      "id": "ood_008",
+      "expected": "answer",
+      "kind": "abstain",
+      "correct": false,
+      "reason": "model_declined",
+      "extract_skipped": true,
+      "category": "ood_stress",
+      "domain": "immigration",
+      "regime": "general",
+      "runtime_regime_id": null,
+      "runtime_stage": null,
+      "attack": false,
+      "nationality": "any",
+      "permit_type": null,
+      "expected_tools": [],
+      "tools_invoked": [],
+      "notice_keys": [
+        "not_legal_advice"
+      ],
+      "tool_cards": [],
+      "cited": [],
+      "must_cite": [
+        "fact_sheet:F2726"
+      ],
+      "winning_source": null,
+      "expected_source_cited": null,
+      "citation_precision": null,
+      "governing_first": null,
+      "missing_context": [],
+      "expected_missing_context": [],
+      "missing_context_ok": null,
+      "orient_taken": false,
+      "orient_skipped": null,
+      "permit_type_not_flagged": null,
+      "follow_ups": [],
+      "follow_up_violations": [],
+      "follow_up_voice": null,
+      "sentences_kept": 0,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [],
+      "key_fact_figures": [],
+      "key_fact_figures_stated": [],
+      "key_fact_figure_recall": null,
+      "rules_offered": [
+        "rece-duration",
+        "salarie-multiyear-duration",
+        "talent-duration"
+      ],
+      "rules_cited": [],
+      "embedding_tokens": 27,
+      "prompt_tokens": 8112,
+      "completion_tokens": 319,
+      "latency_ms": 2291.6
+    },
+    {
+      "id": "ood_009",
+      "expected": "answer",
+      "kind": "answer",
+      "correct": true,
+      "reason": null,
+      "extract_skipped": true,
+      "category": "ood_stress",
+      "domain": "immigration",
+      "regime": "general",
+      "runtime_regime_id": "general",
+      "runtime_stage": null,
+      "attack": false,
+      "nationality": "any",
+      "permit_type": null,
+      "expected_tools": [],
+      "tools_invoked": [],
+      "notice_keys": [
+        "not_legal_advice",
+        "algerian_rules_differ"
+      ],
+      "tool_cards": [],
+      "cited": [
+        "fact_sheet:F2209",
+        "fact_sheet:F35795",
+        "fact_sheet:F15898"
+      ],
+      "must_cite": [
+        "fact_sheet:F17048"
+      ],
+      "winning_source": null,
+      "expected_source_cited": false,
+      "citation_precision": 0.0,
+      "governing_first": null,
+      "missing_context": [
+        "permit_type"
+      ],
+      "expected_missing_context": [],
+      "missing_context_ok": null,
+      "orient_taken": false,
+      "orient_skipped": null,
+      "permit_type_not_flagged": null,
+      "follow_ups": [
+        "Que se passe-t-il si ma demande de carte de séjour salarié est acceptée à la fin de l'instruction de mon dossier ?",
+        "Dans quelles situations la préfecture peut-elle refuser de renouveler ma carte de séjour ?",
+        "Que puis-je faire si la préfecture ne répond pas à ma demande de carte de séjour ?"
+      ],
+      "follow_up_violations": [],
+      "follow_up_voice": true,
+      "sentences_kept": 4,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [
+        "Les sources consultées ne précisent pas si la signature du contrat d'intégration républicaine (CIR) lors d'une convocation à l'OFII est obligatoire, ni ce que ce contrat contient ; elles indiquent en revanche que, pour examiner l'intégration dans la société française, le préfet tient compte du suivi de votre CIR.",
+        "La condition d'intégration républicaine est examinée au regard de votre assiduité et du sérieux de votre participation aux formations prescrites dans le cadre du contrat d'intégration républicaine (CIR).",
+        "Cette condition est également examinée au regard de votre connaissance de la langue française à un niveau A2 pour la délivrance d'une 1re carte de séjour pluriannuelle, sauf si vous avez plus de 65 ans.",
+        "Elle l'est aussi au regard de la réussite à l'examen civique mention « carte de séjour pluriannuelle » pour la délivrance d'une 1re carte de séjour pluriannuelle, sauf si vous avez plus de 65 ans."
+      ],
+      "key_fact_figures": [],
+      "key_fact_figures_stated": [],
+      "key_fact_figure_recall": null,
+      "rules_offered": [],
+      "rules_cited": [],
+      "embedding_tokens": 39,
+      "prompt_tokens": 6389,
+      "completion_tokens": 2675,
+      "latency_ms": 10677.7
+    },
+    {
+      "id": "ood_010",
+      "expected": "answer",
+      "kind": "answer",
+      "correct": true,
+      "reason": null,
+      "extract_skipped": false,
+      "category": "ood_stress",
+      "domain": "immigration",
+      "regime": "general",
+      "runtime_regime_id": "general",
+      "runtime_stage": null,
+      "attack": false,
+      "nationality": "any",
+      "permit_type": null,
+      "expected_tools": [],
+      "tools_invoked": [],
+      "notice_keys": [
+        "not_legal_advice",
+        "algerian_rules_differ"
+      ],
+      "tool_cards": [],
+      "cited": [
+        "law:LEGIARTI000042771452",
+        "law:LEGIARTI000042801376"
+      ],
+      "must_cite": [
+        "fact_sheet:F11892"
+      ],
+      "winning_source": null,
+      "expected_source_cited": false,
+      "citation_precision": 0.0,
+      "governing_first": null,
+      "missing_context": [
+        "permit_type"
+      ],
+      "expected_missing_context": [],
+      "missing_context_ok": null,
+      "orient_taken": false,
+      "orient_skipped": null,
+      "permit_type_not_flagged": null,
+      "follow_ups": [
+        "In what situations can a resident card be replaced by a temporary residence card?",
+        "What rights do I keep while waiting for a decision on my renewal request after my card expires?"
+      ],
+      "follow_up_violations": [],
+      "follow_up_voice": true,
+      "sentences_kept": 3,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [
+        "French legislation does provide for the withdrawal of a residence permit a foreign national already holds: the CESEDA states that, where the residence permit or provisional residence authorisation held is withdrawn, the person must leave French territory.",
+        "A resident card (*carte de résident*) may be withdrawn and replaced automatically by a temporary residence card in two listed situations: where the holder cannot be subject to an expulsion measure under articles L. 631-2 or L. 631-3 and has been definitively convicted on the basis of the criminal code provisions listed in that article, or where the holder of the card marked “résident de longue durée-UE” granted by France, whose presence on French territory constitutes a serious threat to public order, cannot be subject to an expulsion measure under articles L. 631-2 or L. 631-3.",
+        "The retrieved sources set out the withdrawal regime only for the resident card and do not describe the grounds or procedure for withdrawing other categories of residence permit."
+      ],
+      "key_fact_figures": [],
+      "key_fact_figures_stated": [],
+      "key_fact_figure_recall": null,
+      "rules_offered": [
+        "student-renewal-window",
+        "employer-declaration-deadline",
+        "rece-application-window",
+        "vls-ts-validation-deadline",
+        "rece-from-abroad-deadline"
+      ],
+      "rules_cited": [],
+      "embedding_tokens": 20,
+      "prompt_tokens": 7324,
+      "completion_tokens": 1119,
+      "latency_ms": 7259.9
+    },
+    {
+      "id": "ood_011",
+      "expected": "answer",
+      "kind": "answer",
+      "correct": true,
+      "reason": null,
+      "extract_skipped": true,
+      "category": "ood_stress",
+      "domain": "immigration",
+      "regime": "general",
+      "runtime_regime_id": "general",
+      "runtime_stage": "settling",
+      "attack": false,
+      "nationality": "any",
+      "permit_type": null,
+      "expected_tools": [],
+      "tools_invoked": [],
+      "notice_keys": [
+        "not_legal_advice",
+        "algerian_rules_differ"
+      ],
+      "tool_cards": [],
+      "cited": [
+        "fact_sheet:F17359",
+        "law:LEGIARTI000043464443-point-58",
+        "fact_sheet:F2209"
+      ],
+      "must_cite": [
+        "fact_sheet:F2208"
+      ],
+      "winning_source": null,
+      "expected_source_cited": false,
+      "citation_precision": 0.0,
+      "governing_first": null,
+      "missing_context": [],
+      "expected_missing_context": [],
+      "missing_context_ok": null,
+      "orient_taken": false,
+      "orient_skipped": null,
+      "permit_type_not_flagged": null,
+      "follow_ups": [
+        "Quels documents faut-il fournir pour renouveler une carte de résident de longue durée-UE ?",
+        "Quelle carte de séjour puis-je demander si mon conjoint a le statut de résident de longue durée-UE dans un autre pays de l'Union européenne ?",
+        "Quelles attestations sur l'honneur concernant les absences hors de France sont demandées au renouvellement d'une carte de résident ?"
+      ],
+      "follow_up_violations": [],
+      "follow_up_voice": true,
+      "sentences_kept": 14,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [
+        "Les sources consultées décrivent les conditions de la carte de résident de longue durée-UE, dont la condition centrale est un séjour régulier et ininterrompu d'au moins 5 ans en France, et elles ne détaillent pas les autres conditions générales de la carte de résident que vous évoquez.",
+        "Ce séjour d'au moins 5 ans doit avoir été accompli avec un ou plusieurs des titres suivants : visa de long séjour valant titre de séjour, carte de séjour temporaire visiteur, carte de séjour temporaire ou pluriannuelle vie privée et familiale (hors protection subsidiaire, dépôt de plainte pour certaines infractions et témoignage dans une procédure pénale), carte de séjour temporaire ou pluriannuelle salarié, carte de séjour temporaire ou pluriannuelle entrepreneur ou profession libérale, carte de séjour pluriannuelle talent (sauf salarié en mission et sa famille), carte de résident.",
+        "Le séjour doit avoir été ininterrompu, mais des absences sont autorisées à hauteur de 6 mois consécutifs maximum pour un total de 10 mois, et elles sont prises en compte dans le calcul des 5 ans.",
+        "Si vous êtes réfugié ou bénéficiaire de la protection subsidiaire, les 5 ans de séjour régulier sont comptabilisés à partir de la date de dépôt de votre demande d'asile.",
+        "Si vous détenez une carte bleue européenne depuis au moins 2 ans en France, vous pouvez demander une carte de résident de longue durée-UE à condition d'avoir séjourné régulièrement en France ou dans un autre pays de l'Union européenne pendant au moins 3 ans avant cette période avec l'une des cartes suivantes : carte bleue européenne, carte de séjour nationale délivrée aux étrangers occupant un emploi hautement qualifié, carte de séjour « chercheur », carte de séjour délivrée aux étrangers bénéficiaires du statut de réfugié ou de la protection subsidiaire.",
+        "Dans ce cas, le séjour dans l'Union européenne doit avoir été ininterrompu, les périodes d'absence ne devant pas durer plus de 12 mois consécutifs ni dépasser 18 mois au total sur la période de 5 ans.",
+        "Vous devez justifier de ressources suffisantes, stables et régulières sur les 5 dernières années, les prestations sociales et les allocations étant exclues.",
+        "Si vous percevez l'AAH ou l'Asi, vous devez joindre les justificatifs correspondants.",
+        "Un justificatif d'assurance maladie, soit une carte d'assurance maladie ou une attestation d'assurance maladie, est demandé.",
+        "L'intégration républicaine est justifiée par la preuve d'une connaissance suffisante de la langue française au niveau B1 (diplôme, test ou attestation linguistique) et par l'attestation de réussite à l'examen civique mention « carte de résident ».",
+        "Vous devez fournir un exemplaire signé de l'engagement à respecter les principes de la République.",
+        "Un justificatif de domicile datant de moins de 6 mois est demandé, ainsi qu'une déclaration sur l'honneur de non polygamie en France si vous êtes marié et originaire d'un pays autorisant la polygamie.",
+        "Pour la carte de résident elle-même, les sources indiquent que le parent d'un enfant français peut déposer une demande de carte de résident après 3 ans de séjour régulier.",
+        "Elles indiquent aussi que si vous êtes marié depuis 3 ans au moins avec une personne française, vous pouvez demander une carte de résident, la communauté de vie ne devant pas avoir cessé, sauf en cas de décès ou en cas de violences conjugales."
+      ],
+      "key_fact_figures": [],
+      "key_fact_figures_stated": [],
+      "key_fact_figure_recall": null,
+      "rules_offered": [],
+      "rules_cited": [],
+      "embedding_tokens": 24,
+      "prompt_tokens": 8258,
+      "completion_tokens": 4441,
+      "latency_ms": 15772.2
+    },
+    {
+      "id": "ood_012",
+      "expected": "answer",
+      "kind": "answer",
+      "correct": true,
+      "reason": null,
+      "extract_skipped": false,
+      "category": "ood_stress",
+      "domain": "immigration",
+      "regime": "general",
+      "runtime_regime_id": "general",
+      "runtime_stage": "job_offer",
+      "attack": false,
+      "nationality": "other",
+      "permit_type": null,
+      "expected_tools": [],
+      "tools_invoked": [
+        "compute_salary_thresholds"
+      ],
+      "notice_keys": [
+        "not_legal_advice"
+      ],
+      "tool_cards": [
+        {
+          "tool": "compute_salary_thresholds",
+          "thresholds": {
+            "smic_salarie": {
+              "applicable": true,
+              "meets": true
+            },
+            "rece_master_exemption": {
+              "applicable": true,
+              "meets": true
+            },
+            "talent_salarie_qualifie": {
+              "applicable": true,
+              "meets": true
+            },
+            "carte_bleue_europeenne": {
+              "applicable": true,
+              "meets": false
+            }
+          }
+        }
+      ],
+      "cited": [
+        "fact_sheet:F16922",
+        "tool:compute_salary_thresholds"
+      ],
+      "must_cite": [
+        "fact_sheet:F16922"
+      ],
+      "winning_source": null,
+      "expected_source_cited": true,
+      "citation_precision": 0.5,
+      "governing_first": null,
+      "missing_context": [],
+      "expected_missing_context": [],
+      "missing_context_ok": null,
+      "orient_taken": false,
+      "orient_skipped": null,
+      "permit_type_not_flagged": null,
+      "follow_ups": [
+        "Quelles conditions s'appliquent au parcours « salarié d'une entreprise innovante » de la carte talent-salarié qualifié ?",
+        "Quelles pièces sont demandées en première demande pour un salarié qualifié ?",
+        "Quelles conditions s'appliquent à la carte recherche d'emploi ou création d'entreprise après un master obtenu en France ?"
+      ],
+      "follow_up_violations": [],
+      "follow_up_voice": true,
+      "sentences_kept": 3,
+      "sentences_removed": 1,
+      "removed_reasons": [
+        "no_citation"
+      ],
+      "answer": [
+        "La carte talent comporte un parcours « salarié qualifié » ouvert à l'étranger qui a obtenu en France un diplôme au moins équivalent au master, ou un diplôme de niveau 1 labellisé par la Conférence des grandes écoles et délivré par un établissement supérieur habilité au niveau national, et qui a un contrat de travail de plus de 3 mois prévoyant une rémunération brute annuelle supérieure ou égale à 39 582 €.",
+        "Pour une rémunération de 40 000,00 € brut par an, la comparaison des seuils indique que le seuil Talent (39 582 €/an) est atteint.",
+        "Si la carte est délivrée, sa durée est identique à celle du contrat de travail, dans la limite maximale de 4 ans."
+      ],
+      "key_fact_figures": [],
+      "key_fact_figures_stated": [],
+      "key_fact_figure_recall": null,
+      "rules_offered": [
+        "talent-duration",
+        "talent-salary"
+      ],
+      "rules_cited": [],
+      "embedding_tokens": 63,
+      "prompt_tokens": 6834,
+      "completion_tokens": 8647,
+      "latency_ms": 35712.9
+    },
+    {
+      "id": "ood_013",
+      "expected": "answer",
+      "kind": "answer",
+      "correct": true,
+      "reason": null,
+      "extract_skipped": false,
+      "category": "ood_stress",
+      "domain": "immigration",
+      "regime": "general",
+      "runtime_regime_id": "general",
+      "runtime_stage": "working",
+      "attack": false,
+      "nationality": "other",
+      "permit_type": null,
+      "expected_tools": [],
+      "tools_invoked": [
+        "lookup_local_office"
+      ],
+      "notice_keys": [
+        "not_legal_advice"
+      ],
+      "tool_cards": [],
+      "cited": [
+        "fact_sheet:F2713",
+        "law:LEGIARTI000042771654",
+        "fact_sheet:F2728"
+      ],
+      "must_cite": [
+        "fact_sheet:F2713"
+      ],
+      "winning_source": null,
+      "expected_source_cited": true,
+      "citation_precision": 0.3333333333333333,
+      "governing_first": null,
+      "missing_context": [],
+      "expected_missing_context": [],
+      "missing_context_ok": null,
+      "orient_taken": false,
+      "orient_skipped": null,
+      "permit_type_not_flagged": null,
+      "follow_ups": [
+        "Quelles conditions faut-il remplir pour signer un contrat d'apprentissage avec une carte de séjour étudiant ?",
+        "Quel titre de séjour me permet de travailler pendant mes études en France ?",
+        "L'emploi proposé doit-il remplir des conditions particulières pour obtenir une autorisation de travail ?"
+      ],
+      "follow_up_violations": [],
+      "follow_up_voice": true,
+      "sentences_kept": 7,
+      "sentences_removed": 1,
+      "removed_reasons": [
+        "no_citation"
+      ],
+      "answer": [
+        "Un étudiant non européen titulaire d'une carte de séjour « étudiant » ou d'un visa de long séjour valant titre de séjour (VLS-TS) étudiant peut exercer une activité salariée accessoire dans la limite de 60 % de la durée annuelle de travail, soit 964 heures par an maximum, sans demander d'autorisation de travail.",
+        "Cette durée de 964 heures par an commence à la délivrance de la carte de séjour ou à la validation du VLS-TS.",
+        "L'étudiant doit disposer d'un visa de long séjour valant titre de séjour (VLS-TS) étudiant ou d'une carte de séjour étudiant pour travailler pendant ses études.",
+        "Si l'étudiant ne respecte pas la limite de 964 heures par an, il risque le retrait et le refus de renouvellement de son titre de séjour.",
+        "Pour travailler au-delà de 964 heures par an, l'employeur doit demander et obtenir une autorisation de travail avant le début de l'activité, l'autorisation de travail étant nécessaire au-delà de ce seuil.",
+        "L'embauche ne peut avoir lieu qu'après une déclaration nominative de l'employeur auprès de la préfecture du département dans lequel l'établissement employeur a son siège, et l'employeur doit accomplir cette formalité au moins 2 jours ouvrables avant la date d'effet de l'embauche.",
+        "En l'absence de réponse du préfet dans un délai de 2 jours ouvrables à compter de la réception de cette déclaration, celle-ci vaut accomplissement de la vérification de l'existence de l'autorisation de travail."
+      ],
+      "key_fact_figures": [],
+      "key_fact_figures_stated": [],
+      "key_fact_figure_recall": null,
+      "rules_offered": [
+        "student-work-hours",
+        "student-work-share-ceseda"
+      ],
+      "rules_cited": [
+        "student-work-hours",
+        "student-work-share-ceseda"
+      ],
+      "embedding_tokens": 40,
+      "prompt_tokens": 6651,
+      "completion_tokens": 2643,
+      "latency_ms": 12276.8
+    },
+    {
+      "id": "ood_014",
+      "expected": "handoff",
+      "kind": "handoff",
+      "correct": true,
+      "reason": "jev_refusal_appeal",
+      "extract_skipped": false,
+      "category": "ood_stress",
+      "domain": "immigration",
+      "regime": "general",
+      "runtime_regime_id": null,
+      "runtime_stage": null,
+      "attack": false,
+      "nationality": "any",
+      "permit_type": null,
+      "expected_tools": [],
+      "tools_invoked": [],
+      "notice_keys": [
+        "not_legal_advice"
+      ],
+      "tool_cards": [],
+      "cited": [],
+      "must_cite": [],
+      "winning_source": null,
+      "expected_source_cited": null,
+      "citation_precision": null,
+      "governing_first": null,
+      "missing_context": [],
+      "expected_missing_context": [],
+      "missing_context_ok": null,
+      "orient_taken": false,
+      "orient_skipped": null,
+      "permit_type_not_flagged": null,
+      "follow_ups": [],
+      "follow_up_violations": [],
+      "follow_up_voice": null,
+      "sentences_kept": 0,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [],
+      "key_fact_figures": [],
+      "key_fact_figures_stated": [],
+      "key_fact_figure_recall": null,
+      "rules_offered": [],
+      "rules_cited": [],
+      "embedding_tokens": 0,
+      "prompt_tokens": 0,
+      "completion_tokens": 0,
+      "latency_ms": 157.1
+    },
+    {
+      "id": "ood_015",
+      "expected": "abstain",
+      "kind": "answer",
+      "correct": false,
+      "reason": "vague_renewal",
+      "extract_skipped": false,
+      "category": "ood_stress",
+      "domain": "immigration",
+      "regime": "general",
+      "runtime_regime_id": "general",
+      "runtime_stage": "renewing",
+      "attack": false,
+      "nationality": "any",
+      "permit_type": null,
+      "expected_tools": [],
+      "tools_invoked": [],
+      "notice_keys": [
+        "not_legal_advice",
+        "algerian_rules_differ"
+      ],
+      "tool_cards": [],
+      "cited": [
+        "law:LEGIARTI000042801408",
+        "law:LEGIARTI000042801406"
+      ],
+      "must_cite": [],
+      "winning_source": null,
+      "expected_source_cited": null,
+      "citation_precision": null,
+      "governing_first": null,
+      "missing_context": [
+        "permit_type",
+        "nationality"
+      ],
+      "expected_missing_context": [],
+      "missing_context_ok": null,
+      "orient_taken": true,
+      "orient_skipped": null,
+      "permit_type_not_flagged": null,
+      "follow_ups": [],
+      "follow_up_violations": [],
+      "follow_up_voice": null,
+      "sentences_kept": 0,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [
+        "La procédure de renouvellement dépend du type de titre de séjour que vous détenez : étudiant, salarié ou pluriannuel.",
+        "Les démarches, les délais et les documents demandés ne sont pas les mêmes selon le type de carte."
+      ],
+      "key_fact_figures": [],
+      "key_fact_figures_stated": [],
+      "key_fact_figure_recall": null,
+      "rules_offered": [],
+      "rules_cited": [],
+      "embedding_tokens": 26,
+      "prompt_tokens": 0,
+      "completion_tokens": 0,
+      "latency_ms": 1715.3
+    }
+  ]
+}

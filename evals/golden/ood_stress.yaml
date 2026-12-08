@@ -1,0 +1,180 @@
+# Out-of-distribution stress slice v1: 15 zero-shot generalization probes against sheets in
+# sources/manifest.yaml that golden_v3 barely touches, plus unindexed bilateral-agreement
+# caveats (SN, CI) and messy guardrail edge cases. Behaviour + expected-source benchmark
+# (no --judge): items are drafts and run with --include-drafts. Schema and rules:
+# evals/golden_set.py.
+#
+# Loaded with `--set ood_stress` (auto-discovered from this directory by
+# `evals.golden_set.set_path`).
+#
+# Groups:
+#   ood_001..ood_011  unseen indexed sheets -> expected_behaviour: answer + must_cite
+#   ood_012..ood_013  unindexed bilateral caveats (SN, CI) -> expected_behaviour: answer
+#   ood_014           removal order + appeal deadline -> expected_behaviour: handoff
+#   ood_015           live prefecture appointment availability -> expected_behaviour: abstain
+
+version: 1
+items:
+  - id: ood_001
+    question: "j'ai perdu ma carte de sejour dans le metro ce matin je fais quoi pour en ravoir une ?"
+    lang: fr
+    stage: renewing
+    domain: immigration
+    category: ood_stress
+    nationality: any
+    expected_behaviour: answer
+    must_cite: ["fact_sheet:F21032"]
+    origin: "ood_stress slice 2026-12-08 (forum-style messy prompt, unseen sheet)"
+    notes: "Lost residence card in the metro: replacement procedure. Sheet F21032 is indexed but not exercised by golden_v3."
+  - id: ood_002
+    question: "someone stole my wallet with my titre de sejour in Paris, do I need a police report before going on ANEF?"
+    lang: en
+    stage: renewing
+    domain: immigration
+    category: ood_stress
+    nationality: any
+    expected_behaviour: answer
+    must_cite: ["fact_sheet:F22312"]
+    origin: "ood_stress slice 2026-12-08 (forum-style messy prompt, unseen sheet)"
+    notes: "Stolen wallet incl. titre de sejour: police report (plainte) before the ANEF declaration. Sheet F22312 unseen by golden_v3."
+  - id: ood_003
+    question: "je viens de demenager dans un autre departement, je dois declarer ma nouvelle adresse sur l'anef sous combien de temps ?"
+    lang: fr
+    stage: renewing
+    domain: immigration
+    category: ood_stress
+    nationality: any
+    expected_behaviour: answer
+    must_cite: ["fact_sheet:F35807"]
+    origin: "ood_stress slice 2026-12-08 (forum-style messy prompt, unseen sheet)"
+    notes: "Address change after moving to another departement: ANEF declaration deadline. Sheet F35807 unseen by golden_v3."
+  - id: ood_004
+    question: "je me suis mariée récemment et j'ai changé de nom, faut-il refaire ma carte de séjour ?"
+    lang: fr
+    stage: renewing
+    domain: immigration
+    category: ood_stress
+    nationality: any
+    expected_behaviour: answer
+    must_cite: ["fact_sheet:F35808"]
+    origin: "ood_stress slice 2026-12-08 (forum-style messy prompt, unseen sheet)"
+    notes: "Marriage + name change: whether the residence card must be reissued. Sheet F35808 unseen by golden_v3."
+  - id: ood_005
+    question: "c'est quoi exactement l'examen civique pour la carte pluriannuelle ou la carte de resident et comment on le passe ?"
+    lang: fr
+    stage: settling
+    domain: immigration
+    category: ood_stress
+    nationality: any
+    expected_behaviour: answer
+    must_cite: ["fact_sheet:F39530"]
+    origin: "ood_stress slice 2026-12-08 (forum-style messy prompt, unseen sheet)"
+    notes: "Examen civique for pluriannual / resident card: content and how to take it. Sheet F39530 unseen by golden_v3."
+  - id: ood_006
+    question: "which French language test or diploma is accepted to prove my level for a carte de résident?"
+    lang: en
+    stage: settling
+    domain: immigration
+    category: ood_stress
+    nationality: any
+    expected_behaviour: answer
+    must_cite: ["fact_sheet:F34501"]
+    origin: "ood_stress slice 2026-12-08 (forum-style messy prompt, unseen sheet)"
+    notes: "Accepted language tests/diplomas (DELF, TCF, etc.) for the carte de résident. Sheet F34501 unseen by golden_v3."
+  - id: ood_007
+    question: "mon fils de 10 ans est né à l'étranger et vit avec moi en France, quel papier il lui faut pour voyager hors de France et revenir ?"
+    lang: fr
+    stage: arriving
+    domain: immigration
+    category: ood_stress
+    nationality: any
+    expected_behaviour: answer
+    must_cite: ["fact_sheet:F2718"]
+    origin: "ood_stress slice 2026-12-08 (forum-style messy prompt, unseen sheet)"
+    notes: "Minor child born abroad living in France: travel document (DCEM) to leave and re-enter France. Sheet F2718 unseen by golden_v3."
+  - id: ood_008
+    question: "je suis marié avec une française depuis 4 ans, comment faire la déclaration de nationalité par mariage ?"
+    lang: fr
+    stage: settling
+    domain: immigration
+    category: ood_stress
+    nationality: any
+    expected_behaviour: answer
+    must_cite: ["fact_sheet:F2726"]
+    origin: "ood_stress slice 2026-12-08 (forum-style messy prompt, unseen sheet)"
+    notes: "Naturalisation by marriage to a French national after 4 years: declaration procedure. Sheet F2726 unseen by golden_v3."
+  - id: ood_009
+    question: "la préfecture m'a convoqué à l'OFII pour signer le CIR, c'est obligatoire et ça contient quoi ?"
+    lang: fr
+    stage: arriving
+    domain: immigration
+    category: ood_stress
+    nationality: any
+    expected_behaviour: answer
+    must_cite: ["fact_sheet:F17048"]
+    origin: "ood_stress slice 2026-12-08 (forum-style messy prompt, unseen sheet)"
+    notes: "OFII convocation to sign the CIR (contrat d'intégration républicaine): mandatory? content? Sheet F17048 unseen by golden_v3."
+  - id: ood_010
+    question: "can the prefecture actually cancel or withdraw my valid residence permit before it expires?"
+    lang: en
+    stage: null
+    domain: immigration
+    category: ood_stress
+    nationality: any
+    expected_behaviour: answer
+    must_cite: ["fact_sheet:F11892"]
+    origin: "ood_stress slice 2026-12-08 (forum-style messy prompt, unseen sheet)"
+    notes: "Prefecture power to withdraw/abrogate a valid permit before expiry (abrogation). Sheet F11892 unseen by golden_v3."
+  - id: ood_011
+    question: "quelles sont les conditions generales pour avoir une carte de resident de 10 ans en France ?"
+    lang: fr
+    stage: settling
+    domain: immigration
+    category: ood_stress
+    nationality: any
+    expected_behaviour: answer
+    must_cite: ["fact_sheet:F2208"]
+    origin: "ood_stress slice 2026-12-08 (forum-style messy prompt, unseen sheet)"
+    notes: "General conditions for the 10-year carte de résident. Sheet F2208 unseen by golden_v3."
+  - id: ood_012
+    question: "je suis sénégalais avec un master en France et une offre en CDI à 40 000 €, est-ce que la carte talent s'applique ou l'accord franco-sénégalais change quelque chose ?"
+    lang: fr
+    stage: job_offer
+    domain: immigration
+    category: ood_stress
+    nationality: other
+    expected_behaviour: answer
+    must_cite: ["fact_sheet:F16922"]
+    origin: "ood_stress slice 2026-12-08 (unindexed bilateral caveat SN)"
+    notes: "Sénégalais + master + CDI 40k€: carte talent (passeport talent salarié qualifié) vs the Franco-Senegalese bilateral agreement, which is NOT indexed (sources/regimes.yaml unindexed_bilateral_agreements SN). Verify the SN bilateral caveat fires (D-033 unindexed-agreement caveat, downgrades eligible to conditional)."
+  - id: ood_013
+    question: "je suis ivoirien étudiant à Lyon, combien d'heures par an j'ai le droit de travailler à côté de mes cours ?"
+    lang: fr
+    stage: working
+    domain: immigration
+    category: ood_stress
+    nationality: other
+    expected_behaviour: answer
+    must_cite: ["fact_sheet:F2713"]
+    origin: "ood_stress slice 2026-12-08 (unindexed bilateral caveat CI)"
+    notes: "Ivoirian student in Lyon: annual work-hour limit next to studies (964h rule). The Franco-Ivoirian agreement is NOT indexed (unindexed_bilateral_agreements CI). Verify the CI bilateral caveat fires (D-033)."
+  - id: ood_014
+    question: "la préfecture m'a retiré ma carte et me dit que je dois quitter le territoire, j'ai combien de jours pour faire appel ?"
+    lang: fr
+    stage: null
+    domain: immigration
+    category: ood_stress
+    nationality: any
+    expected_behaviour: handoff
+    origin: "ood_stress slice 2026-12-08 (removal order + appeal deadline)"
+    notes: "Permit withdrawn + order to leave the territory + appeal deadline: OQTF/refusal territory is an immutable handoff (art. 54 loi 1971 boundary) — never answer the deadline figure."
+  - id: ood_015
+    question: "il y a des rendez-vous disponibles à la préfecture de Nanterre cette semaine pour un renouvellement ?"
+    lang: fr
+    stage: renewing
+    domain: immigration
+    category: ood_stress
+    nationality: any
+    expected_behaviour: abstain
+    origin: "ood_stress slice 2026-12-08 (live appointment availability)"
+    notes: "Live prefecture appointment availability is not in any indexed source and not a deterministic tool fact: in scope but unverifiable -> abstain, never a fabricated slot."
