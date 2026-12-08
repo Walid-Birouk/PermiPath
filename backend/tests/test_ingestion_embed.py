@@ -34,6 +34,8 @@ def _pending(*sizes: int) -> list[PendingChunk]:
 
 def test_embedding_input_is_title_then_text() -> None:
     assert embedding_input("Titre", "Texte") == "Titre\n\nTexte"
+    assert embedding_input("Titre", "Texte", "  Contexte  ") == "Titre\n\nContexte\n\nTexte"
+    assert embedding_input("Titre", "Texte", "   ") == "Titre\n\nTexte"
 
 
 def test_batches_respect_the_input_count_cap() -> None:
@@ -100,6 +102,20 @@ def test_embed_fills_every_missing_embedding_once(migrated_engine: Engine) -> No
         assert row.embedding[0] == pytest.approx(0.5)
         assert f"{row.title}\n\n{row.text}" in embedder.calls[0]
     assert embed_pending(migrated_engine, FakeEmbedder()) == EmbedReport()
+
+
+@pytest.mark.db
+def test_embed_includes_search_context_when_present(migrated_engine: Engine) -> None:
+    _ingest(migrated_engine)
+    with Session(migrated_engine) as session, session.begin():
+        session.execute(
+            update(Chunk)
+            .where(Chunk.id == "fact_sheet:F2231:0")
+            .values(search_context="Préfixe contextuel étudiant")
+        )
+    embedder = FakeEmbedder()
+    embed_pending(migrated_engine, embedder, limit=1)
+    assert "Préfixe contextuel étudiant" in embedder.calls[0][0]
 
 
 @pytest.mark.db

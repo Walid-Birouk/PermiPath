@@ -1,56 +1,72 @@
 # PermiPath
 
-Bilingual (EN/FR) question-answering service for international students in France about
-residence permits, from the student visa to the change of status to an employee permit.
-Answers are generated only from official sources (Légifrance, Service-Public.gouv.fr, ANEF)
-and always cite them. The service provides general information, not legal advice.
+Bilingual (EN/FR) question-answering service for foreign nationals in France about residence
+permits and work authorisations — from the student visa to employee/talent permits, visitor and
+family permits, long-term residence and naturalisation. Answers are generated only from
+official sources (Légifrance, Service-Public.gouv.fr, ANEF) and always cite them. The service
+provides general information, not legal advice.
 
-> Bilingual (FR/EN) RAG agent live on Vercel Services + Supabase (EU). Public evaluation dashboard at `/metrics`.
+> Bilingual (FR/EN) RAG agent live on Render + Supabase (EU). Public evaluation dashboard at `/metrics`.
 
-Algerian nationals are covered with explicit source precedence: the Franco-Algerian agreement of
-27 December 1968 governs their residence rights; CESEDA and service-public govern procedure.
+Two surfaces share one engine:
 
-## Evaluation summary (golden set v1, 32 verified items)
+- **`/` — conversational advisor:** chat with the LangGraph agent, silent intent
+  extraction, D-031 inline context chips (`missing_context` panel and user-voice
+  `follow_ups` that re-run the same query with more context).
+- **`/check` — structured Hiring Pre-Check (B2B):** hiring teams and employers fill in
+  nationality, salary, job, employer and diploma-level offer and get a compliance brief
+  with 4 deterministic check cards, article-level inline `[n]` summary citations and a
+  zero-persistence, client-side PDF export.
 
-Every metric is exported from archived reports in `evals/results/` (`docs/eval-results.md`,
-public `/metrics` page).
+Bilateral and EU regimes apply through data-driven precedence from `sources/regimes.yaml`
+(`rag/precedence.py`), never hardcoded: the 1968 Franco-Algerian agreement governs Algerian
+residence rights with complete exclusivity; the 1988 Tunisian and 1987 Moroccan agreements
+override CESEDA with partial exclusivity on the provisions they cover; EU/EEA/Swiss nationals
+fall under free-movement rules. Every answer states which text governs.
 
-### Retrieval (`hybrid-precedence` vs. Service-Public pre-vectorised baseline)
+## Evaluation summary (golden_v2, 50 verified items, 1,315 chunks, 27 verified rules)
 
-| Metric | Baseline (`bge-m3`, DINUM dataset) | Current (`mistral-embed`, hybrid + precedence + diversity) | Delta |
-|--------|------------------------------------|------------------------------------------------------------|-------|
-| Source recall@5 | 0.563 | **0.799** | +0.236 |
-| Source recall@10 | 0.563 | **0.875** | +0.312 |
-| MRR | 0.767 | **0.849** | +0.082 |
-| Algerian right-source-wins | 0.143 | **1.000** | +0.857 |
+Every metric is exported from archived reports in `evals/results/current/` into
+`frontend/src/app/metrics/data.json` (`docs/eval-results.md`, public `/metrics` page).
 
-### End-to-end agent (`mistral-large-4-0` faithfulness judge)
+### Retrieval (production hybrid + precedence + diversity, golden_v2, 2026-12-06)
 
-| Metric | Judged baseline (`mistral-small-2603`, `v4`) | Production (`mistral-medium-2604`, `v5` + diversity + rules) | Delta |
-|--------|----------------------------------------------|--------------------------------------------------------------|-------|
-| Faithfulness (supported / judged sentences) | 0.787 (122/155) | **0.937** (`0.946` prior to rules expansion) | +0.150 |
-| Key-fact figure recall | 0.529 | **0.692** | +0.163 |
-| Expected source cited | 0.958 | **1.000** | +0.042 |
-| Items citing verified rules | 1 / 24 | **8 / 23** | +7 |
-| Behaviour accuracy | 1.000 | **0.969** | -0.031 |
-| Sentences removed by citation checker | 0.0 % | **0.0 %** | 0.0 % |
-| Latency p50 (ms) | 1,929 | 2,511 | +582 |
+| Metric | Value |
+|--------|-------|
+| Source recall@5 / @10 | 0.659 / **0.762** |
+| MRR | 0.763 |
+| Right source wins (precedence items) | 0.750 |
+| Latency p50 / p95 | 445 ms / 1,362 ms |
 
-> Caveat: prompts, hybrid weights and precedence rules were tuned on the 32 items of golden v1.
-> A held-out golden v2 split is planned to measure out-of-sample generalization.
+Per slice, recall@10: core 0.802 · expanded_immigration 0.950 · multi_regime 0.750
+(right-source-wins 0.625) · tool_verification 0.458 (tool answers come from the deterministic
+tools and rules table, not from chunk retrieval).
+
+### End-to-end agent
+
+golden v1 reference (2026-12-06, `deepseek-v4-1-flash-1017` via the Mistral EU API, judge
+`mistral-large-4-0`): faithfulness **1.000** (180/180 sentences), behaviour accuracy 0.969
+(31/32), expected source cited 1.000.
+
+golden_v2 agent run: pending the Mistral API budget reset. Rerun with
+`uv run --project backend python -m evals.agent --set golden_v2 --enabled-topics naturalisation,family_reunification,other_permit --judge --out evals/results/current/2026-12-06-v2-agent-judge.json`,
+then `uv run --project backend python -m evals.export_metrics` to add it to `/metrics`.
+
+`POST /ask` defaults to `mistral-medium-2604`; `deepseek-v4-1-flash-1017` is available as an
+EU-hosted `AllowedModel` (`app/ask.py`) at $0.30 / $1.20 per million input / output tokens
+(`app/limits.py`).
 
 ## Repository layout
 
 | Path | Contents |
 |------|----------|
-| `backend/` | FastAPI app (`app/`), ingestion, LangGraph RAG pipeline (`rag/`), guardrails (`scope`, `nationality`, `injection`), database (`db/`) |
-| `frontend/` | Next.js 16 (App Router, TypeScript, Tailwind v4, Light/Dark mode, FR/EN UI, `/metrics` page, server-side `/api/ask` proxy) |
-| `vercel.json` | Vercel Services multi-service config (`frontend` public on `/(.*)`, `backend` internal via `BACKEND_URL` binding) |
-| `render.yaml` | Optional standalone Render Blueprint for `backend/` |
+| `backend/` | FastAPI app (`app/`: `/ask`, `/eligibility/check`, brand auth), ingestion, LangGraph RAG pipeline (`rag/`), deterministic zero-auth tools (`tools/`: salary, tension, employer, runtime), guardrails (`scope`, `nationality`, `injection`, `pii`), database (`db/`) |
+| `frontend/` | Next.js 16 (App Router, TypeScript, Tailwind v4, Light/Dark mode, FR/EN UI): `/` conversational advisor, `/check` Hiring Pre-Check, `/metrics` page, server-side `/api/ask` and `/api/check` proxies |
+| `render.yaml` | Render Blueprint for `backend/` (`infra/backend.Dockerfile`, Frankfurt) |
 | `infra/` | Docker Compose stack and Dockerfiles |
-| `sources/` | Source manifest (`manifest.yaml`), Franco-Algerian consolidation, verified rules (`rules.yaml`) |
+| `sources/` | Source manifest (`manifest.yaml`), bilateral/EU regime precedence (`regimes.yaml`), treaty consolidations, verified rules (`rules.yaml`) |
 | `evals/` | Golden set, retrieval/agent/judge runners, `export_metrics.py`, archived reports (`results/`) |
-| `docs/` | Architecture (`architecture.md`), decision log (`decisions.md`, D-001–D-027), evaluation results (`eval-results.md`) |
+| `docs/` | Architecture (`architecture.md`), decision log (`decisions.md`, D-001–D-031), evaluation results (`eval-results.md`) |
 | `.github/workflows/` | CI (`ci.yml`), nightly source refresh + smoke eval (`nightly.yml`), Render keepalive (`keepalive.yml`) |
 
 ## Local development
@@ -71,8 +87,9 @@ docker compose up --build
 |-----|---------|
 | http://localhost:8000/health | API health check |
 | `POST http://localhost:8000/ask` | Agent: `{"question": "...", "lang": "fr", "stage": "renewing", "nationality": "unknown"}` (only `question` required). 429 when the visitor's daily limit is reached, 503 when the monthly spend cap is reached (D-020). Architecture: `docs/architecture.md`. |
+| `POST http://localhost:8000/eligibility/check` | Brand-scoped structured eligibility verdict (D-030); requires a valid `X-API-Key` when `BRAND_API_KEYS` is set (local dev runs as `brand_id="dev"` without one). |
 | http://localhost:8000/docs | OpenAPI documentation |
-| http://localhost:3000 | Frontend |
+| http://localhost:3000 | Frontend (`/` conversational advisor, `/check` Hiring Pre-Check, `/metrics`) |
 
 On start, the backend applies all database migrations.
 
@@ -161,7 +178,7 @@ uv run --project backend python -m evals.compare reports/BASE.json reports/NEW.j
 | `run_evals --pipeline baseline-sp` | Runs the baseline: questions embedded locally with BAAI/bge-m3 on CPU (optional dependency group `baseline`, about 2.2 GB of model files on first use), ranked against the dataset's own vectors. |
 | `run_evals --pipeline bge-m3-index` | Model comparison: the index's chunks embedded locally with bge-m3 (cached in `reports/cache/`; the first run embeds every chunk on CPU, several minutes), ranked like `vector`. Needs `--group baseline`. |
 | `evals.grid` | Embeds three corpora (`service-public` dataset chunks, the index's chunks of the same sheets, the whole index) with `mistral-embed` and local bge-m3, runs the golden set on each of the six cells and prints one table. Passage vectors are cached in `reports/cache/grid-*.json`; index vectors for `mistral-embed` come from the database. |
-| `evals.agent` | Runs every verified item through the agent graph (`mistral-embed`, `mistral-medium-2604`; billed) and writes `reports/<date>-agent.json`: behaviour accuracy, cited sources, governing source first, key-fact figure recall, sentences removed, tokens, latency. Flags: `--rules verified\|all\|none`, `--judge` (`mistral-large-4-0`, `--judge-reasoning low\|medium\|high`), `--provider mistral\|deepseek` (offline comparison only), `--model MODEL`. |
+| `evals.agent` | Runs every verified item through the agent graph (`mistral-embed`, `mistral-medium-2604`; billed) and writes `reports/<date>-agent.json`: behaviour accuracy, cited sources, governing source first, key-fact figure recall, sentences removed, tokens, latency. Flags: `--rules verified\|all\|none`, `--judge` (`mistral-large-4-0`, `--judge-reasoning low\|medium\|high`), `--provider mistral\|deepseek` (offline comparison only), `--model MODEL`, `--dump-judge-prompts PATH` (writes the rendered faithfulness judge prompts per answered item), `--apply-judge-verdicts PATH` (merges external judge verdicts into an unjudged report without API calls; requires `--in`, `--prompts`, `--out`). |
 | `evals.judge` | Calibrates the faithfulness judge (`rag.faithfulness`) against labelled sentences in `evals/golden/faithfulness.yaml` (`--reasoning low\|medium\|high`). |
 | `evals.export_metrics` | Exports curated archived runs from `evals/results/` into `frontend/src/app/metrics/data.json` for the public `/metrics` page. |
 | `evals.compare` | Renders the summary metrics of two reports and their difference as a markdown table. |
@@ -205,17 +222,19 @@ where its value comes from and where it is set. Empty values count as unset.
 | `IP_HASH_SECRET` | backend | Production | Secret for the daily visitor hash. |
 | `TRUST_FORWARDED_FOR` | backend | Production | `true` behind the host's proxy. |
 | `PRICE_CHAT_INPUT_PER_M`, `PRICE_CHAT_OUTPUT_PER_M`, `PRICE_EMBED_INPUT_PER_M` | backend | No | Mistral list prices (USD per million tokens) for the spend cap and trace costs. |
-| `CORS_ORIGINS` | backend | Production | JSON list of allowed browser origins (the Vercel domain). |
+| `CORS_ORIGINS` | backend | Production | JSON list or comma-separated allowed browser origins (the Render frontend origin). |
+| `BRAND_API_KEYS` | backend | Production | Comma-separated `brand:<secret>` pairs. When set, brand-scoped routes (`POST /eligibility/check`) require a valid `X-API-Key` (constant-time compare); empty (local dev) runs them as `brand_id="dev"` (D-030). |
+| `PERMIPATH_API_KEY` | frontend | Production | Server-only brand API key for the `/api/check` proxy, matching a `brand:<secret>` entry of the backend's `BRAND_API_KEYS` (the `<secret>` part, raw). Never exposed to the browser (D-030). |
 | `TRACING_MODE` | local, backend | No | `off`, `full` (local, evals) or `metadata` (production, no text; D-021). |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL`, `LANGFUSE_ENVIRONMENT` | local, backend | With tracing | Langfuse project keys, region URL and environment name. |
 | `WARM_START` | backend | No | `true` to build the agent at server startup instead of on the first `/ask` (D-024). |
 | `DEEPSEEK_API_KEY` | local | No | Optional evaluation-only key (`evals.agent --provider deepseek`); never used for user traffic (D-026). |
-| `BACKEND_URL` | Vercel Services | Auto | Injected automatically on `frontend` by the `backend` service binding in `vercel.json`. Do not set manually. |
-| `API_URL` | local, standalone frontend | Fallback | Fallback backend URL when running outside Vercel Services (server side only). |
+| `BACKEND_URL` | frontend | Production | Backend API base URL on Render (server side only; takes precedence over `API_URL`). |
+| `API_URL` | local, frontend | Fallback | Fallback backend URL when `BACKEND_URL` is unset (server side only). |
 
 ## Deployment and scheduled jobs
 
-- **Vercel Services (`vercel.json`):** deploys `frontend` (Next.js, public on `/(.*)`) and `backend` (FastAPI `app.main:app`, internal-only) in a single project. `frontend` calls `backend` privately through the `BACKEND_URL` service binding. Run locally with `vercel dev`.
+- **Render (`render.yaml`):** deploys `backend` (Docker via `infra/backend.Dockerfile`, Frankfurt) alongside the Next.js `frontend`. `frontend` proxies requests server-side to `backend` using `BACKEND_URL` (or `API_URL`).
 - **Database (Supabase, EU):** Postgres + pgvector over the Session pooler (`?sslmode=require`), with RLS enabled and Data API roles revoked (migration `0007`, D-022).
 - **Nightly refresh (`.github/workflows/nightly.yml`):** scheduled at `03:00 UTC` when `vars.NIGHTLY_ENABLED=true` (or manually via `workflow_dispatch`). Runs migrations, ingests all official sources, embeds only new/modified chunks, validates golden source references, and uploads a retrieval smoke-eval artifact.
 

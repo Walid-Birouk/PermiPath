@@ -56,6 +56,15 @@ def test_pack_respects_limit_and_order() -> None:
     ).replace(" ", "")
 
 
+def test_oversized_sentence_splits_on_whitespace_boundaries() -> None:
+    sentence = " ".join(["autorisation"] * 12)
+    pieces = pack([sentence], max_chars=40)
+    assert all(len(p) <= 40 for p in pieces)
+    for piece in pieces:
+        assert all(word == "autorisation" for word in piece.split())
+    assert " ".join(pieces) == sentence
+
+
 def test_empty_tree_has_no_chunks() -> None:
     assert chunk_tree(Node(None)) == []
 
@@ -63,6 +72,21 @@ def test_empty_tree_has_no_chunks() -> None:
 def test_rejects_non_positive_limit() -> None:
     with pytest.raises(ValueError):
         chunk_tree(Node(None, ["x"]), max_chars=0)
+
+
+def test_pack_overlap_carries_trailing_units_within_bounds() -> None:
+    blocks = ["first block", "second block", "third block", "fourth block"]
+    pieces = pack(blocks, max_chars=30, overlap_chars=15)
+    assert len(pieces) >= 2
+    assert all(len(p) <= 30 for p in pieces)
+    assert "second block" in pieces[0] and "second block" in pieces[1]
+
+
+def test_pack_rejects_invalid_overlap() -> None:
+    with pytest.raises(ValueError):
+        pack(["a", "b"], max_chars=20, overlap_chars=-1)
+    with pytest.raises(ValueError):
+        pack(["a", "b"], max_chars=20, overlap_chars=20)
 
 
 @pytest.mark.parametrize("sheet_id", ["F2231", "F2733", "F31969"])

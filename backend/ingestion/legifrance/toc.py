@@ -57,20 +57,36 @@ class Resolution:
     """Article ids to fetch, in citation order, without duplicates. Ids not listed as in force
     in the table of contents are kept: the version in force is resolved when fetching."""
     unresolved_sections: tuple[str, ...]
+    skipped_oversized_sections: tuple[str, ...] = ()
+    """In-force sections skipped because they exceed `max_section_articles`."""
 
 
-def resolve(index: TocIndex, sections: Iterable[str], articles: Iterable[str]) -> Resolution:
+DEFAULT_MAX_SECTION_ARTICLES = 50
+"""Safety cap: a cited section expanding to more in-force articles than this is skipped
+entirely (reported in `Resolution.skipped_oversized_sections`), so an accidental
+whole-chapter link cannot trigger a hundreds-of-articles fetch storm."""
+
+
+def resolve(
+    index: TocIndex,
+    sections: Iterable[str],
+    articles: Iterable[str],
+    max_section_articles: int = DEFAULT_MAX_SECTION_ARTICLES,
+) -> Resolution:
     ids: dict[str, None] = {}
     missing: list[str] = []
+    oversized: list[str] = []
     for cid in sections:
         found = index.section_articles(cid)
         if found is None:
             missing.append(cid)
+        elif len(found) > max_section_articles:
+            oversized.append(cid)
         else:
             ids.update(dict.fromkeys(a.id for a in found))
     for article_id in articles:
         ids[article_id] = None
-    return Resolution(tuple(_dedupe_by_cid(index, ids)), tuple(missing))
+    return Resolution(tuple(_dedupe_by_cid(index, ids)), tuple(missing), tuple(oversized))
 
 
 def _dedupe_by_cid(index: TocIndex, ids: Iterable[str]) -> Iterator[str]:

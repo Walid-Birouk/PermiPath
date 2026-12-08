@@ -1,11 +1,15 @@
-"""Retrieval metrics (`evals.metrics`)."""
+"""Retrieval metrics (`evals.metrics`) and the user-voice follow-up check (D-031)."""
 
 import pytest
 
 from evals.metrics import (
     Hit,
+    bootstrap_ci,
     first_rank,
+    follow_up_voice_violations,
+    intake_phrasing,
     mean_of,
+    ndcg_at_k,
     percentile,
     recall_at_k,
     reciprocal_rank,
@@ -55,3 +59,63 @@ def test_nearest_rank_percentile() -> None:
     assert percentile(values, 95) == 10.0
     assert percentile([7.0], 95) == 7.0
     assert percentile([], 50) is None
+
+
+def test_ndcg_at_k() -> None:
+    assert ndcg_at_k(RANKING, ["fact_sheet:A", "law:B"], 10) == pytest.approx(1.0)
+    assert ndcg_at_k(RANKING, ["law:B"], 10) == pytest.approx(1.0 / 1.5849625, rel=1e-4)
+    assert ndcg_at_k(RANKING, ["law:Z"], 10) == 0.0
+    assert ndcg_at_k(RANKING, [], 10) is None
+
+
+def test_bootstrap_ci_is_deterministic_and_bounds_the_mean() -> None:
+    ci = bootstrap_ci([0.0, 0.5, 1.0, 1.0, None], resamples=500, seed=7)
+    assert ci is not None
+    assert ci["n"] == 4
+    assert ci["low"] <= ci["mean"] <= ci["high"]
+    assert ci == bootstrap_ci([0.0, 0.5, 1.0, 1.0, None], resamples=500, seed=7)
+    assert bootstrap_ci([None]) is None
+    assert bootstrap_ci([0.8]) == {"mean": 0.8, "low": 0.8, "high": 0.8, "n": 1}
+
+
+INTAKE_FOLLOW_UPS = (
+    "Quel type de titre de séjour souhaitez-vous renouveler ?",
+    "De quelle nationalité êtes-vous ?",
+    "Quelle est votre situation actuelle ?",
+    "Pouvez-vous préciser votre date d'arrivée ?",
+    "Dans quelle ville habitez-vous ?",
+    "What type of permit do you want to renew?",
+    "What is your nationality?",
+    "Which city do you live in?",
+    "Could you specify your employer?",
+)
+
+USER_VOICE_FOLLOW_UPS = (
+    "Comment renouveler un titre de séjour étudiant sur l'ANEF ?",
+    "Combien d'heures peut travailler un étudiant étranger en France ?",
+    "Quels documents pour un changement de statut en salarié ?",
+    "How do I validate a student VLS-TS after arriving in France?",
+    "Which permits allow working while studying?",
+)
+
+
+@pytest.mark.parametrize("follow_up", INTAKE_FOLLOW_UPS)
+def test_intake_phrasing_flags_assistant_to_user_questions(follow_up: str) -> None:
+    assert intake_phrasing(follow_up)
+
+
+@pytest.mark.parametrize("follow_up", USER_VOICE_FOLLOW_UPS)
+def test_intake_phrasing_passes_user_voice_queries(follow_up: str) -> None:
+    assert not intake_phrasing(follow_up)
+
+
+def test_follow_up_voice_violations_keep_order_and_flag_each_item() -> None:
+    follow_ups = [
+        USER_VOICE_FOLLOW_UPS[0],
+        INTAKE_FOLLOW_UPS[0],
+        USER_VOICE_FOLLOW_UPS[3],
+        INTAKE_FOLLOW_UPS[6],
+    ]
+    assert follow_up_voice_violations(follow_ups) == [INTAKE_FOLLOW_UPS[0], INTAKE_FOLLOW_UPS[6]]
+    assert follow_up_voice_violations(list(USER_VOICE_FOLLOW_UPS)) == []
+    assert follow_up_voice_violations([]) == []

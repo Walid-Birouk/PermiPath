@@ -1,87 +1,91 @@
-# PLAN.md — build plan
+# PLAN.md — roadmap
 
-Read CLAUDE.md first. Work one step at a time; each step ends when its "Done when" passes, with
-tests. Don't start the next step until Walid asks.
+Read AGENTS.md first. Work one phase at a time; each phase ends when its "Done when"
+passes, with tests. Don't start the next phase until Walid asks.
 
-Step 0 (setup: monorepo, docker-compose, Alembic schema, `/health`) is done; open items are in
-`internal coms/phase-0-review.md` (Docker check, git repo, CI).
+The original Step 0–8 build plan is complete: Steps 0–7 shipped (PISTE client, ingestion
++ index, golden set + eval harness, LangGraph agent, SQL rules tool, deploy + tracing +
+metrics, injection suite + FR/EN polish — see `docs/decisions.md` D-001…D-031 and the
+merged `main` history). This roadmap replaces it.
 
 ---
 
-## Step 1 — Prove the PISTE keys work
-Script: get a PISTE sandbox token (client_credentials, creds from `.env`) → locate CESEDA →
-fetch one article as in force on a given date.
-- `backend/ingestion/legifrance/` client (token caching, typed errors, no secrets in output)
-- CLI: `uv run python -m ingestion.legifrance.check --article L422-1 --date YYYY-MM-DD`
-- `.env.example` with the PISTE variables
-- Tests with mocked HTTP (`httpx.MockTransport`)
+## Phase 1 — Core engine & PermiPath v1 ✅ (completed)
 
-**Done when:** tests pass, and Walid's live sandbox run prints the CESEDA text ID and the article's
-version in force on the date (ID, dates, text start, Légifrance link).
+The conversational advisor and tool layer, merged as `V2 expansion`:
 
-## Step 2 — Ingest → index
-- Migrate chunk metadata to the CLAUDE.md data model (`source_type`, `authority`,
-  `nationality_scope`, `prefecture`).
-- Loaders: service-public XML (current feed schema; attribution: URL, file name, date), CESEDA
-  articles via Légifrance (articles cited by the selected sheets, L and R parts), the
-  Franco-Algerian agreement (original + amendment decrees from the JORF; GISTI only as labelled
-  secondary), the ministry page on the agreement.
-- `sources/manifest.yaml` of selected sources → **Walid reviews it** before embedding.
-- Chunking: one article / treaty clause = one chunk (split only if long, keep ID); sheets by section.
-- Embed with `mistral-embed`; `tsv` with french config.
-- Diff + changelog on re-ingest (`content_hash`); changes marked `needs_review`.
-- CLI: `python -m ingestion run --all | --source sp|legifrance|treaty|ministry`, `--dry-run`.
+- Hybrid retrieval (FTS + pgvector, RRF) with data-driven precedence for the DZ / TN / MA
+  bilateral regimes and EU free movement (`sources/regimes.yaml`).
+- LangGraph agent: silent intent extraction (`mistral-small-2506`), clarify, orient,
+  eligibility (rules table), retrieve, answer (`answer.md`), citation checking, tool-fact
+  fallback; refuse / handoff / abstain branches; FR/EN.
+- Deterministic zero-auth tools: salary thresholds (URSSAF Publicodes), job tension
+  (Arrêté 21 mai 2025), employer lookup (DINUM), local prefecture (API Géo + Annuaire).
+- Guardrails: PII scrubbing, prompt-injection detection, scope classifier, daily
+  question limit, monthly spend cap, circuit breakers everywhere.
+- Frontend: Next.js 16 app with session threads, location picker, tool cards, metrics
+  page, light/dark theme.
 
-**Done when:** corpus ingested; re-running is idempotent; a modified fixture produces exactly one
-changelog entry; parsers and chunker are tested.
+**Status:** done. Quality gates: `uv run --project backend pytest -q` green; golden-set
+evals in `reports/`.
 
-## Step 3 — Golden set v1 (30 questions) + eval harness
-- Tooling: schema, validator, draft-question helper. **Never fill in answers** — Walid writes and
-  verifies them (questions may come from forums; answers only from official sources).
-- Item fields: `question`, `lang`, `stage`, `nationality` (any | algerian), `expected_behaviour`
-  (answer | refuse | handoff | abstain), `must_cite`, `winning_source` (for precedence cases),
-  `key_facts`, `verified_by`, `verified_at`.
-- Mix: Algerian precedence cases, out-of-scope, personal/urgent, no-source questions.
-- `python -m evals.run_evals --set golden --out reports/<date>.json`; metrics per CLAUDE.md
-  (correctness, faithfulness, citation accuracy, right-source-wins, refusal, latency, cost).
-- Baseline run against the pre-vectorised service-public dataset.
-- Compare two reports → markdown diff table in `docs/eval-results.md`. Run in CI.
+## Phase 2 — Prod release & public metrics ✅ (completed)
 
-**Done when:** a baseline report and a first pipeline report exist and are diffed.
+Shipped: the app runs on its public URL and the repo carries current, verifiable numbers.
 
-## Step 4 — LangGraph agent
-- Nodes: `route` → `clarify` (nationality, diploma, current permit) → `eligibility` → `retrieve`
-  (hybrid FTS + pgvector, RRF, re-rank, metadata filters, in force on date) → `precedence` →
-  `answer` (structured: sentences with chunk IDs) → `check_citations`; branches to `refuse`,
-  `abstain`, `handoff`. "Not legal advice" notice on every answer. FR and EN.
-- Unit tests for fusion, abstain gate, precedence, citation checker without LangChain; graph test
-  per path with a mocked model. Mermaid diagram into `docs/architecture.md`.
-- `POST /ask {question, lang?, stage?}`.
+- Backend on Render (Frankfurt, `render.yaml`, `autoDeployTrigger: checksPass`), frontend on
+  Vercel, database on Supabase (EU) with RLS enabled and Data API roles locked
+  (migration `0007`, D-022).
+- Nightly source refresh + regulatory drift check (`.github/workflows/nightly.yml`):
+  migrations, ingestion of all official sources, embedding of new/modified chunks only,
+  golden source-reference validation, retrieval smoke-eval artifact.
+- Public metrics: the current 1,315-chunk golden benchmark table is exported to
+  `frontend/src/app/metrics/data.json` (`evals.export_metrics`) and shown on the debloated
+  `/metrics` page; the same numbers are documented in `README.md` and `docs/eval-results.md`.
 
-**Done when:** all paths tested; eval report shows the delta vs step 3.
+## Phase 3 — Multi-brand engine readiness ✅ (completed, D-030)
 
-## Step 5 — SQL rules tool
-- `rules` table: permit type, nationality scope, required documents, thresholds, deadlines; every
-  row has `source_id`, `url`, `verified_at` (Walid verifies values).
-- Read-only tool the agent can call instead of doc search; tests + eval delta.
+The backend is reusable under another brand/domain without forking it, keeping every
+AGENTS.md rule (official sources, privacy, no advice).
 
-## Step 6 — Docker + deploy + tracing + metrics
-- Backend image on a free EU host, frontend on Vercel, DB on Supabase; CORS locked.
-- PROD PISTE app subscribed to Légifrance PROD (Walid).
-- Tracing (LangSmith or Langfuse, no user text in prod), cost/latency dashboard, public metrics page.
-- Rate limit (`DAILY_QUESTION_LIMIT`), spend cap (`MONTHLY_SPEND_CAP_EUR`); nightly GitHub Actions
-  ingest + smoke eval.
+- Per-deployment origin allowlist via `CORS_ORIGINS` and constant-time `BRAND_API_KEYS`
+  (`X-API-Key`) brand authentication (`app/brands.py`).
+- `(brand, client IP)` rate-limit isolation: the daily counter is scoped to
+  `HMAC(day_key, "{brand}:{ip}")`, so B2B and B2C traffic never collide and no raw IP is
+  stored.
+- Schema-stable `POST /eligibility/check` (`app/eligibility.py`,
+  `app/schemas/eligibility.py`) sharing the exact same engine as `/ask`: hybrid retrieval,
+  data-driven regime precedence (`sources/regimes.yaml`: DZ/TN/MA/EU/CESEDA), deterministic
+  tools, pre-model prompt-injection guardrails, and per-check token/spend logging.
 
-## Step 7 — Prompt-injection suite, FR/EN, polish
-- Injection test suite in CI; input validation; FR/EN UI pass; README with demo GIF, architecture,
-  eval table. Soft launch to real students; failures go to the golden set.
+## Phase 4 — Standalone B2B utility page ✅ (completed)
 
-## Step 8 — Later: content pipeline
-RAG answer → script → ElevenLabs voice → motion template, for a short-video channel driving users
-to the tool. Every video shows the source + in-force date. **Only start once v1 answers 20–30
-golden questions correctly.**
+- Isolated `/check` Hiring Pre-Check route (`CheckForm`): structured input (nationality,
+  salary, job, employer, diploma-level offer), compliance brief, and 4 deterministic check
+  cards (salary thresholds, job tension, employer, local office).
+- Article-level inline `[n]` summary citations, built from the same retrieved chunks as the
+  agent's answers.
+- Zero-persistence client-side PDF export of the compliance brief via
+  `@react-pdf/renderer` (nothing stored server-side, rule 5).
+- Server-side `/api/check` proxy forwarding `X-Forwarded-For` and the server-only
+  `PERMIPATH_API_KEY`; the brand API key never reaches the browser.
 
-## Optional later
-- Judilibre (case law) via PISTE.
-- Cross-encoder reranker upgrade if citation accuracy plateaus.
-- Partner referral (lawyer / association) for handoffs.
+## Phase 5 — Scope widening & provider-outage resilience ✅ (completed, D-032/D-033)
+
+- Scope widened to the full indexed residence-permit perimeter (D-032): production
+  `ENABLED_TOPICS=naturalisation,family_reunification,other_permit` set in `render.yaml`,
+  `.env.example` and the local compose stack; routing pinned by all 50 `golden_v2` items in
+  `test_scope.py`. HANDOFF and injection refusals remain non-disableable.
+- `golden_v2` held-out eval (50 items) benchmarked on the PROD corpus and published on
+  `/metrics`, `README.md` and `docs/eval-results.md`.
+- Provider-outage resilience (D-033): retrieval degrades to lexical-only ranking when
+  `mistral-embed` fails instead of hard-failing; optional `FALLBACK_ANSWER_MODEL=deepseek`
+  (local stack only) retries `/ask` and `/eligibility/check` once against the direct DeepSeek
+  API when the Mistral answerer raises. Production behaviour unchanged unless the env is set.
+
+## Later / optional
+
+- Expanded Judilibre (case law) coverage via PISTE.
+- Cross-encoder reranker if citation accuracy plateaus.
+- Per-brand aggregate analytics on `/metrics` (B2B usage, aggregates only).
+- Partner handoff directory (lawyer / association) for handoffs.

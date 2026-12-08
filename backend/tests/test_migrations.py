@@ -18,7 +18,15 @@ pytestmark = pytest.mark.db
 
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 BACKEND_DIR = Path(__file__).resolve().parents[1]
-EXPECTED_TABLES = {"chunks", "chunk_versions", "changelog", "query_logs"}
+EXPECTED_TABLES = {
+    "chunks",
+    "chunk_versions",
+    "changelog",
+    "query_logs",
+    "chunk_terms",
+    "term_idf",
+    "doc_stats",
+}
 
 
 def test_schema_has_expected_tables(migrated_engine: Engine) -> None:
@@ -56,16 +64,20 @@ def test_chunk_tsv_is_generated_with_language_config(migrated_engine: Engine) ->
     assert matched == 1
 
 
-def test_chunk_rejects_unknown_journey_stage(migrated_engine: Engine) -> None:
-    with pytest.raises(Exception, match="ck_chunks_stages"), migrated_engine.begin() as conn:
+def test_chunk_accepts_unscoped_stages_and_domain_defaults_to_immigration(
+    migrated_engine: Engine,
+) -> None:
+    with migrated_engine.begin() as conn:
         conn.execute(
             text(
                 "INSERT INTO chunks (id, source_type, source_id, chunk_index, title, url, text,"
-                " lang, journey_stages, fetched_at, content_hash)"
-                " VALUES ('t:1:1', 'fact_sheet', 'F0000', 1, 'T', 'u', 'x', 'fr',"
-                " ARRAY['not_a_stage'], now(), 'h')"
+                " lang, journey_stages, nationality_scope, fetched_at, content_hash)"
+                " VALUES ('t:1:1', 'eu_directive', '2021-1883', 1, 'T', 'u', 'x', 'fr',"
+                " ARRAY['blue_card'], 'tunisian', now(), 'h')"
             )
         )
+        domain = conn.execute(text("SELECT domain FROM chunks WHERE id = 't:1:1'")).scalar_one()
+    assert domain == "immigration"
 
 
 def test_chunk_metadata_defaults_to_official_and_all(migrated_engine: Engine) -> None:
@@ -89,21 +101,27 @@ def test_chunk_metadata_defaults_to_official_and_all(migrated_engine: Engine) ->
     [
         ("source_type", "sp_sheet", "ck_chunks_source_type"),
         ("authority", "forum", "ck_chunks_authority"),
-        ("nationality_scope", "tunisian", "ck_chunks_nationality_scope"),
+        ("nationality_scope", "Bad Scope!", "ck_chunks_nationality_scope"),
+        ("domain", "invalid_domain", "ck_chunks_domain"),
     ],
 )
 def test_chunk_rejects_unknown_metadata(
     migrated_engine: Engine, column: str, value: str, constraint: str
 ) -> None:
-    values = {"source_type": "law", "authority": "official", "nationality_scope": "all"}
+    values = {
+        "source_type": "law",
+        "authority": "official",
+        "nationality_scope": "all",
+        "domain": "immigration",
+    }
     values[column] = value
     with pytest.raises(Exception, match=constraint), migrated_engine.begin() as conn:
         conn.execute(
             text(
-                "INSERT INTO chunks (id, source_type, authority, nationality_scope, source_id,"
-                " chunk_index, title, url, text, lang, fetched_at, content_hash)"
-                " VALUES ('t:3:0', :source_type, :authority, :nationality_scope, 'S', 0, 'T',"
-                " 'u', 'x', 'fr', now(), 'h')"
+                "INSERT INTO chunks (id, source_type, authority, nationality_scope, domain,"
+                " source_id, chunk_index, title, url, text, lang, fetched_at, content_hash)"
+                " VALUES ('t:3:0', :source_type, :authority, :nationality_scope, :domain, 'S', 0,"
+                " 'T', 'u', 'x', 'fr', now(), 'h')"
             ),
             values,
         )
@@ -178,3 +196,25 @@ def test_every_table_has_row_level_security(migrated_engine: Engine) -> None:
             .all()
         )
     assert without_rls == []
+
+
+def test_search_context_and_bm25_stats_migration(migrated_engine: Engine) -> None:
+    with migrated_engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO chunks (id, source_type, source_id, chunk_index, title, url,"
+                " search_context, text, lang, fetched_at, content_hash)"
+                " VALUES ('t:ctx:0', 'fact_sheet', 'F2209', 0, 'VPF', 'u',"
+                " 'Époux conjoint de français vie privée et familiale',"
+                " 'Carte de séjour pluriannuelle.', 'fr', now(), 'h1')"
+            )
+        )
+        matched = conn.execute(
+            text("SELECT count(*) FROM chunks WHERE tsv @@ plainto_tsquery('french', 'époux')")
+        ).scalar_one()
+        conn.execute(text("SELECT refresh_bm25_stats()"))
+        stats = conn.execute(text("SELECT n_docs, avg_len FROM doc_stats")).one()
+        tsv_len = conn.execute(text("SELECT tsv_len FROM chunks WHERE id = 't:ctx:0'")).scalar_one()
+    assert matched == 1
+    assert stats[0] == 1 and stats[1] > 0
+    assert tsv_len > 0

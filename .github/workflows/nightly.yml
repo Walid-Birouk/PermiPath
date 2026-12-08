@@ -23,6 +23,10 @@ on:
         description: "Dry run (load and chunk without writing to the database or embedding)"
         type: boolean
         default: false
+      skip_ingest:
+        description: "Skip source ingestion (avoids PISTE calls; runs migrations, contextualize, embed, and evals)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -34,7 +38,7 @@ concurrency:
 jobs:
   ingest-and-eval:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     if: ${{ vars.NIGHTLY_ENABLED == 'true' || github.event_name == 'workflow_dispatch' }}
     env:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
@@ -42,6 +46,8 @@ jobs:
       PISTE_CLIENT_ID: ${{ secrets.PISTE_CLIENT_ID }}
       PISTE_CLIENT_SECRET: ${{ secrets.PISTE_CLIENT_SECRET }}
       PISTE_ENV: ${{ vars.PISTE_ENV || 'sandbox' }}
+      # Production scope unlock (render.yaml, D-032) so evals route like the live app.
+      ENABLED_TOPICS: naturalisation,family_reunification,other_permit
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.0
@@ -57,6 +63,7 @@ jobs:
         run: uv run alembic upgrade head
 
       - name: Ingest official sources
+        if: ${{ inputs.skip_ingest != true }}
         working-directory: backend
         run: |
           if [ "${{ inputs.dry_run }}" = "true" ]; then
@@ -65,27 +72,63 @@ jobs:
             uv run python -m ingestion run --all
           fi
 
+      - name: Contextualize new or modified chunks
+        if: ${{ inputs.dry_run != true }}
+        working-directory: backend
+        run: uv run python -m ingestion contextualize --workers 2
+
       - name: Embed new or modified chunks
         if: ${{ inputs.dry_run != true }}
         working-directory: backend
         run: uv run python -m ingestion embed
 
-      - name: Validate golden set against index
+      - name: Sync regional tension jobs
         if: ${{ inputs.dry_run != true }}
-        run: uv run --project backend python -m evals.validate --check-sources
+        working-directory: backend
+        # Idempotent upsert into `tension_jobs` (keyed on region_code + rome_code), so a
+        # nightly rerun never duplicates rows; refreshes the `lookup_job_tension` tool's
+        # store with the checked-in arrêté CSV.
+        run: >
+          uv run python -m ingestion import-tension
+          ../sources/tension-jobs-2025-05-21.csv --arrete-date 2025-05-21
 
-      - name: Retrieval smoke eval
+      - name: Regulatory drift & SMIC check
         if: ${{ inputs.dry_run != true }}
-        run: >-
-          uv run --project backend python -m evals.run_evals
-          --pipeline hybrid-precedence
-          --out reports/nightly-retrieval.json
+        working-directory: backend
+        run: |
+          uv run python -m ingestion check-drift \
+            --out ../reports/nightly-drift.json \
+            --md-out ../reports/nightly-drift.md
+          if [ -f ../reports/nightly-drift.md ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            cat ../reports/nightly-drift.md >> "$GITHUB_STEP_SUMMARY"
+          fi
 
-      - name: Upload smoke eval report
+      - name: Validate golden sets against index
+        if: ${{ inputs.dry_run != true }}
+        run: |
+          uv run --project backend python -m evals.validate --check-sources
+          uv run --project backend python -m evals.validate --set golden_v2 --check-sources --require-verified
+
+      - name: Retrieval smoke eval (golden v1 + held-out golden v2)
+        if: ${{ inputs.dry_run != true }}
+        run: |
+          uv run --project backend python -m evals.run_evals \
+            --pipeline hybrid-precedence \
+            --out reports/nightly-retrieval.json
+          uv run --project backend python -m evals.run_evals \
+            --set golden_v2 \
+            --pipeline hybrid-precedence \
+            --out reports/nightly-retrieval-v2.json
+
+      - name: Upload nightly reports
         if: ${{ inputs.dry_run != true && always() }}
         uses: actions/upload-artifact@v4
         with:
-          name: nightly-retrieval-report
-          path: reports/nightly-retrieval.json
+          name: nightly-reports
+          path: |
+            reports/nightly-retrieval.json
+            reports/nightly-retrieval-v2.json
+            reports/nightly-drift.json
+            reports/nightly-drift.md
           retention-days: 14
           if-no-files-found: ignore

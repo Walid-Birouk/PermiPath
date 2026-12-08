@@ -96,12 +96,29 @@ def _ratio(numerator: int, denominator: int) -> float | None:
     return round(numerator / denominator, 3) if denominator else None
 
 
+def cohens_kappa(items: list[dict[str, Any]]) -> float | None:
+    """Inter-rater agreement (Cohen's kappa) between human labels and judge verdicts on judged
+    items. Returns None when no items were judged or chance agreement equals 1.0."""
+    judged = [i for i in items if i["verdict"] in ("supported", "unsupported")]
+    n = len(judged)
+    if n == 0:
+        return None
+    po = sum(1 for i in judged if i["expected"] == i["verdict"]) / n
+    p_exp_pos = sum(1 for i in judged if i["expected"] == "supported") / n
+    p_obs_pos = sum(1 for i in judged if i["verdict"] == "supported") / n
+    pe = p_exp_pos * p_obs_pos + (1.0 - p_exp_pos) * (1.0 - p_obs_pos)
+    if pe >= 1.0:
+        return None
+    return round(float((po - pe) / (1.0 - pe)), 3)
+
+
 def summarise(items: list[dict[str, Any]]) -> dict[str, Any]:
     unsupported = [i for i in items if i["expected"] == "unsupported"]
     flagged = [i for i in items if i["verdict"] == "unsupported"]
     return {
         "items": len(items),
         "accuracy": _ratio(sum(i["correct"] for i in items), len(items)),
+        "cohens_kappa": cohens_kappa(items),
         "unsupported_recall": _ratio(
             sum(i["verdict"] == "unsupported" for i in unsupported), len(unsupported)
         ),
@@ -128,6 +145,83 @@ def run(calibration: CalibrationSet, items: list[CalibrationItem], judge: Judge)
     return {"summary": {**summarise(scored), "tokens": tokens}, "items": scored}
 
 
+def compare_verdicts(
+    pairs: list[dict[str, Any]],
+    primary_label: str = "primary",
+    secondary_label: str = "secondary",
+) -> dict[str, Any]:
+    """Inter-judge agreement, Cohen's kappa, and disagreement records across sentence pairs.
+
+    Each pair carries `item_id`, `question`, `sentence`, `primary_verdict`, `primary_reason`,
+    `secondary_verdict`, `secondary_reason`, and optional `cited` list.
+    """
+    comparable = [
+        p
+        for p in pairs
+        if p["primary_verdict"] in ("supported", "unsupported")
+        and p["secondary_verdict"] in ("supported", "unsupported")
+    ]
+    agreements = sum(1 for p in comparable if p["primary_verdict"] == p["secondary_verdict"])
+    kappa_rows = [
+        {"expected": p["primary_verdict"], "verdict": p["secondary_verdict"]} for p in comparable
+    ]
+    disagreements = [p for p in pairs if p["primary_verdict"] != p["secondary_verdict"]]
+    return {
+        "primary": primary_label,
+        "secondary": secondary_label,
+        "sentences_total": len(pairs),
+        "sentences_comparable": len(comparable),
+        "agreement_rate": _ratio(agreements, len(comparable)),
+        "cohens_kappa": cohens_kappa(kappa_rows),
+        "disagreement_count": len(disagreements),
+        "disagreements": disagreements,
+    }
+
+
+def render_disagreements_markdown(comparison: dict[str, Any]) -> str:
+    """Render a human review sheet for cross-family judge disagreements (`internal coms/`)."""
+    primary = comparison["primary"]
+    secondary = comparison["secondary"]
+    compared = comparison["sentences_comparable"]
+    total = comparison["sentences_total"]
+    lines = [
+        "# Cross-Family Judge Disagreement Review",
+        "",
+        f"- **Primary judge:** `{primary}`",
+        f"- **Secondary judge:** `{secondary}`",
+        f"- **Sentences compared:** {compared} / {total}",
+        f"- **Agreement rate:** {comparison['agreement_rate']}",
+        f"- **Inter-judge Cohen's kappa:** {comparison['cohens_kappa']}",
+        f"- **Disagreements to review:** {comparison['disagreement_count']}",
+        "",
+    ]
+    disagreements = comparison["disagreements"]
+    if not disagreements:
+        lines.append("No disagreements between the two judges.")
+        return "\n".join(lines) + "\n"
+    for idx, d in enumerate(disagreements, start=1):
+        cited = ", ".join(d.get("cited") or ()) or "none"
+        p_reason = d["primary_reason"] or "(no reason)"
+        s_reason = d["secondary_reason"] or "(no reason)"
+        lines.extend(
+            [
+                f"## {idx}. `{d['item_id']}` (sentence {d.get('sentence_index', idx)})",
+                "",
+                f"- **Question:** {d['question']}",
+                f"- **Sentence:** {d['sentence']}",
+                f"- **Cited sources:** `{cited}`",
+                f"- **`{primary}`:** `{d['primary_verdict']}` — {p_reason}",
+                f"- **`{secondary}`:** `{d['secondary_verdict']}` — {s_reason}",
+                (
+                    "- **Maintainer review:** `[ ] Agree primary` / `[ ] Agree secondary` / "
+                    "`[ ] Neither (note: )`"
+                ),
+                "",
+            ]
+        )
+    return "\n".join(lines)
+
+
 def main(argv: list[str] | None = None) -> int:
     from app.config import get_settings
     from rag import faithfulness
@@ -136,10 +230,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--set", default="faithfulness")
     parser.add_argument("--include-drafts", action="store_true")
     parser.add_argument(
+        "--provider",
+        choices=("mistral", "deepseek"),
+        default="mistral",
+        help="judge provider: mistral (default) or deepseek (offline cross-family check, D-026)",
+    )
+    parser.add_argument("--model", help="override the provider's default judge model")
+    parser.add_argument(
         "--reasoning",
         choices=("low", "medium", "high"),
         default=faithfulness.JUDGE_REASONING_EFFORT,
-        help="reasoning_effort for the faithfulness judge (default: low)",
+        help="reasoning_effort for the Mistral faithfulness judge (default: low)",
     )
     parser.add_argument("--out", type=Path)
     args = parser.parse_args(argv)
@@ -148,10 +249,24 @@ def main(argv: list[str] | None = None) -> int:
     selected = [i for i in calibration.items if args.include_drafts or i.verified]
     if not selected:
         raise SystemExit("no verified item (use --include-drafts to score drafts)")
-    key = get_settings().mistral_api_key
-    if key is None:
-        raise SystemExit("MISTRAL_API_KEY is not set")
-    judge = faithfulness.MistralJudge(key.get_secret_value(), reasoning_effort=args.reasoning)
+    settings = get_settings()
+    judge: Any
+    if args.provider == "deepseek":
+        if settings.deepseek_api_key is None:
+            raise SystemExit("DEEPSEEK_API_KEY is not set")
+        model = args.model or faithfulness.DEEPSEEK_JUDGE_MODEL
+        judge = faithfulness.DeepSeekJudge(
+            settings.deepseek_api_key.get_secret_value(), model=model
+        )
+    else:
+        if settings.mistral_api_key is None:
+            raise SystemExit("MISTRAL_API_KEY is not set")
+        model = args.model or faithfulness.JUDGE_MODEL
+        judge = faithfulness.MistralJudge(
+            settings.mistral_api_key.get_secret_value(),
+            model=model,
+            reasoning_effort=args.reasoning,
+        )
     result = run(calibration, selected, judge)
     today = datetime.now(UTC).date()
     report = {
@@ -159,13 +274,16 @@ def main(argv: list[str] | None = None) -> int:
         "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "set": {"name": args.set, "version": calibration.version, "items": len(selected)},
         "judge": {
-            "model": faithfulness.JUDGE_MODEL,
+            "provider": args.provider,
+            "model": judge.model,
             "prompt": faithfulness.PROMPT_VERSION,
+            "prompt_sha256": faithfulness.prompt_sha256(),
+            "temperature": judge.temperature,
             "reasoning_effort": judge.reasoning_effort,
         },
         **result,
     }
-    out = args.out or REPO_ROOT / "reports" / f"{today.isoformat()}-judge.json"
+    out = args.out or REPO_ROOT / "reports" / f"{today.isoformat()}-judge-{args.provider}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     report_text = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
     out.write_text(report_text, encoding="utf-8", newline="\n")  # LF on every OS

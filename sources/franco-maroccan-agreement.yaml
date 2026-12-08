@@ -1,0 +1,119 @@
+# Consolidated text of the Franco-Moroccan agreement of 9 October 1987 on residence and
+# employment (entered into force 1 January 1994, published by Décret n° 94-203 du 4 mars 1994,
+# JORFTEXT000000527376). Read by `ingestion.consolidation`; indexed only once `status` is `verified`.
+#
+# Verified by the maintainer from `internal coms/scans/accord-franco-marocain-9-octob.pdf`.
+
+version: 1
+status: verified
+verified_by: Walid
+verified_at: 2026-12-03
+consolidated_at: 2026-12-03
+title: >-
+  Accord entre le Gouvernement de la République française et le Gouvernement du Royaume du Maroc
+  en matière de séjour et d'emploi du 9 octobre 1987
+short_title: Accord franco-marocain du 9 octobre 1987
+
+instruments:
+  - id: accord-1987
+    title: Accord du 9 octobre 1987 en matière de séjour et d'emploi
+    signed_on: 1987-10-09
+    in_force_from: 1994-01-01
+    publication: Décret n° 94-203 du 4 mars 1994, JORF du 10 mars 1994
+    publication_url: https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000000527376
+    transcribed_from: >-
+      internal coms/scans/accord-franco-marocain-9-octob.pdf (provided by the maintainer, 2026-12-03).
+    transcription_url: https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000000527376
+
+provisions:
+  - id: preambule
+    part: accord
+    label: Préambule
+    text: |-
+      Accord entre le Gouvernement de la République française et le Gouvernement du Royaume du Maroc en matière de séjour et d'emploi, signé à Rabat le 9 octobre 1987, entré en vigueur le 1er janvier 1994.
+      Le Gouvernement de la République française et le Gouvernement du Royaume du Maroc, confirmant leur attachement aux principes de la convention de main-d'œuvre du 1er juin 1963 et de la Convention générale sur la sécurité sociale du 9 juillet 1965 et leur volonté d'en poursuivre l'application ; soucieux de régler d'une manière favorable et durable la situation de la Communauté marocaine en France et de la Communauté française au Maroc en ce qui concerne les conditions de séjour et de l'emploi, sont convenus de ce qui suit.
+    history:
+      - {instrument: accord-1987, change: original}
+
+  - id: article-1
+    part: accord
+    label: Article 1er
+    journey_stages: [settling]
+    text: |-
+      Les ressortissants marocains résidant en France et titulaires, à la date d'entrée en vigueur du présent Accord, d'un titre de séjour dont la durée de validité est égale ou supérieure à trois ans bénéficient de plein droit, à l'expiration du titre qu'ils détiennent, d'une carte de résident valable dix ans. Cette carte est renouvelable de plein droit pour une durée de dix ans. Elle vaut autorisation de séjourner sur le territoire de la République française et d'exercer, dans ses départements européens, toute profession salariée ou non.
+    history:
+      - {instrument: accord-1987, change: original}
+
+  - id: article-2
+    part: accord
+    label: Article 2
+    text: |-
+      Les ressortissants français résidant au Maroc et justifiant de trois ans de séjour régulier à la date d'entrée en vigueur du présent Accord bénéficient, de plein droit, d'une autorisation de séjour de dix ans ainsi que du visa pour toute profession salariée sur l'ensemble du territoire du Royaume du Maroc de leur contrat de travail par les autorités compétentes, pour une même durée de dix ans. En cas de changement d'employeur, le nouveau contrat recevra automatiquement le visa pour une durée égale à la période qui reste à courir. L'autorisation de séjour et le visa mentionnés à l'alinéa précédent sont de plein droit renouvelables à leur expiration pour une durée de dix ans.
+    history:
+      - {instrument: accord-1987, change: original}
+
+  - id: article-3
+    part: accord
+    label: Article 3
+    journey_stages: [job_offer, settling]
+    text: |-
+      Les ressortissants marocains désireux d'exercer une activité professionnelle salariée en France, pour une durée d'un an au minimum, et qui ne relèvent pas des dispositions de l'article 1er du présent Accord, reçoivent, après le contrôle médical d'usage et sur présentation d'un contrat de travail visé par les autorités compétentes, un titre de séjour valable un an renouvelable et portant la mention « salarié » éventuellement assortie de restrictions géographiques ou professionnelles. Après trois ans de séjour continu en France, les ressortissants marocains visés à l'alinéa précédent pourront obtenir un titre de séjour de dix ans. Il est statué sur leur demande en tenant compte des conditions d'exercice de leurs activités professionnelles et de leurs moyens d'existence. Les dispositions du deuxième alinéa de l'article 1er sont applicables pour le renouvellement du titre de séjour après dix ans.
+    history:
+      - {instrument: accord-1987, change: original}
+
+  - id: article-4
+    part: accord
+    label: Article 4
+    text: |-
+      Les ressortissants français désireux d'exercer une activité professionnelle salariée au Maroc, pour une durée d'un an au minimum, et qui ne relèvent pas des dispositions de l'article 2 du présent Accord, reçoivent, après le contrôle médical et sur présentation d'un contrat de travail, visé par les autorités compétentes, un titre de séjour valable un an renouvelable et portant la mention « salarié », éventuellement assortie de restrictions géographiques ou professionnelles. Après trois ans de séjour continu au Maroc, ils pourront obtenir le visa de leur contrat de travail et une autorisation de séjour pour une durée de dix ans. Il sera statué sur leur demande en tenant compte des conditions d'exercice de leurs activités professionnelles et de leurs moyens d'existence. Les dispositions de l'alinéa 2 de l'article 2 sont applicables pour le renouvellement, après dix ans, de l'autorisation de séjour et du visa de contrat de travail.
+    history:
+      - {instrument: accord-1987, change: original}
+
+  - id: article-5
+    part: accord
+    label: Article 5
+    text: |-
+      Quelle que soit la date à laquelle ils ont été admis au titre du regroupement familial sur le territoire de l'un ou de l'autre État, le conjoint des personnes titulaires des titres de séjour et des autorisations de travail mentionnés aux articles précédents ainsi que leurs enfants n'ayant pas atteint l'âge de la majorité dans le pays d'accueil sont autorisés à y résider dans les mêmes conditions que lesdites personnes.
+    history:
+      - {instrument: accord-1987, change: original}
+
+  - id: article-6
+    part: accord
+    label: Article 6
+    text: |-
+      Les membres de famille mentionnés à l'article 5 ci-dessus et qui ont rejoint ou rejoignent une personne mentionnée soit à l'article 1er, soit à l'article 2 du présent Accord accèdent à l'emploi dans les mêmes conditions que celles mentionnées aux articles précités.
+    history:
+      - {instrument: accord-1987, change: original}
+
+  - id: article-7
+    part: accord
+    label: Article 7
+    text: |-
+      Les membres de famille mentionnés à l'article 5 qui rejoignent une personne mentionnée aux articles 3 ou 4 du présent Accord sont autorisés à accéder à une activité professionnelle salariée sur présentation d'un contrat de travail visé par l'autorité compétente, sans que la situation de l'emploi puisse leur être opposée.
+    history:
+      - {instrument: accord-1987, change: original}
+
+  - id: article-8
+    part: accord
+    label: Article 8
+    text: |-
+      Aucune disposition du présent Accord ne peut être interprétée comme permettant aux ressortissants de l'une des parties d'exercer, sur le territoire de l'autre partie, une profession réglementée. L'exercice de cette profession reste soumis à la réglementation en vigueur la concernant dans le pays considéré.
+    history:
+      - {instrument: accord-1987, change: original}
+
+  - id: article-9
+    part: accord
+    label: Article 9
+    journey_stages: [arriving, renewing, working, finishing, job_offer, settling]
+    text: |-
+      Les dispositions du présent Accord ne font pas obstacle à l'application de la législation des deux États sur le séjour des étrangers sur tous les points non traités par l'Accord. Au cas où des titres de séjour ou de travail d'une durée plus longue que celle prévue par le présent Accord seraient accordés, par l'un des deux États, aux ressortissants d'un État tiers, ces dispositions s'appliqueront de plein droit aux ressortissants de l'autre partie. Ces dispositions ne concernent pas le régime spécifique établi dans le cadre des communautés européennes.
+    history:
+      - {instrument: accord-1987, change: original}
+
+  - id: article-10
+    part: accord
+    label: Article 10
+    text: |-
+      Chacun des deux États notifiera à l'autre l'accomplissement des procédures requises par sa Constitution pour l'entrée en vigueur du présent Accord. Les notifications constatant l'accomplissement de ces procédures seront échangées aussitôt que faire se pourra. Le présent Accord entrera en vigueur le premier jour du deuxième mois suivant l'échange des notifications. Chacun des deux États pourra dénoncer le présent Accord à n'importe quel moment en adressant à l'autre par la voie diplomatique une notification écrite de dénonciation. Dans ce cas, la dénonciation prendra effet un an après la date de réception dudit avis. Fait à Rabat, le 9 octobre 1987.
+    history:
+      - {instrument: accord-1987, change: original}

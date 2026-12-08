@@ -5,7 +5,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from app.ask import get_agent, get_guard, get_query_logger
+from app.ask import AskResponse, get_agent, get_guard, get_query_logger
 from app.limits import Admission
 from app.main import create_app
 from rag.graph import Deps, build_graph
@@ -52,6 +52,24 @@ def test_ask_returns_a_cited_answer_with_notices(client: TestClient) -> None:
     assert body["sentences"][0] == {"text": "La carte est valable 7 lunes.", "sources": [1]}
     assert body["sources"][0]["url"] == "https://example.test/F1"
     assert body["notices"][0].startswith("Information générale")
+    # Backward-compatible default: no missing context unless the model flags it.
+    assert body["missing_context"] == []
+
+
+def test_explicit_permit_type_is_accepted_and_wins_over_extraction(client: TestClient) -> None:
+    """A vague renewal with the permit type set must NOT take the orientation branch (the
+    explicit request field always wins), so the answer path runs and no context is requested."""
+    body = client.post(
+        "/ask",
+        json={
+            "question": "Comment renouveler mon titre de séjour ?",
+            "permit_type": "student",
+            "nationality": "algerian",
+        },
+    ).json()
+    assert body["kind"] == "answer"
+    assert body.get("reason") != "vague_renewal"
+    assert body["missing_context"] == []
 
 
 def test_logs_hold_metadata_only(client: TestClient, logs: list[dict[str, Any]]) -> None:
@@ -79,6 +97,7 @@ def test_requested_language_wins_over_detection(client: TestClient) -> None:
         {"question": QUESTION, "lang": "de"},
         {"question": QUESTION, "stage": "retired"},
         {"question": QUESTION, "nationality": "martian"},
+        {"question": QUESTION, "permit_type": "gold_card"},
         {},
     ],
 )
@@ -108,6 +127,20 @@ def test_guardrails_refuse_before_any_model_call(
     assert guard.seen == ["testclient"]
 
 
+def test_upstream_failure_returns_503_with_retry_after(
+    client: TestClient, logs: list[dict[str, Any]]
+) -> None:
+    def failing_agent(_: dict[str, Any]) -> dict[str, Any]:
+        raise RuntimeError("mistral timeout")
+
+    client.app.dependency_overrides[get_agent] = lambda: failing_agent  # type: ignore[attr-defined]
+    response = client.post("/ask", json={"question": QUESTION})
+    assert response.status_code == 503
+    assert response.json() == {"detail": "upstream_unavailable"}
+    assert response.headers["retry-after"] == "30"
+    assert logs == []
+
+
 def test_guard_and_query_log_share_the_api_engine(monkeypatch: pytest.MonkeyPatch) -> None:
     from sqlalchemy.orm import Session
 
@@ -128,3 +161,116 @@ def test_guard_and_query_log_share_the_api_engine(monkeypatch: pytest.MonkeyPatc
         assert guard.engine is ask.api_engine()  # type: ignore[attr-defined]
     finally:
         ask._default_guard.cache_clear()
+
+
+def test_ask_accepts_ephemeral_history_and_never_logs_it(
+    client: TestClient, logs: list[dict[str, Any]]
+) -> None:
+    response = client.post(
+        "/ask",
+        json={
+            "question": QUESTION,
+            "history": [
+                {
+                    "question": "Question secrète précédente sur Glorb ?",
+                    "answer": "Réponse précédente sur Glorb.",
+                }
+            ],
+        },
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["blocks"][0]["style"] == "prose"
+    assert body["blocks"][0]["items"][0]["text"] == "La carte est valable 7 lunes."
+    assert body["follow_ups"] == []
+    assert "Glorb" not in json.dumps(logs, default=str)
+
+
+def test_ask_detects_prompt_language_and_flags_undetected_fallback(client: TestClient) -> None:
+    en = client.post(
+        "/ask",
+        json={
+            "question": "How many hours can an international student work?",
+            "fallback_lang": "fr",
+        },
+    ).json()
+    assert en["lang"] == "en"
+    assert en["lang_detected"] is True
+
+    fr = client.post("/ask", json={"question": QUESTION, "fallback_lang": "en"}).json()
+    assert fr["lang"] == "fr"
+    assert fr["lang_detected"] is True
+
+    unknown_fr = client.post(
+        "/ask",
+        json={"question": "¿Cuántas horas puede trabajar un estudiante?", "fallback_lang": "fr"},
+    ).json()
+    assert unknown_fr["lang"] == "fr"
+    assert unknown_fr["lang_detected"] is False
+
+    unknown_en = client.post(
+        "/ask",
+        json={"question": "كم ساعة يمكن للطالب العمل؟", "fallback_lang": "en"},
+    ).json()
+    assert unknown_en["lang"] == "en"
+    assert unknown_en["lang_detected"] is False
+
+
+def test_ask_model_picker_uses_allowlisted_factory_and_rejects_unknown(
+    client: TestClient,
+) -> None:
+    from app.ask import get_model_agent_factory
+
+    seen_models: list[str] = []
+    graph = build_graph(Deps(FakeRetriever([SHEET]), FakeAnswerer(SUPPORTED)))
+
+    def factory(model: str) -> Any:
+        seen_models.append(model)
+        return graph.invoke
+
+    client.app.dependency_overrides[get_model_agent_factory] = lambda: factory  # type: ignore[attr-defined]
+    res = client.post(
+        "/ask",
+        json={"question": QUESTION, "model": "deepseek-v4-1-flash-1017"},
+    )
+    assert res.status_code == 200
+    assert seen_models == ["deepseek-v4-1-flash-1017"]
+
+    bad = client.post("/ask", json={"question": QUESTION, "model": "not-a-model"})
+    assert bad.status_code == 422
+
+
+def test_ask_response_model_preserves_official_links() -> None:
+    response = AskResponse.model_validate(
+        {
+            "kind": "handoff",
+            "lang": "fr",
+            "sentences": [{"text": "Orientation recommandée.", "sources": []}],
+            "sources": [],
+            "notices": ["Information générale."],
+            "links": [
+                {
+                    "label": "Défenseur des droits",
+                    "url": "https://www.defenseurdesdroits.fr/",
+                }
+            ],
+        }
+    )
+    assert len(response.links) == 1
+    assert response.links[0].label == "Défenseur des droits"
+    assert response.links[0].url == "https://www.defenseurdesdroits.fr/"
+
+
+def test_stage_flows_from_the_request_into_the_graph_state(client: TestClient) -> None:
+    seen: list[dict[str, Any]] = []
+    graph = build_graph(Deps(FakeRetriever([SHEET, SHEET_2]), FakeAnswerer(SUPPORTED)))
+
+    def agent(state: dict[str, Any]) -> dict[str, Any]:
+        seen.append(state)
+        result: dict[str, Any] = graph.invoke(state)
+        return result
+
+    client.app.dependency_overrides[get_agent] = lambda: agent  # type: ignore[attr-defined]
+    body = client.post("/ask", json={"question": QUESTION, "stage": "job_offer"}).json()
+    assert body["kind"] == "answer"
+    assert seen and seen[0].get("stage") == "job_offer"

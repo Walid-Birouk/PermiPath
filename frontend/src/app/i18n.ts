@@ -1,5 +1,60 @@
 export type Lang = "fr" | "en";
-export type Nationality = "unknown" | "other" | "algerian";
+export type Nationality = "unknown" | "other" | "algerian" | "tunisian" | "moroccan";
+export type PermitType =
+  | "student"
+  | "employee"
+  | "pluriannual"
+  | "visitor"
+  | "private_family"
+  | "receipt"
+  | "other";
+export type MissingContext = "nationality" | "permit_type" | "city";
+
+/** Selector order for the context panel. */
+export const NATIONALITY_ORDER: Nationality[] = [
+  "unknown",
+  "algerian",
+  "tunisian",
+  "moroccan",
+  "other",
+];
+
+/**
+ * Order for the inline missing-context chips. "unknown" is excluded: it answers nothing and
+ * would re-run the same underspecified query. "other" is kept (it rules out the bilateral
+ * agreement regimes, which changes the governing source).
+ */
+export const INLINE_NATIONALITY_ORDER: Nationality[] = [
+  "algerian",
+  "tunisian",
+  "moroccan",
+  "other",
+];
+
+/** Permit types offered as inline chips ("other" carries no refinement). */
+export const INLINE_PERMIT_TYPES: PermitType[] = [
+  "student",
+  "employee",
+  "pluriannual",
+  "visitor",
+  "private_family",
+  "receipt",
+];
+
+/** ISO-3166 alpha-2 code sent as `nationality_code` for bilateral-agreement regimes. */
+export const NATIONALITY_ISO: Partial<Record<Nationality, string>> = {
+  algerian: "DZ",
+  tunisian: "TN",
+  moroccan: "MA",
+};
+
+/** Nationalities governed (wholly or partly) by a bilateral agreement. */
+export function isTreatyNationality(nat: Nationality): boolean {
+  return nat in NATIONALITY_ISO;
+}
+export type ModelId = "zai-glm-5-3" | "deepseek-v4-1-flash-1017";
+/** Selector order for the model switcher. */
+export const MODEL_IDS = ["zai-glm-5-3", "deepseek-v4-1-flash-1017"] as const;
 export type JourneyStage =
   | "arriving"
   | "renewing"
@@ -13,6 +68,12 @@ export interface AnswerSentence {
   sources: number[];
 }
 
+export interface AnswerBlock {
+  heading: string | null;
+  style: "prose" | "list";
+  items: AnswerSentence[];
+}
+
 export interface SourceItem {
   n: number;
   ref: string;
@@ -21,114 +82,297 @@ export interface SourceItem {
   source_type: string;
   authority: string;
   in_force_on: string;
-  in_force_from: string | NoneOrString;
-  checked_at: string | NoneOrString;
-  rule: string | NoneOrString;
+  in_force_from: string | null;
+  checked_at: string | null;
+  rule: string | null;
 }
 
-type NoneOrString = string | null;
+export interface CommuneOption {
+  code: string;
+  name: string;
+  department: string;
+  postal_codes: string[];
+  region_code?: string | null;
+}
+
+export interface OfficeFallback {
+  name: string;
+  service_public_url: string;
+}
+
+export interface LocalOffice {
+  commune_code: string;
+  commune_name: string;
+  department: string;
+  office_id: string;
+  office_name: string;
+  office_type: "prefecture" | "sous_prefecture" | "prefecture_police";
+  address: string | null;
+  opening_hours: string[];
+  opening_hours_note: string | null;
+  phone: string | null;
+  website_url: string | null;
+  appointment_url: string | null;
+  contact_form_url: string | null;
+  service_public_url: string;
+  source_updated_at: string | null;
+  fetched_at: string;
+  fallback_prefecture: OfficeFallback | null;
+}
+
+export type ToolCard = Record<string, unknown> & { tool?: string };
+
+export interface ResourceLink {
+  label: string;
+  url: string;
+}
 
 export interface AskResponse {
   kind: "answer" | "refuse" | "handoff" | "abstain";
   lang: Lang;
+  lang_detected?: boolean;
+  model?: string | null;
   sentences: AnswerSentence[];
+  blocks?: AnswerBlock[];
+  follow_ups?: string[];
+  missing_context?: MissingContext[];
+  next_question?: string | null;
+  local_office?: LocalOffice | null;
+  tool_cards?: ToolCard[];
   sources: SourceItem[];
+  links?: ResourceLink[];
   notices: string[];
   governing: "agreement" | "general" | null;
+  regime_id?: string | null;
   reason: string | null;
   abstain_reason: string | null;
 }
 
+export interface StarterExample {
+  category: string;
+  short: string;
+  icon: "briefcase" | "family" | "scale" | "treaty" | "graduation" | "residence";
+  question: string;
+  nationality?: Nationality;
+  stage?: JourneyStage;
+}
+
+export interface SidebarSections {
+  history: string;
+  historyCount: (count: number) => string;
+}
+
 export interface Copy {
   heroTitle: string;
+  heroCaption: string;
   tagline: string;
-  trustPoints: [string, string, string];
-  privacyNote: string;
-  questionLabel: string;
+  newThread: string;
+  sessionThreads: string;
+  sessionPrivacyHint: string;
+  emptyThreads: string;
+  sections: SidebarSections;
+  contextHeading: string;
+  deleteThread: string;
   questionPlaceholder: string;
+  followUpPlaceholder: string;
+  contextTriggerLabel: string;
   nationalityLabel: string;
+  nationalityHint: string;
   nationalityOptions: Record<Nationality, string>;
+  nationalityShort: Record<Nationality, string>;
+  langFallbackNotice: string;
   stageLabel: string;
   stageAny: string;
   stages: Record<JourneyStage, string>;
+  cityLabel: string;
+  cityPlaceholder: string;
+  cityHint: string;
+  cityClear: string;
+  cityNoResults: string;
+  citySearching: string;
+  localOfficeHeading: string;
+  officeTypes: Record<LocalOffice["office_type"], string>;
+  officeAppointment: string;
+  officeWebsite: string;
+  officeServicePublic: string;
+  officeFallbackLabel: string;
+  officeAttribution: string;
+  showOfficeDetails: string;
+  hideOfficeDetails: string;
+  nextStepPickCity: string;
+  missingContextHeading: string;
+  missingContextHint: string;
+  rerunButton: string;
+  permitTypeLabel: string;
+  permitTypeAny: string;
+  permitTypeOptions: Record<PermitType, string>;
+  modelLabel: string;
+  modelHint: string;
+  modelOptions: Record<ModelId, string>;
+  modelShortOptions: Record<ModelId, string>;
+  modelDescriptions: Record<ModelId, string>;
+  modelWhy: string;
+  modelWhyTitle: string;
+  modelWhyLabel: string;
   askButton: string;
   askingButton: string;
-  clearButton: string;
-  loadingMessage: string;
+  loadingSteps: [string, string, string];
+  loadingSlowNote: string;
   examplesLabel: string;
-  examples: { question: string; nationality?: Nationality; stage?: JourneyStage }[];
+  examples: StarterExample[];
   kindLabels: Record<AskResponse["kind"], string>;
   governingAgreement: string;
+  governingAgreements: Record<string, string>;
   sourcesHeading: string;
+  answerHeading: string;
+  relatedHeading: string;
+  showAllSources: (count: number) => string;
+  hideSources: string;
+  copyAnswer: string;
+  copied: string;
+  verifiedRuleBadge: string;
   inForceOn: string;
   checkedAt: string;
   sourceTypes: Record<string, string>;
   secondaryBadge: string;
   noticesHeading: string;
+  handoffLinksHeading: string;
+  fallbackFollowUps: Record<JourneyStage | "default", string[]>;
   errors: {
     tooShort: string;
     rateLimited: (retryHint: string) => string;
     spendCap: string;
+    upstreamUnavailable: string;
     unreachable: string;
     generic: string;
     retryButton: string;
   };
   licenceFooter: string;
+  licenceFooterCompact: string;
+  metricsLabel: string;
 }
 
 export const COPY: Record<Lang, Copy> = {
   fr: {
-    heroTitle: "Vos démarches de titre de séjour étudiant, sourcées à l’article près.",
+    heroTitle: "Par quoi commencez-vous ?",
+    heroCaption: "CESEDA · Service-Public · accords bilatéraux",
     tagline:
-      "Règles officielles du CESEDA, de Service-Public.gouv.fr et de l’accord franco-algérien du 27 décembre 1968 — sans conseil juridique personnalisé.",
-    trustPoints: [
-      "Sources officielles uniquement",
-      "Citations à l’article près",
-      "Zéro compte · zéro historique",
-    ],
-    privacyNote:
-      "Aucun compte requis. Vos questions ne sont jamais enregistrées ni conservées.",
-    questionLabel: "Votre question",
-    questionPlaceholder:
-      "Ex. : Quels documents fournir pour renouveler ma carte de séjour étudiant ?",
-    nationalityLabel: "Régime / nationalité",
-    nationalityOptions: {
-      unknown: "Non précisée",
-      other: "Hors UE/EEE (CESEDA)",
-      algerian: "Algérienne (Accord 1968)",
+      "Réponses sourcées sur les titres de séjour et l’autorisation de travail en France, citées à l’article.",
+    newThread: "Nouveau fil",
+    sessionThreads: "Fils de la session",
+    sessionPrivacyHint:
+      "Historique stocké localement dans votre navigateur · rien n'est envoyé au serveur",
+    emptyThreads: "Vos conversations de cette session apparaîtront ici.",
+    sections: {
+      history: "Historique",
+      historyCount: (count) => `${count} fil${count > 1 ? "s" : ""}`,
     },
-    stageLabel: "Étape du parcours",
-    stageAny: "Toutes",
+    contextHeading: "Contexte",
+    deleteThread: "Supprimer ce fil",
+    questionPlaceholder: "Poser une question…",
+    followUpPlaceholder: "Poser une question de suivi…",
+    contextTriggerLabel: "Définir votre contexte",
+    nationalityLabel: "Nationalité",
+    nationalityHint:
+      "Algérie, Tunisie et Maroc disposent d’accords bilatéraux (1968, 1988, 1987) qui priment, en tout ou en partie, sur le CESEDA ; les autres nationalités suivent le droit commun.",
+    nationalityOptions: {
+      unknown: "Non précisée (auto)",
+      algerian: "Algérienne (Accord 1968)",
+      tunisian: "Tunisienne (Accord 1988)",
+      moroccan: "Marocaine (Accord 1987)",
+      other: "Autre hors UE/EEE (CESEDA)",
+    },
+    nationalityShort: {
+      unknown: "Nationalité : Auto",
+      algerian: "Algérienne · Accord 1968",
+      tunisian: "Tunisienne · Accord 1988",
+      moroccan: "Marocaine · Accord 1987",
+      other: "CESEDA",
+    },
+    langFallbackNotice:
+      "Langue du message non détectée — réponse affichée en français par défaut. PermiPath répond en français et en anglais : écrivez dans l’une de ces langues ou changez la langue par défaut avec le bouton FR / EN en haut à droite.",
+    stageLabel: "Étape",
+    stageAny: "Toutes étapes",
     stages: {
-      arriving: "Arrivée (VLS-TS)",
+      arriving: "Arrivée & premier titre",
       renewing: "Renouvellement",
       working: "Travailler",
       finishing: "Fin d’études (RECE)",
       job_offer: "Changement de statut",
       settling: "Long séjour",
     },
-    askButton: "Obtenir une réponse sourcée",
-    askingButton: "Recherche en cours…",
-    clearButton: "Nouvelle question",
-    loadingMessage: "Recherche dans les sources officielles (Légifrance, Service-Public.gouv.fr)…",
-    examplesLabel: "Exemples de questions",
+    modelLabel: "Modèle",
+    modelHint:
+      "Tous les modèles sont hébergés sur l’API Mistral UE. DeepSeek Flash est ~5× moins cher.",
+    modelOptions: {
+      "zai-glm-5-3": "GLM 5.3 (défaut · UE)",
+      "deepseek-v4-1-flash-1017": "DeepSeek Flash (UE · éco)",
+    },
+    modelShortOptions: {
+      "zai-glm-5-3": "GLM 5.3",
+      "deepseek-v4-1-flash-1017": "DeepSeek Flash",
+    },
+    modelDescriptions: {
+      "zai-glm-5-3": "Par défaut · précision maximale · UE",
+      "deepseek-v4-1-flash-1017": "Rapide · ~5× moins cher · UE",
+    },
+    modelWhy: "Pourquoi",
+    modelWhyTitle: "Voir le benchmark des modèles sur /metrics",
+    modelWhyLabel: "Pourquoi ces modèles ?",
+    askButton: "Envoyer",
+    askingButton: "Recherche…",
+    loadingSteps: [
+      "Analyse du cadre juridique et du régime",
+      "Recherche dans Légifrance et Service-Public.gouv.fr",
+      "Vérification des citations et des chiffres officiels",
+    ],
+    loadingSlowNote: "Vérification approfondie des sources officielles en cours…",
+    examplesLabel: "Exemples pour démarrer",
     examples: [
       {
-        question: "Quels documents faut-il fournir pour renouveler une carte de séjour étudiant ?",
-        stage: "renewing",
+        category: "Travail & talent",
+        short: "Passer d’étudiant à salarié",
+        icon: "briefcase",
+        question:
+          "J'ai une promesse d'embauche à Lyon : comment passer d'un titre étudiant au statut salarié ?",
+        stage: "job_offer",
       },
       {
-        question: "Un étudiant étranger peut-il travailler pendant ses études ?",
-        stage: "working",
+        category: "Vie privée et familiale",
+        short: "Carte vie privée et familiale",
+        icon: "family",
+        question:
+          "Quelles conditions pour la carte de séjour « vie privée et familiale » en tant que conjoint de Français ?",
       },
       {
-        question: "Un étudiant algérien peut-il travailler pendant ses études ?",
-        nationality: "algerian",
-        stage: "working",
+        category: "Naturalisation",
+        short: "Naturalisation par décret",
+        icon: "scale",
+        question: "Quelles conditions pour demander la naturalisation par décret ?",
+        stage: "settling",
       },
       {
-        question: "Comment demander la carte recherche d’emploi ou création d’entreprise après un master ?",
+        category: "Résident longue durée",
+        short: "Carte de résident longue durée",
+        icon: "residence",
+        question: "Quelles conditions pour la carte de résident longue durée-UE ?",
+        stage: "settling",
+      },
+      {
+        category: "Après le diplôme",
+        short: "Titre RECE après le diplôme",
+        icon: "graduation",
+        question:
+          "Comment obtenir la carte recherche d'emploi ou création d'entreprise (RECE) après un master ?",
         stage: "finishing",
+      },
+      {
+        category: "Accord bilatéral",
+        short: "Accord franco-algérien de 1968",
+        icon: "treaty",
+        question:
+          "Ressortissant algérien : quelles règles de l'accord de 1968 s'appliquent à mon certificat de résidence ?",
+        nationality: "algerian",
       },
     ],
     kindLabels: {
@@ -138,83 +382,245 @@ export const COPY: Record<Lang, Copy> = {
       abstain: "Aucune source officielle trouvée",
     },
     governingAgreement: "Accord franco-algérien du 27 décembre 1968",
-    sourcesHeading: "Sources officielles citées",
+    governingAgreements: {
+      algerian_1968: "Accord franco-algérien du 27 décembre 1968",
+      tunisian_1988: "Accord franco-tunisien du 17 mars 1988",
+      moroccan_1987: "Accord franco-marocain du 9 octobre 1987",
+    },
+    sourcesHeading: "Sources",
+    answerHeading: "Réponse",
+    relatedHeading: "Questions de suivi",
+    showAllSources: (count) => `Voir les ${count} sources`,
+    hideSources: "Masquer le détail des sources",
+    copyAnswer: "Copier",
+    copied: "Copié",
+    verifiedRuleBadge: "Règle vérifiée",
     inForceOn: "En vigueur au",
     checkedAt: "Vérifiée le",
     sourceTypes: {
-      law: "Loi (CESEDA)",
-      treaty: "Accord international",
-      fact_sheet: "Fiche Service-Public",
+      law: "Code / Loi",
+      treaty: "Accord bilatéral",
+      fact_sheet: "Service-Public",
       case_law: "Jurisprudence",
       prefecture: "Préfecture",
+      tool: "API officielle",
+      eu_directive: "Directive UE",
+      circular: "Circulaire",
+      collective_agreement: "Convention collective",
     },
     secondaryBadge: "Source secondaire",
     noticesHeading: "Mentions importantes",
+    handoffLinksHeading: "Ressources officielles et aide juridique",
+    fallbackFollowUps: {
+      arriving: [
+        "Que se passe-t-il si le VLS-TS n'est pas validé dans les délais ?",
+        "Comment demander une première carte de séjour avant l'expiration du visa ?",
+        "Un étudiant peut-il travailler dès la validation de son VLS-TS ?",
+      ],
+      renewing: [
+        "Quelles sont les conditions pour obtenir une carte de séjour pluriannuelle étudiant ?",
+        "Quand faut-il déposer la demande de renouvellement en ligne ?",
+        "Quels justificatifs de ressources sont acceptés pour le renouvellement ?",
+      ],
+      working: [
+        "Une autorisation de travail est-elle nécessaire pour un étudiant ?",
+        "Qu'est-ce qui change pour un étudiant de nationalité algérienne ?",
+        "Les stages obligatoires comptent-ils dans le temps de travail étudiant ?",
+      ],
+      finishing: [
+        "Quels diplômes donnent droit à la carte recherche d'emploi ou création d'entreprise ?",
+        "Peut-on travailler à temps plein avec une carte RECE ?",
+        "La carte RECE existe-t-elle pour les ressortissants algériens ?",
+      ],
+      job_offer: [
+        "Comment passer d'un titre étudiant à un titre salarié après une promesse d'embauche ?",
+        "Quelles sont les conditions du passeport talent salarié qualifié ?",
+        "L'employeur doit-il demander une autorisation de travail ?",
+      ],
+      settling: [
+        "Quelles sont les conditions d'accès à une carte de séjour pluriannuelle salarié ?",
+        "Comment fonctionne le certificat de résidence algérien de longue durée ?",
+        "Quelles démarches faire en cas de changement d'employeur ?",
+      ],
+      default: [
+        "Quels documents fournir pour le renouvellement d'un titre étudiant ?",
+        "Un étudiant étranger peut-il travailler pendant ses études ?",
+        "Quelles règles s'appliquent aux étudiants de nationalité algérienne ?",
+      ],
+    },
     errors: {
       tooShort: "Veuillez saisir une question d’au moins 5 caractères (maximum 1 000).",
       rateLimited: (retryHint) =>
         `Limite quotidienne atteinte pour aujourd’hui. Vous pourrez poser de nouvelles questions ${retryHint}.`,
       spendCap:
         "Le plafond mensuel d’utilisation du service est atteint. Le service reprendra le mois prochain.",
+      upstreamUnavailable:
+        "Le service d’analyse est temporairement indisponible. Réessayez dans quelques secondes.",
       unreachable:
         "Le serveur est temporairement injoignable (il est peut-être en cours de réveil). Réessayez dans quelques secondes.",
       generic: "Une erreur est survenue lors du traitement de votre question. Veuillez réessayer.",
       retryButton: "Réessayer",
     },
     licenceFooter:
-      "Sources publiques sous Licence Ouverte 2.0 : Service-Public.gouv.fr / DILA et Légifrance / DILA.",
+      "Sources publiques sous Licence Ouverte 2.0 : Service-Public.gouv.fr / DILA, Légifrance / DILA et Annuaire de l'administration / DILA.",
+    licenceFooterCompact: "Service-Public · Légifrance / DILA · Licence Ouverte 2.0",
+    metricsLabel: "Métriques",
+    cityLabel: "Ville",
+    cityPlaceholder: "Ville ou code postal…",
+    cityHint:
+      "Optionnel : affiche la préfecture ou sous-préfecture compétente (adresse, horaires, lien de rendez-vous).",
+    cityClear: "Effacer la ville",
+    cityNoResults: "Aucune commune trouvée",
+    citySearching: "Recherche…",
+    localOfficeHeading: "Votre préfecture compétente",
+    officeTypes: {
+      prefecture: "Préfecture",
+      sous_prefecture: "Sous-préfecture",
+      prefecture_police: "Préfecture de police",
+    },
+    officeAppointment: "Prendre rendez-vous",
+    officeWebsite: "Site officiel",
+    officeServicePublic: "Fiche Annuaire Service-Public",
+    officeFallbackLabel: "Préfecture de département",
+    officeAttribution: "Source : API Géo & Annuaire de l'administration / DILA (Licence Ouverte 2.0)",
+    showOfficeDetails: "Afficher la préfecture",
+    hideOfficeDetails: "Masquer",
+    nextStepPickCity: "Choisir ma ville",
+    missingContextHeading: "Préciser votre situation",
+    missingContextHint:
+      "Sélectionnez une ou plusieurs informations, puis relancez la même question pour une réponse ciblée.",
+    rerunButton: "Relancer la question",
+    permitTypeLabel: "Type de titre",
+    permitTypeAny: "Peu importe",
+    permitTypeOptions: {
+      student: "Étudiant",
+      employee: "Salarié",
+      pluriannual: "Pluriannuel",
+      visitor: "Visiteur",
+      private_family: "Vie privée et familiale",
+      receipt: "Récépissé",
+      other: "Autre",
+    },
   },
   en: {
-    heroTitle: "French student residence permit rules, cited at article level.",
+    heroTitle: "Where should we start?",
+    heroCaption: "CESEDA · Service-Public · bilateral treaties",
     tagline:
-      "Grounded strictly in CESEDA, Service-Public.gouv.fr, and the Franco-Algerian Agreement of 27 December 1968 — general information, never legal advice.",
-    trustPoints: [
-      "Official sources only",
-      "Article-level citations",
-      "No account · zero stored queries",
-    ],
-    privacyNote: "No account required. Your questions are never stored or logged.",
-    questionLabel: "Your question",
-    questionPlaceholder:
-      "e.g. What documents are required to renew a student residence permit?",
-    nationalityLabel: "Regime / nationality",
-    nationalityOptions: {
-      unknown: "Not specified",
-      other: "Non-EU/EEA (CESEDA)",
-      algerian: "Algerian (1968 Agreement)",
+      "Sourced answers on French residence permits and work authorisation, cited at article level.",
+    newThread: "New thread",
+    sessionThreads: "Session threads",
+    sessionPrivacyHint: "History stored locally in your browser · nothing sent to the server",
+    emptyThreads: "Your threads from this session will appear here.",
+    sections: {
+      history: "History",
+      historyCount: (count) => `${count} thread${count > 1 ? "s" : ""}`,
     },
-    stageLabel: "Journey stage",
-    stageAny: "All",
+    contextHeading: "Context",
+    deleteThread: "Delete thread",
+    questionPlaceholder: "Ask a question…",
+    followUpPlaceholder: "Ask a follow-up…",
+    contextTriggerLabel: "Set your context",
+    nationalityLabel: "Nationality",
+    nationalityHint:
+      "Algeria, Tunisia and Morocco have bilateral agreements (1968, 1988, 1987) that override the CESEDA in whole or in part; other nationalities follow the general rules.",
+    nationalityOptions: {
+      unknown: "Not specified (auto)",
+      algerian: "Algerian (1968 Agreement)",
+      tunisian: "Tunisian (1988 Agreement)",
+      moroccan: "Moroccan (1987 Agreement)",
+      other: "Other non-EU/EEA (CESEDA)",
+    },
+    nationalityShort: {
+      unknown: "Nationality: Auto",
+      algerian: "Algerian · 1968 Agreement",
+      tunisian: "Tunisian · 1988 Agreement",
+      moroccan: "Moroccan · 1987 Agreement",
+      other: "CESEDA",
+    },
+    langFallbackNotice:
+      "Prompt language not detected — answering in English by default. PermiPath supports French and English: ask in either language or change the default with the FR / EN switch at the top right.",
+    stageLabel: "Stage",
+    stageAny: "All stages",
     stages: {
-      arriving: "Arriving (VLS-TS)",
+      arriving: "Arrival & first permit",
       renewing: "Renewing",
       working: "Working",
       finishing: "Finishing (RECE)",
       job_offer: "Change of status",
       settling: "Long term",
     },
-    askButton: "Get sourced answer",
-    askingButton: "Searching sources…",
-    clearButton: "New question",
-    loadingMessage: "Searching official sources (Légifrance, Service-Public.gouv.fr)…",
-    examplesLabel: "Example questions",
+    modelLabel: "Model",
+    modelHint:
+      "Both models run on Mistral's EU API. DeepSeek Flash is ~5× cheaper per question.",
+    modelOptions: {
+      "zai-glm-5-3": "GLM 5.3 (default · EU)",
+      "deepseek-v4-1-flash-1017": "DeepSeek Flash (EU · eco)",
+    },
+    modelShortOptions: {
+      "zai-glm-5-3": "GLM 5.3",
+      "deepseek-v4-1-flash-1017": "DeepSeek Flash",
+    },
+    modelDescriptions: {
+      "zai-glm-5-3": "Default · highest accuracy · EU",
+      "deepseek-v4-1-flash-1017": "Fast · ~5× cheaper · EU",
+    },
+    modelWhy: "Why",
+    modelWhyTitle: "View model benchmark on /metrics",
+    modelWhyLabel: "Why these models?",
+    askButton: "Ask",
+    askingButton: "Searching…",
+    loadingSteps: [
+      "Checking legal scope and applicable regime",
+      "Searching Légifrance and Service-Public.gouv.fr",
+      "Verifying article citations and official figures",
+    ],
+    loadingSlowNote: "Cross-checking article-level citations…",
+    examplesLabel: "Try asking",
     examples: [
       {
-        question: "What documents are required to renew a student residence permit?",
-        stage: "renewing",
+        category: "Work & talent",
+        short: "Switch from student to salaried",
+        icon: "briefcase",
+        question:
+          "I have a job offer in Lyon — how do I switch from a student permit to salaried status?",
+        stage: "job_offer",
       },
       {
-        question: "Can an international student work while studying in France?",
-        stage: "working",
+        category: "Private & family life",
+        short: "Private & family life permit",
+        icon: "family",
+        question:
+          "What are the conditions for a private and family life permit as the spouse of a French national?",
       },
       {
-        question: "Can an Algerian student work while studying in France?",
-        nationality: "algerian",
-        stage: "working",
+        category: "Naturalisation",
+        short: "Naturalisation by decree",
+        icon: "scale",
+        question: "What are the conditions for naturalisation by decree?",
+        stage: "settling",
       },
       {
-        question: "How can I apply for the job-search / business-creation permit after a master's degree?",
+        category: "Long-term residence",
+        short: "Long-term residence card",
+        icon: "residence",
+        question: "What are the conditions for the EU long-term resident card?",
+        stage: "settling",
+      },
+      {
+        category: "After graduation",
+        short: "RECE job-search permit",
+        icon: "graduation",
+        question:
+          "How do I get the job-search / business-creation (RECE) permit after a master's degree?",
         stage: "finishing",
+      },
+      {
+        category: "Bilateral agreement",
+        short: "1968 Franco-Algerian agreement",
+        icon: "treaty",
+        question:
+          "As an Algerian national, which rules of the 1968 Agreement apply to my residence certificate?",
+        nationality: "algerian",
       },
     ],
     kindLabels: {
@@ -224,31 +630,125 @@ export const COPY: Record<Lang, Copy> = {
       abstain: "No official source found",
     },
     governingAgreement: "Franco-Algerian Agreement of 27 December 1968",
-    sourcesHeading: "Official sources cited",
+    governingAgreements: {
+      algerian_1968: "Franco-Algerian Agreement of 27 December 1968",
+      tunisian_1988: "Franco-Tunisian Agreement of 17 March 1988",
+      moroccan_1987: "Franco-Moroccan Agreement of 9 October 1987",
+    },
+    sourcesHeading: "Sources",
+    answerHeading: "Answer",
+    relatedHeading: "Related",
+    showAllSources: (count) => `View all ${count} sources`,
+    hideSources: "Hide full source details",
+    copyAnswer: "Copy",
+    copied: "Copied",
+    verifiedRuleBadge: "Verified rule",
     inForceOn: "In force on",
-    checkedAt: "Last checked",
+    checkedAt: "Checked",
     sourceTypes: {
-      law: "Law (CESEDA)",
-      treaty: "Treaty",
-      fact_sheet: "Service-Public sheet",
+      law: "French Code",
+      treaty: "Bilateral treaty",
+      fact_sheet: "Service-Public",
       case_law: "Case law",
       prefecture: "Prefecture",
+      tool: "Official API",
+      eu_directive: "EU Directive",
+      circular: "Circular",
+      collective_agreement: "Collective agreement",
     },
     secondaryBadge: "Secondary source",
     noticesHeading: "Important notices",
+    handoffLinksHeading: "Official resources and legal aid",
+    fallbackFollowUps: {
+      arriving: [
+        "What happens if a student VLS-TS is not validated on time?",
+        "How do I apply for my first residence card before my visa expires?",
+        "Can I work once my VLS-TS is validated?",
+      ],
+      renewing: [
+        "What are the requirements for a multi-year student residence permit?",
+        "When should I submit my student permit renewal online?",
+        "What proofs of financial resources are accepted for renewal?",
+      ],
+      working: [
+        "Does an international student need a work authorisation?",
+        "How do work rules differ for Algerian students?",
+        "Do mandatory internships count toward student working hours?",
+      ],
+      finishing: [
+        "Which degrees qualify for the job-search / business-creation (RECE) permit?",
+        "Can I work full-time on a RECE permit?",
+        "Does the RECE permit apply to Algerian nationals?",
+      ],
+      job_offer: [
+        "How do I switch from a student permit to an employee (salarié) permit?",
+        "What are the conditions for the Talent – Qualified Employee permit?",
+        "Does the employer need to request a work authorisation?",
+      ],
+      settling: [
+        "How does a multi-year employee residence permit work?",
+        "What long-term residence certificates exist for Algerian nationals?",
+        "What happens if I change employers?",
+      ],
+      default: [
+        "What documents are required to renew a student residence permit?",
+        "Can an international student work while studying in France?",
+        "How do rules differ for Algerian nationals?",
+      ],
+    },
     errors: {
       tooShort: "Please enter a question between 5 and 1,000 characters.",
       rateLimited: (retryHint) =>
         `Daily question limit reached. You can ask more questions ${retryHint}.`,
       spendCap:
         "The service's monthly usage cap has been reached. It will resume next month.",
+      upstreamUnavailable:
+        "The upstream model or database is temporarily unavailable. Please retry in a few seconds.",
       unreachable:
         "The API is temporarily unreachable (it may be waking up). Please retry in a few seconds.",
       generic: "Something went wrong while answering your question. Please try again.",
       retryButton: "Retry",
     },
     licenceFooter:
-      "Public sources under Licence Ouverte 2.0: Service-Public.gouv.fr / DILA and Légifrance / DILA.",
+      "Public sources under Licence Ouverte 2.0: Service-Public.gouv.fr / DILA, Légifrance / DILA, and Annuaire de l'administration / DILA.",
+    licenceFooterCompact: "Service-Public · Légifrance / DILA · Licence Ouverte 2.0",
+    metricsLabel: "Metrics",
+    cityLabel: "City",
+    cityPlaceholder: "City or postal code…",
+    cityHint:
+      "Optional: displays your competent prefecture or sub-prefecture (address, hours, appointment link).",
+    cityClear: "Clear city",
+    cityNoResults: "No commune found",
+    citySearching: "Searching…",
+    localOfficeHeading: "Your competent prefecture",
+    officeTypes: {
+      prefecture: "Prefecture",
+      sous_prefecture: "Sub-prefecture",
+      prefecture_police: "Prefecture of Police",
+    },
+    officeAppointment: "Book appointment",
+    officeWebsite: "Official website",
+    officeServicePublic: "Service-Public Directory",
+    officeFallbackLabel: "Departmental prefecture",
+    officeAttribution: "Source: API Géo & Annuaire de l'administration / DILA (Licence Ouverte 2.0)",
+    showOfficeDetails: "Show prefecture details",
+    hideOfficeDetails: "Hide",
+    nextStepPickCity: "Pick my city",
+    missingContextHeading: "Refine your situation",
+    missingContextHint:
+      "Pick one or more details, then re-run the same question for a targeted answer.",
+    rerunButton: "Re-run the question",
+    permitTypeLabel: "Permit type",
+    permitTypeAny: "Any",
+    permitTypeOptions: {
+      student: "Student",
+      employee: "Employee",
+      pluriannual: "Multi-year",
+      visitor: "Visitor",
+      private_family: "Private and family life",
+      receipt: "Receipt",
+      other: "Other",
+    },
   },
 };
 
