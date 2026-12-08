@@ -40,6 +40,10 @@ Fields (all optional; use null when not explicitly stated):
   when `<user_question>` is not in French OR is a short follow-up that depends on
   `<conversation_history>`; return null when `<user_question>` is already a standalone French
   question. Never invent facts not stated; only translate and resolve references.
+- `domain`: the content domain of the question — "immigration" (residence permits, work
+  authorisation, free movement), "labor" (employment contract, working time, salary), or
+  "civil_status" (nationality, naturalisation, marriage, birth). Only when clearly stated or
+  directly implied by the wording (e.g. "naturalisation" -> "civil_status"); null when unclear.
 - `intent_topic`: "rights" when the question asks about permit eligibility, substantive
   conditions, required residence/marriage durations, work rights, or which text (bilateral
   agreement vs CESEDA) applies; "procedure" ONLY when it asks about administrative filing

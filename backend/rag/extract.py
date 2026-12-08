@@ -74,6 +74,15 @@ class ExtractedIntent(BaseModel):
             "legal/Service-Public retrieval."
         ),
     )
+    domain: Literal["immigration", "labor", "civil_status"] | None = Field(
+        default=None,
+        description=(
+            'Content domain of the question: "immigration" (residence permits, work '
+            'authorisation, free movement), "labor" (employment contract, working time, '
+            'salary), "civil_status" (nationality, naturalisation, marriage, birth). '
+            "Only when clearly stated or directly implied by the wording; null when unclear."
+        ),
+    )
     intent_topic: Literal["rights", "procedure"] | None = Field(
         default=None,
         description=(
