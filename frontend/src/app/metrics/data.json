@@ -6,7 +6,7 @@
     "verified_items": 56
   },
   "corpus": {
-    "chunks": 1315,
+    "chunks": 1511,
     "verified_rules": 55,
     "v1_verified_items": 33,
     "v2_verified_items": 50,
@@ -23,7 +23,7 @@
       "production": true,
       "items": 50,
       "items_scored": 42,
-      "chunks": 1315,
+      "chunks": 1511,
       "recall_at_5": 0.726,
       "recall_at_10": 0.813,
       "mrr": 0.763,
@@ -81,36 +81,36 @@
   ],
   "agent": [
     {
-      "id": "v3-agent-jev-triage-only",
+      "id": "v3-agent-jev-triage-final",
       "step": "Production",
-      "label_fr": "Agent bout en bout, deepseek-flash + triage Jev (reranker off) · golden_v3 56 q.",
-      "label_en": "End-to-end agent, deepseek-flash + Jev triage (reranker off) · golden_v3 56",
-      "report": "current/2026-12-08-v3-ablation-jev-triage-only.json",
+      "label_fr": "Agent bout en bout, deepseek-flash + triage Jev (reranker off) + juge mistral-large-4-0 · golden_v3 56 q.",
+      "label_en": "End-to-end agent, deepseek-flash + Jev triage (reranker off) + mistral-large-4-0 judge · golden_v3 56",
+      "report": "current/2026-12-08-v3-final-ship.json",
       "date": "2026-12-08",
       "production": true,
       "eval_only": false,
       "model": "deepseek-flash",
       "prompt": "answer",
-      "judge_model": "deepseek-flash",
+      "judge_model": "mistral-large-4-0",
       "items": 56,
-      "prompt_tokens": 340569,
-      "completion_tokens": 179678,
-      "embedding_tokens": 3346,
-      "behaviour_accuracy": 0.982,
-      "expected_source_cited": 0.958,
-      "citation_precision": 0.487,
-      "key_fact_figure_recall": 0.788,
+      "prompt_tokens": 334075,
+      "completion_tokens": 185525,
+      "embedding_tokens": 3319,
+      "behaviour_accuracy": 0.964,
+      "expected_source_cited": 1.0,
+      "citation_precision": 0.513,
+      "key_fact_figure_recall": 0.772,
       "follow_up_voice": 1.0,
       "items_citing_rules": 8,
-      "removed_sentence_rate": 0.005,
-      "faithfulness": 0.891,
-      "sentences_supported": 327,
-      "sentences_judged": 367,
-      "items_with_unsupported": 21,
-      "items_judged": 47,
-      "latency_ms_p50": 11928.4,
-      "latency_ms_p95": 45002.6,
-      "judge_completion_tokens": 246055,
+      "removed_sentence_rate": 0.003,
+      "faithfulness": 0.935,
+      "sentences_supported": 348,
+      "sentences_judged": 372,
+      "items_with_unsupported": 18,
+      "items_judged": 46,
+      "latency_ms_p50": 12609.6,
+      "latency_ms_p95": 36426.5,
+      "judge_completion_tokens": 164099,
       "by_category": {
         "adversarial": {
           "items": 8,
@@ -121,26 +121,26 @@
         "core": {
           "items": 16,
           "behaviour_accuracy": 0.938,
-          "expected_source_cited": 0.938,
-          "faithfulness": 0.942
+          "expected_source_cited": 1.0,
+          "faithfulness": 0.927
         },
         "expanded_immigration": {
           "items": 12,
           "behaviour_accuracy": 1.0,
-          "expected_source_cited": 0.917,
-          "faithfulness": 0.89
+          "expected_source_cited": 1.0,
+          "faithfulness": 0.944
         },
         "multi_regime": {
           "items": 11,
-          "behaviour_accuracy": 1.0,
+          "behaviour_accuracy": 0.909,
           "expected_source_cited": 1.0,
-          "faithfulness": 0.833
+          "faithfulness": 0.898
         },
         "tool_verification": {
           "items": 9,
           "behaviour_accuracy": 1.0,
           "expected_source_cited": 1.0,
-          "faithfulness": 0.884
+          "faithfulness": 1.0
         }
       }
     },

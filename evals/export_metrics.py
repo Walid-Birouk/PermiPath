@@ -20,9 +20,10 @@ from ingestion.rules import load_rules_file
 RESULTS_DIR = REPO_ROOT / "evals" / "results"
 DEFAULT_OUT = REPO_ROOT / "frontend" / "src" / "app" / "metrics" / "data.json"
 EXPORT_SCHEMA = "permipath.public-metrics.v1"
-CHUNKS_FALLBACK_REPORT = "current/2026-12-06-vector.json"
+CHUNKS_FALLBACK_REPORT = "current/2026-12-08-vector.json"
 """Sibling report holding the corpus chunk count when a retrieval report does not embed it
-(the hybrid-precedence report records its pipeline config only, not the corpus)."""
+(the hybrid-precedence report records its pipeline config only, not the corpus). Refreshed
+after the Step B ingestion (D-037): 1,511 chunks."""
 
 
 @dataclass(frozen=True)
@@ -49,11 +50,11 @@ RETRIEVAL_MILESTONES: tuple[Milestone, ...] = (
 
 AGENT_MILESTONES: tuple[Milestone, ...] = (
     Milestone(
-        id="v3-agent-jev-triage-only",
+        id="v3-agent-jev-triage-final",
         step="Production",
-        label_fr="Agent bout en bout, deepseek-flash + triage Jev (reranker off) · golden_v3 56 q.",
-        label_en="End-to-end agent, deepseek-flash + Jev triage (reranker off) · golden_v3 56",
-        report="current/2026-12-08-v3-ablation-jev-triage-only.json",
+        label_fr="Agent bout en bout, deepseek-flash + triage Jev (reranker off) + juge mistral-large-4-0 · golden_v3 56 q.",
+        label_en="End-to-end agent, deepseek-flash + Jev triage (reranker off) + mistral-large-4-0 judge · golden_v3 56",
+        report="current/2026-12-08-v3-final-ship.json",
         production=True,
     ),
     Milestone(
