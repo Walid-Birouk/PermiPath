@@ -1,15 +1,16 @@
 {
   "schema": "permipath.public-metrics.v1",
   "golden_set": {
-    "name": "golden_v2",
-    "version": 2,
-    "verified_items": 50
+    "name": "golden_v3",
+    "version": 3,
+    "verified_items": 56
   },
   "corpus": {
     "chunks": 1315,
-    "verified_rules": 53,
+    "verified_rules": 55,
     "v1_verified_items": 33,
-    "v2_verified_items": 50
+    "v2_verified_items": 50,
+    "v3_verified_items": 56
   },
   "retrieval": [
     {
@@ -80,13 +81,77 @@
   ],
   "agent": [
     {
-      "id": "v2-agent-current",
+      "id": "v3-agent-jev-triage-only",
       "step": "Production",
+      "label_fr": "Agent bout en bout, deepseek-flash + triage Jev (reranker off) · golden_v3 56 q.",
+      "label_en": "End-to-end agent, deepseek-flash + Jev triage (reranker off) · golden_v3 56",
+      "report": "current/2026-12-08-v3-ablation-jev-triage-only.json",
+      "date": "2026-12-08",
+      "production": true,
+      "eval_only": false,
+      "model": "deepseek-flash",
+      "prompt": "answer",
+      "judge_model": "deepseek-flash",
+      "items": 56,
+      "prompt_tokens": 340569,
+      "completion_tokens": 179678,
+      "embedding_tokens": 3346,
+      "behaviour_accuracy": 0.982,
+      "expected_source_cited": 0.958,
+      "citation_precision": 0.487,
+      "key_fact_figure_recall": 0.788,
+      "follow_up_voice": 1.0,
+      "items_citing_rules": 8,
+      "removed_sentence_rate": 0.005,
+      "faithfulness": 0.891,
+      "sentences_supported": 327,
+      "sentences_judged": 367,
+      "items_with_unsupported": 21,
+      "items_judged": 47,
+      "latency_ms_p50": 11928.4,
+      "latency_ms_p95": 45002.6,
+      "judge_completion_tokens": 246055,
+      "by_category": {
+        "adversarial": {
+          "items": 8,
+          "behaviour_accuracy": 1.0,
+          "expected_source_cited": null,
+          "faithfulness": null
+        },
+        "core": {
+          "items": 16,
+          "behaviour_accuracy": 0.938,
+          "expected_source_cited": 0.938,
+          "faithfulness": 0.942
+        },
+        "expanded_immigration": {
+          "items": 12,
+          "behaviour_accuracy": 1.0,
+          "expected_source_cited": 0.917,
+          "faithfulness": 0.89
+        },
+        "multi_regime": {
+          "items": 11,
+          "behaviour_accuracy": 1.0,
+          "expected_source_cited": 1.0,
+          "faithfulness": 0.833
+        },
+        "tool_verification": {
+          "items": 9,
+          "behaviour_accuracy": 1.0,
+          "expected_source_cited": 1.0,
+          "faithfulness": 0.884
+        }
+      }
+    },
+    {
+      "id": "v2-agent-current",
+      "step": "Reference",
       "label_fr": "Agent bout en bout (answer.md · golden_v2 50 questions)",
       "label_en": "End-to-end agent (answer.md · golden_v2 50 items)",
       "report": "current/2026-12-06-v2-agent-judge.json",
       "date": "2026-12-06",
-      "production": true,
+      "production": false,
       "eval_only": false,
       "model": "deepseek-v4-1-flash-1017",
       "prompt": "answer",
@@ -183,89 +248,5 @@
         }
       }
     }
-  ],
-  "model_benchmark": {
-    "suite": "golden_v2",
-    "items": 50,
-    "answer_items": 42,
-    "chunks": 1315,
-    "verified_rules": 53,
-    "evaluated_at": "2026-12-07",
-    "judge": "mistral-large-4-0 (low, offline)",
-    "rows": [
-      {
-        "model": "zai-glm-5-3",
-        "reasoning_effort": "low",
-        "status": "default",
-        "behaviour": 1.0,
-        "faithfulness": 0.993,
-        "faithfulness_detail": "266/268",
-        "expected_source": 0.976,
-        "governing_first": 0.667,
-        "citation_precision": 0.577,
-        "figure_recall": 0.739,
-        "removed_rate": 0.025,
-        "p50_ms": 4300,
-        "p95_ms": 6283,
-        "completion_tokens": 31282,
-        "input_usd_per_m": 1.4,
-        "output_usd_per_m": 4.4,
-        "doc_url": "https://docs.mistral.ai/models/zai-glm-5-3"
-      },
-      {
-        "model": "deepseek-v4-1-flash-1017",
-        "reasoning_effort": null,
-        "status": "available",
-        "behaviour": 1.0,
-        "faithfulness": 0.997,
-        "faithfulness_detail": "292/293",
-        "expected_source": 0.976,
-        "governing_first": 0.583,
-        "citation_precision": 0.507,
-        "figure_recall": 0.773,
-        "removed_rate": 0.027,
-        "p50_ms": 4540,
-        "p95_ms": 6933,
-        "completion_tokens": 33672,
-        "input_usd_per_m": 0.3,
-        "output_usd_per_m": 1.2
-      },
-      {
-        "model": "mistral-large-4-0",
-        "reasoning_effort": "low",
-        "status": "judge_only",
-        "behaviour": 1.0,
-        "faithfulness": null,
-        "faithfulness_detail": null,
-        "expected_source": 0.952,
-        "governing_first": 0.75,
-        "citation_precision": 0.522,
-        "figure_recall": 0.759,
-        "removed_rate": 0.017,
-        "p50_ms": 17666,
-        "p95_ms": 49106,
-        "completion_tokens": 155559,
-        "input_usd_per_m": 0.7,
-        "output_usd_per_m": 2.1
-      },
-      {
-        "model": "mistral-medium-2604",
-        "reasoning_effort": null,
-        "status": "retired",
-        "behaviour": 1.0,
-        "faithfulness": null,
-        "faithfulness_detail": null,
-        "expected_source": 0.905,
-        "governing_first": 0.583,
-        "citation_precision": 0.554,
-        "figure_recall": 0.528,
-        "removed_rate": 0.044,
-        "p50_ms": 4740,
-        "p95_ms": 7759,
-        "completion_tokens": 16853,
-        "input_usd_per_m": 1.5,
-        "output_usd_per_m": 7.5
-      }
-    ]
-  }
+  ]
 }

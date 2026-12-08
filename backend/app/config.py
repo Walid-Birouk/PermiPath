@@ -30,11 +30,16 @@ class Settings(BaseSettings):
     never be used."""
     typesafe_api_key: SecretStr | None = None
     """TypeSafe (Jev System One) API key. When set, `rag.jev_router.enabled()` is True and the
-    router, reranker and dual-regime retrieval activate (D-040). Loaded from `.env` via
-    pydantic-settings — no manual shell export needed."""
+    router (triage + dual-regime retrieval) activates (D-040); the post-retrieval Score
+    reranker additionally needs `jev_rerank_enabled` (D-040 addendum, off by default).
+    Loaded from `.env` via pydantic-settings — no manual shell export needed."""
     jev_router_disabled: bool = False
     """Set `JEV_ROUTER_DISABLED=1` to force-disable the Jev router even when a key is present
     (unit tests, debugging)."""
+    jev_rerank_enabled: bool = False
+    """Opt-in for the post-retrieval Jev `Score` reranker (D-040 addendum): OFF by default —
+    set `JEV_RERANK_ENABLED=1` to re-enable chunk pruning after fusion. Upfront triage
+    (route, handoff override, extract skip) stays active whenever the router is enabled."""
     extractor_model: str = "mistral-small-2506"
     """EU-hosted Mistral model for the silent intent extractor (D-026); cheap and fast by design."""
     context_model: str = "mistral-small-2506"

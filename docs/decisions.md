@@ -1251,6 +1251,49 @@ while preserving `right_source_wins 11/12` and `golden` v1 `7/7` (`recall@10 0.8
 
 **Consequences.** See `evals/results/current/` benchmark diff vs `2026-12-08-v3-agent-judge.json` on branch `step-9-jev-control-loop`.
 
+### D-040 addendum - `Score` reranker disabled by default; upfront triage retained (2026-12-08)
+
+**A/B ablation.** golden_v3 (56 verified items), `deepseek-flash` answerer + `deepseek-flash`
+judge, same commit and DB: `evals/results/current/2026-12-08-v3-ablation-jev-off.json` vs
+`2026-12-08-v3-ablation-jev-on.json` (Jev FULL = triage + reranker). Jev OFF → Jev FULL:
+
+| metric | Jev OFF | Jev FULL | delta |
+|---|---|---|---|
+| governing_source_cited_first | 0.929 | 0.786 | **-0.143** |
+| key_fact_figure_recall | 0.820 | 0.738 | **-0.082** |
+| expected_source_cited | 0.979 | 0.936 | -0.043 |
+| behaviour_accuracy | 1.000 | 0.964 | -0.036 |
+| removed_sentence_rate | 0.003 | 0.020 | +0.017 |
+| faithfulness | 0.904 | 0.915 | +0.011 |
+| citation_precision | 0.499 | 0.506 | +0.007 |
+| extract_skipped_rate | 0.000 | 0.304 | +0.304 |
+
+Pruning inside the top-20 drops governing treaty chunks that hybrid BM25 + vector +
+`precedence.order` would have ranked first, which is exactly what
+`governing_source_cited_first` (-0.143) and `key_fact_figure_recall` (-0.082) measure. The
+upfront triage half is a pure win on the messy slice (`2026-12-08-messy-triage-jev-{off,on}.json`,
+10 items): handoff accuracy 0.500 → 1.000 (**+0.500**), and on golden_v3 30% of items skip
+the `mistral-small-2506` extract call (`extract_skipped_rate` 0.304).
+
+**Decision.**
+
+1. The post-retrieval `Score` reranker is now **opt-in**: `JEV_RERANK_ENABLED=1` re-enables it;
+   unset/`0` (the default) bypasses `_apply_reranker` in `backend/rag/graph.py` and makes
+   `rerank_chunks` (`backend/rag/jev_router.py`) return chunks unchanged without any Jev call.
+   The bounded 1-retry evidence gate fires only when the reranker is on. Hybrid BM25 + vector
+   + `precedence.order` (re-applied after the dual-regime merge) is therefore untouched, and
+   `reranker_kept_count` equals the full chunk count when the reranker is off.
+2. **Upfront triage stays active whenever `jev_router.enabled()` is True**: `route`,
+   `handoff_override` (strict 0.85 Noul gate), extract-skip (`EXTRACT_SKIP_THRESHOLD`), dual-
+   regime soft union, and lazy-prompt clarify routing are unchanged.
+3. Setting added: `jev_rerank_enabled` in `backend/app/config.py` (default False, `.env` via
+   `JEV_RERANK_ENABLED`, documented in `.env.example`).
+
+**Verification.** Re-run with the reranker off (`JEV_ROUTER_DISABLED=0`, default flag):
+`evals/results/current/2026-12-08-v3-ablation-jev-triage-only.json` — 3-way comparison
+Jev OFF vs Jev FULL vs Jev triage-only is in the commit message; `/metrics` refreshed via
+`evals.export_metrics`.
+
 
 ## D-041 - DeepSeek (CN, direct API) as default answerer, `GET /models` catalog with EU/CN region badges (2026-12-08)
 
