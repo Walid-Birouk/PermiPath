@@ -26,6 +26,7 @@ import {
   type EligibilityResponse,
   type Lang,
 } from "../../lib/eligibility";
+import { safeHref } from "../../lib/safe-href";
 import { CHECK_COPY, permitLabel } from "./check-i18n";
 
 const BLUE = "#1A56DB";
@@ -348,9 +349,13 @@ function PdfDocument({ response, lang }: { response: EligibilityResponse; lang: 
               {" — "}
               {c.title} ({copy.inForceDate} {c.in_force_date})
             </Text>
-            <Link src={c.url} style={styles.url}>
-              {c.url}
-            </Link>
+            {safeHref(c.url) ? (
+              <Link src={c.url} style={styles.url}>
+                {c.url}
+              </Link>
+            ) : (
+              <Text style={styles.url}>{c.url}</Text>
+            )}
           </View>
         ))}
 

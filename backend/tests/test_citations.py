@@ -115,8 +115,31 @@ def test_number_words_in_sources_support_digits_but_not_other_figures() -> None:
     assert len(kept.kept) == 2
     dropped = check([S("La durée ne peut excéder 18 mois.", "law")], chunks)
     assert dropped.dropped[0].reason == "figure_not_in_source"
-    # Words in the sentence are not figures: the check reads digits written by the model.
+    # Words in the sentence are not figures by default: `figures()` reads digits; the
+    # `check` sentence side opts into French number words (`number_words=True`).
     assert figures("douze mois") == set()
+
+
+def test_french_word_figure_in_sentence_is_checked_against_sources() -> None:
+    """A spelled-out French figure in a generated sentence passes only when a cited
+    source states it — as words or as the matching digits (both sides read number words)."""
+    word_form = check(
+        [S("La durée est de douze mois.", "s")], {"s": "une durée fictive de douze mois"}
+    )
+    assert word_form.dropped == []
+    assert len(word_form.kept) == 1
+    digits = check([S("La durée est de douze mois.", "s")], {"s": "une durée fictive de 12 mois"})
+    assert digits.dropped == []
+    assert len(digits.kept) == 1
+
+
+def test_french_word_figure_absent_from_sources_drops_the_sentence() -> None:
+    """A spelled-out French figure no retrieved source states (in any form) drops the
+    sentence with figure_not_in_source."""
+    result = check([S("La durée est de douze mois.", "s")], {"s": "un délai fictif de 18 mois"})
+    assert result.kept == []
+    assert result.dropped[0].reason == "figure_not_in_source"
+    assert result.dropped[0].detail == "12"
 
 
 def test_articles_and_neuf_are_not_numbers() -> None:

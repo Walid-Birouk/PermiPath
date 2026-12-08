@@ -710,7 +710,10 @@ def build_graph(deps: Deps) -> Any:
 
         When Jev is active and its `needs_slot_extraction` Noul is below `EXTRACT_SKIP_THRESHOLD`
         and no explicit tool-triggering request fields are set, the `mistral-small-2506` extract
-        LLM call is skipped entirely to cut p50 latency and token spend (D-040).
+        LLM call is skipped entirely to cut p50 latency and token spend (D-040). The skip never
+        fires for English questions or multi-turn follow-ups: `search_query_fr` (the standalone
+        French retrieval query) must always be generated then, because the raw question text does
+        not lexically match the French sources in those cases.
         """
         if deps.extractor is None:
             return {}
@@ -723,6 +726,8 @@ def build_graph(deps: Deps) -> Any:
             jev is not None
             and jev.needs_slot_extraction < EXTRACT_SKIP_THRESHOLD
             and not explicit_tool_fields
+            and state.get("lang", "fr") == "fr"
+            and not state.get("history")
         ):
             return {"extract_skipped": True}
         with tracer.observe("extract-intent", "tool", input=text(tracer, state["question"])) as obs:
@@ -1083,29 +1088,39 @@ def build_graph(deps: Deps) -> Any:
 
         # Soft-routing rule (D-040 update): explicit request fields (nationality, regime_id)
         # are HARD filters — only that regime is searched. An INFERRED regime (Jev or regex
-        # fallback) is a SOFT label: always union with "general" so no inferred classifier
-        # label can erase valid general CESEDA evidence before reranking. The Jev Score
-        # reranker then prunes irrelevant chunks and `precedence.py` still enforces treaty
-        # superiority / governing_source_cited_first on the merged pool.
+        # fallback) is a SOFT label: it unions with "general" so no inferred classifier
+        # label can erase valid general CESEDA evidence before reranking, but the fan-out
+        # is capped at 2 non-general regimes + "general" (never 4 parallel searches):
+        # the deterministic detect_regime() hit is prioritised FIRST, then Jev's top
+        # non-general regimes in probability order. The Jev Score reranker then prunes
+        # irrelevant chunks and `precedence.py` still enforces treaty superiority /
+        # governing_source_cited_first on the merged pool.
         jev = state.get("jev")
         explicit_regime = bool(state.get("explicit_regime_set"))
-        regime_ids_to_try: list[str] = []
-        if jev is not None and jev.regime_probabilities and not explicit_regime:
-            regime_ids_to_try = dual_regimes(jev)
         primary_regime = state.get("regime_id") or "general"
-        if not regime_ids_to_try:
+        regime_ids_to_try: list[str] = []
+        if explicit_regime:
             regime_ids_to_try = [primary_regime]
-        # Deterministic detect_regime joins the soft union too: a treaty regime detected
-        # in the question text is never erased by a Jev "general" label — it is appended
-        # (before the general union) so its bucket stays in the retrieval pool, while the
-        # Score reranker and precedence.order decide what survives post-retrieval.
-        if not explicit_regime:
+        else:
+            non_general: list[str] = []
+            # Deterministic detect_regime joins the soft union first: a treaty regime
+            # detected in the question text is never erased by a Jev "general" label —
+            # its bucket stays in the retrieval pool ahead of the Jev picks.
             detected = detect_regime(state["question"], state.get("nationality_code"))
-            if detected != "general" and detected not in regime_ids_to_try:
-                regime_ids_to_try.append(detected)
-        # Soft union: inferred non-general regimes always include "general".
-        if not explicit_regime and "general" not in regime_ids_to_try:
-            regime_ids_to_try.append("general")
+            if detected != "general":
+                non_general.append(detected)
+            jev_dual = dual_regimes(jev) if jev is not None and jev.regime_probabilities else []
+            for r in jev_dual:
+                if r != "general" and r not in non_general and len(non_general) < 2:
+                    non_general.append(r)
+            if (
+                primary_regime != "general"
+                and primary_regime not in non_general
+                and len(non_general) < 2
+            ):
+                non_general.append(primary_regime)
+            # Soft union: inferred non-general regimes always include "general", last.
+            regime_ids_to_try = [*non_general[:2], "general"]
         # Deduplicate while preserving order.
         seen: set[str] = set()
         dual_regime_ids: list[str] = []

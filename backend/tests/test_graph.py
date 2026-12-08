@@ -1965,6 +1965,65 @@ def test_jev_extract_not_skipped_when_explicit_tool_field() -> None:
     assert len(extractor.calls) == 1
 
 
+def test_jev_extract_not_skipped_for_english_question() -> None:
+    """EN question (lang='en'): the extractor always runs even below EXTRACT_SKIP_THRESHOLD —
+    search_query_fr must be generated because the raw English text does not match the
+    French sources lexically."""
+    from rag.graph import Deps, build_graph
+
+    class FakeExtractor:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        def extract(self, question: str, history: Any = ()) -> Any:
+            self.calls.append(question)
+            from rag.extract import ExtractedIntent
+
+            return ExtractedIntent()
+
+    extractor = FakeExtractor()
+    jev = FakeJev(_jev(needs_slot_extraction=0.1))
+    graph = build_graph(
+        Deps(FakeRetriever([SHEET, SHEET_2]), FakeAnswerer(SUPPORTED), jev=jev, extractor=extractor)
+    )
+    state = graph.invoke({"question": "How long is the student residence permit valid?", "on": ON})
+    assert state["lang"] == "en"
+    assert state.get("extract_skipped") is not True
+    assert len(extractor.calls) == 1
+
+
+def test_jev_extract_not_skipped_for_followup_with_history() -> None:
+    """FR follow-up with non-empty history: the extractor always runs even below
+    EXTRACT_SKIP_THRESHOLD — search_query_fr must be generated for multi-turn follow-ups
+    whose resolved context the raw question text does not carry."""
+    from rag.graph import Deps, build_graph
+
+    class FakeExtractor:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        def extract(self, question: str, history: Any = ()) -> Any:
+            self.calls.append(question)
+            from rag.extract import ExtractedIntent
+
+            return ExtractedIntent()
+
+    extractor = FakeExtractor()
+    jev = FakeJev(_jev(needs_slot_extraction=0.1))
+    graph = build_graph(
+        Deps(FakeRetriever([SHEET, SHEET_2]), FakeAnswerer(SUPPORTED), jev=jev, extractor=extractor)
+    )
+    state = graph.invoke(
+        {
+            "question": "Et pour la carte etudiante ?",
+            "on": ON,
+            "history": [("Quelle carte de séjour ?", "Reponse fictive.")],
+        }
+    )
+    assert state.get("extract_skipped") is not True
+    assert len(extractor.calls) == 1
+
+
 def test_jev_dual_regime_retrieval_fires() -> None:
     """Two regimes >= 0.25 triggers dual-regime retrieval (merged buckets)."""
     jev = FakeJev(
@@ -1980,6 +2039,22 @@ def test_jev_dual_regime_retrieval_fires() -> None:
         jev,
     )
     assert response["kind"] == "answer"
+
+
+def test_soft_union_regime_fanout_capped_at_two_nongeneral_plus_general() -> None:
+    """Fan-out cap: Jev qualifies two regimes (algerian_1968 + tunisian_1988) while
+    detect_regime on the question text returns moroccan_1987 — the union is exactly
+    [moroccan_1987, algerian_1968, 'general']: the deterministic hit first, at most 2
+    non-general regimes total (Jev probability order), 'general' appended last, never 4."""
+    jev = FakeJev(
+        _jev(
+            regime="algerian_1968",
+            regime_probabilities={"algerian_1968": 0.55, "tunisian_1988": 0.40, "general": 0.05},
+        )
+    )
+    graph = build_graph(Deps(FakeRetriever([SHEET, AGREEMENT]), FakeAnswerer(SUPPORTED), jev=jev))
+    state = graph.invoke({"question": "Je suis marocain, quelle carte ?", "on": ON})
+    assert state["dual_regime_ids"] == ["moroccan_1987", "algerian_1968", "general"]
 
 
 def test_jev_v3_004_stays_answer_below_override_threshold() -> None:

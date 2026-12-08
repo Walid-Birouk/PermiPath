@@ -319,8 +319,9 @@ def _clean_section(section: str | None) -> str | None:
     cleaned = " ".join(section.strip().split())
     if not cleaned or len(cleaned) > 80:
         return None
-    # Strip any section heading containing unverified figures (rule 6).
-    if figures(cleaned):
+    # Strip any section heading containing unverified figures (rule 6), French number
+    # words included ("douze mois" is a figure on the sentence side too).
+    if figures(cleaned, number_words=True):
         return None
     return cleaned
 
@@ -333,7 +334,7 @@ def sanitise_follow_ups(items: Sequence[str]) -> tuple[str, ...]:
         cleaned = " ".join(raw.strip().split())
         if len(cleaned) < 8 or len(cleaned) > 160:
             continue
-        if figures(cleaned):
+        if figures(cleaned, number_words=True):
             continue
         key = cleaned.lower()
         if key in seen:
