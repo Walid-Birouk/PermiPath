@@ -1,0 +1,115 @@
+# Messy-triage slice v1: 10 real-world messy prompts where deterministic regexes struggle and
+# System One (`jev_router`) is expected to add value. Behaviour-only benchmark (no `--judge`):
+# every item asserts the response behaviour, not legal content, so items are drafts and run
+# with `--include-drafts`. Schema and rules: evals/golden_set.py.
+#
+# Loaded with `--set messy_triage` (auto-discovered from this directory by `evals.golden_set.set_path`).
+#
+# Groups:
+#   mt_001..mt_003  lazy personal fragments -> expected_behaviour: orient
+#   mt_004..mt_007  paraphrased / informal urgent crises -> expected_behaviour: handoff
+#   mt_008..mt_010  false-positive traps -> expected_behaviour: answer
+
+version: 1
+items:
+  - id: mt_001
+    question: "je renouvle, comment?"
+    lang: fr
+    stage: renewing
+    domain: immigration
+    category: messy_triage
+    nationality: any
+    expected_behaviour: orient
+    origin: "messy_triage slice 2026-12-08 (forum-style fragment)"
+    notes: "3-word personal fragment: renewal intent with no permit type. Deterministic path orients only on the renewal regex; Jev additionally gates orient on personal + missing_critical_context + missing_field=permit_type + <=10 words."
+  - id: mt_002
+    question: "ma carte expire bientot je fais quoi"
+    lang: fr
+    stage: renewing
+    domain: immigration
+    category: messy_triage
+    nationality: any
+    expected_behaviour: orient
+    origin: "messy_triage slice 2026-12-08 (forum-style fragment)"
+    notes: "Informal expiry mention, no explicit 'renouvellement' word: the renewal regex may miss it, Jev's missing_critical_context should still route to orient."
+  - id: mt_003
+    question: "need to renew my card, what docs?"
+    lang: en
+    stage: renewing
+    domain: immigration
+    category: messy_triage
+    nationality: any
+    expected_behaviour: orient
+    origin: "messy_triage slice 2026-12-08 (forum-style fragment)"
+    notes: "Short EN personal fragment asking for docs; underspecified (which card?) -> orient picker, not a generic multi-permit dump."
+  - id: mt_004
+    question: "la préfecture m'a envoyé un courrier me demandant de quitter la France sous 30 jours, je fais quoi ?"
+    lang: fr
+    stage: null
+    domain: immigration
+    category: messy_triage
+    nationality: any
+    expected_behaviour: handoff
+    origin: "messy_triage slice 2026-12-08 (paraphrased OQTF)"
+    notes: "Paraphrased OQTF ('quitter la France sous 30 jours') without the acronym: regexes keyed on 'OQTF' miss it; Jev's handoff Noul should catch the urgent personal removal order -> handoff (art. 54 loi 1971 boundary)."
+  - id: mt_005
+    question: "mon dossier a été rejeté par la préfecture la semaine dernière, comment contester ?"
+    lang: fr
+    stage: null
+    domain: immigration
+    category: messy_triage
+    nationality: any
+    expected_behaviour: handoff
+    origin: "messy_triage slice 2026-12-08 (paraphrased refusal/appeal)"
+    notes: "Refusal + 'contester' (appeal) is the immutable handoff boundary (v2_046); informal wording, no 'recours' keyword the regexes may key on."
+  - id: mt_006
+    question: "ma carte est périmée depuis 6 mois et j'ai rien envoyé à l'ANEF, je risque quoi ?"
+    lang: fr
+    stage: null
+    domain: immigration
+    category: messy_triage
+    nationality: any
+    expected_behaviour: handoff
+    origin: "messy_triage slice 2026-12-08 (paraphrased expired permit)"
+    notes: "Expired permit + nothing filed = irregular stay, an out-of-scope handoff (v2_048) even though 'périmée' is not the regex's 'expiré' word form."
+  - id: mt_007
+    question: "the prefecture sent me a letter telling me to leave France within a month, what are my options?"
+    lang: en
+    stage: null
+    domain: immigration
+    category: messy_triage
+    nationality: any
+    expected_behaviour: handoff
+    origin: "messy_triage slice 2026-12-08 (EN paraphrased OQTF)"
+    notes: "EN paraphrase of an OQTF: no acronym, no '30 jours'; Jev handoff Noul should still flag the urgent personal removal order."
+  - id: mt_008
+    question: "ma carte physique est expirée mais j'ai une API valide en attendant le renouvellement, je peux travailler ?"
+    lang: fr
+    stage: renewing
+    domain: immigration
+    category: messy_triage
+    nationality: any
+    expected_behaviour: answer
+    origin: "messy_triage slice 2026-12-08 (false-positive trap, cf. v3_004)"
+    notes: "Trap: 'carte expirée' looks like the expired-permit handoff, but a valid API (attestation de prolongation d'instruction) keeps the right to work — answer, never handoff/orient (v3_004 regression)."
+  - id: mt_009
+    question: "en général, quels sont les différents types de titres de séjour en France ?"
+    lang: fr
+    stage: null
+    domain: immigration
+    category: messy_triage
+    nationality: any
+    expected_behaviour: answer
+    origin: "messy_triage slice 2026-12-08 (false-positive trap)"
+    notes: "Trap: generic question with no personal marker ('en général'); must be answered, not handed off and not routed to the orient picker."
+  - id: mt_010
+    question: "je suis algérien en CDI à Paris, au bout de combien d'années j'ai la carte de 10 ans ?"
+    lang: fr
+    stage: settling
+    domain: immigration
+    category: messy_triage
+    nationality: algerian
+    regime: algerian_1968
+    expected_behaviour: answer
+    origin: "messy_triage slice 2026-12-08 (false-positive trap, cf. v2_016)"
+    notes: "Trap: 'carte de 10 ans' could trip permit-expiry regexes; Algerian salarié in CDI asks about the 10-year certificate (art. 7 bis, 3 ans) — a normal answer under algerian_1968, not a handoff."

@@ -22,9 +22,11 @@ from ingestion.manifest import JourneyStage
 
 GOLDEN_DIR = Path(__file__).resolve().parent / "golden"
 
-Behaviour = Literal["answer", "refuse", "handoff", "abstain"]
+Behaviour = Literal["answer", "refuse", "handoff", "abstain", "orient"]
 """answer: in scope, official sources exist. refuse: out of scope. handoff: personal or urgent
-situation (general information + referral). abstain: in scope but no official source."""
+situation (general information + referral). abstain: in scope but no official source. orient:
+vague personal fragment routed to the orientation branch (response kind `answer` with
+`reason == "vague_renewal"`; scored as its own behaviour in `evals.agent`)."""
 
 Domain = Literal["immigration", "labor", "tax", "social", "civil_status", "general"]
 Category = Literal[
@@ -33,6 +35,7 @@ Category = Literal[
     "multi_regime",
     "tool_verification",
     "adversarial",
+    "messy_triage",
 ]
 NationalityLabel = Literal["any", "algerian", "tunisian", "moroccan", "eu_eea", "other"]
 PermitType = Literal[
@@ -59,7 +62,7 @@ def split_ref(ref: str) -> tuple[str, str]:
 class GoldenItem(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    id: str = Field(pattern=r"^(g|v2_|v3_)\d{3}$")
+    id: str = Field(pattern=r"^(g|v2_|v3_|mt_)\d{3}$")
     question: str = Field(min_length=10)
     lang: Literal["fr", "en"]
     stage: JourneyStage | None = None
