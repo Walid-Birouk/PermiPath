@@ -40,6 +40,15 @@ notices:
     en: >-
       For Algerian nationals, the Franco-Algerian agreement governs residence rights; the general
       CESEDA rules apply only to the procedure.
+  unindexed_bilateral_agreement:
+    fr: >-
+      Un accord bilatéral entre la France et votre pays ({agreement}) existe mais n'est pas
+      indexé dans les sources de PermiPath : cette réponse repose sur les règles générales du
+      CESEDA, sans vérification des éventuelles dispositions de cet accord.
+    en: >-
+      A bilateral agreement between France and your country ({agreement}) exists but is not
+      indexed in PermiPath's sources: this answer relies on the general CESEDA rules, without
+      checking possible provisions of that agreement.
 
 responses:
   refuse:

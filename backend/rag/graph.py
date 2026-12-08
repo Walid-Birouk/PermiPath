@@ -1474,6 +1474,10 @@ def build_graph(deps: Deps) -> Any:
             extra.append("algerian_rules_differ")
         if state["scope"].personal:
             extra.append("personal")
+        # D-033: a non-indexed Franco-bilateral agreement (SN, CI, ...) never changes which
+        # sources govern, but the answer must carry the caveat as a deterministic notice —
+        # never as a model sentence, which the citation gate would drop (`no_citation`).
+        unindexed_agreement = found.decision.unindexed_agreement
         office = state.get("local_office")
         # With the conversational extractor active, the advisor prompt already asks its own
         # prose follow-up — don't double-ask the hardcoded location question.
@@ -1508,7 +1512,12 @@ def build_graph(deps: Deps) -> Any:
                 "links": [],
                 "governing": found.decision.governing,
                 "regime_id": found.decision.regime_id,
-                "notices": _notices(state, *extra),
+                "notices": _notices(state, *extra)
+                + (
+                    [texts.unindexed_agreement_notice(state["lang"], unindexed_agreement)]
+                    if unindexed_agreement
+                    else []
+                ),
             }
         }
 

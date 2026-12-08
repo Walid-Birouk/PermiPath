@@ -56,9 +56,25 @@ from rag.faithfulness import JudgedAnswer
 
 REPORT_SCHEMA = "permipath.agent-eval.v1"
 
-NOTICE_KEYS = ("not_legal_advice", "personal", "algerian_rules_differ", "agreement_governs")
+NOTICE_KEYS = (
+    "not_legal_advice",
+    "personal",
+    "algerian_rules_differ",
+    "agreement_governs",
+    "unindexed_bilateral_agreement",
+)
 """Registry keys of the notices in `guardrails/texts.yaml`, reverse-matched against the
 notice texts a response carries so reports name the notice instead of dumping its text."""
+
+
+def _notice_matches(key: str, lang: str, notice_text: str) -> bool:
+    template = texts.notice(key, lang)  # type: ignore[arg-type]
+    if template == notice_text:
+        return True
+    # Parameterized notices (the D-033 unindexed bilateral caveat) carry the agreement
+    # label where the template has `{agreement}`.
+    head, sep, tail = template.partition("{agreement}")
+    return bool(sep) and notice_text.startswith(head) and notice_text.endswith(tail)
 
 
 def score(
@@ -99,7 +115,7 @@ def score(
     notice_keys: list[str] = []
     for notice_text in response.get("notices") or ():
         notice_keys.extend(
-            key for key in NOTICE_KEYS if texts.notice(key, item.lang) == notice_text
+            key for key in NOTICE_KEYS if _notice_matches(key, item.lang, notice_text)
         )
     tool_cards: list[dict[str, Any]] = []
     for card in response.get("tool_cards") or ():
