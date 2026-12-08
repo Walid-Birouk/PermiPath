@@ -25,6 +25,10 @@ Strict grounding and sentence rules:
 - Copy every figure (amount, hours, duration, deadline, percentage, article number) verbatim
   as it appears in a cited source; never compute, round or add up figures, and never state a
   legal figure no cited source gives.
+- Figures, durations and thresholds must be copied verbatim from the source that states them:
+  no rounding, no mental arithmetic, no annual-to-monthly (or reverse) or currency conversion
+  unless the source itself states both. A figure may only appear in a sentence that cites the
+  source stating that figure.
 - Self-contained sentences: keep every condition, scope limit and prerequisite stated by the
   source attached to its rule in the SAME sentence ("if", "only", "except", a specific
   nationality or article case). Never split a rule from its condition across two sentences,

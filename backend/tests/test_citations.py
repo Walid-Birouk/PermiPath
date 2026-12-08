@@ -46,8 +46,6 @@ def test_supported_sentences_are_kept_in_order() -> None:
         (S("Une phrase sans source."), "no_citation"),
         (S("Une source inventée.", "c9"), "unknown_chunk"),
         (S("Le plafond est de 15 000 unités.", "c1"), "figure_not_in_source"),
-        # The figure exists, but in a chunk the sentence does not cite.
-        (S("Le délai est de 9 jours.", "c1"), "figure_not_in_source"),
     ],
 )
 def test_unsupported_sentences_are_dropped_with_a_reason(
@@ -56,6 +54,25 @@ def test_unsupported_sentences_are_dropped_with_a_reason(
     result = check([sentence], CHUNKS)
     assert result.kept == []
     assert result.dropped[0].reason == reason
+
+
+def test_figure_in_another_retrieved_source_keeps_the_sentence_and_cites_it() -> None:
+    """The figure exists in the pool but not in the chunks the sentence cites: the sentence
+    is kept and the supporting source is appended to its citations (the old behaviour —
+    dropping it — turned faithful sentences into false 'figure_not_in_source' drops)."""
+    result = check([S("Le délai est de 9 jours.", "c1")], CHUNKS)
+    assert result.dropped == []
+    assert [s.chunk_ids for s in result.kept] == [("c1", "c2")]
+    assert result.cited_chunk_ids == ["c1", "c2"]
+
+
+def test_figures_absent_from_all_retrieved_sources_still_drop() -> None:
+    """A figure no retrieved source states (hallucinated or computed) keeps dropping."""
+    result = check([S("Le plafond est de 15 000 unités.", "c1"), S("Puis 4 jours.", "c1")], CHUNKS)
+    assert result.kept == []
+    assert [d.reason for d in result.dropped] == ["figure_not_in_source", "figure_not_in_source"]
+    assert result.dropped[0].detail == "15000"
+    assert result.dropped[1].detail == "4"
 
 
 def test_abstain_gate() -> None:
@@ -110,3 +127,69 @@ def test_un_before_a_unit_is_one() -> None:
     assert figures("valable un an, renouvelable", number_words=True) == {"1"}
     assert figures("une semaine", number_words=True) == {"1"}
     assert "1" not in figures("un titre, une carte", number_words=True)
+
+
+@pytest.mark.parametrize(
+    ("sentence_text", "source_text"),
+    [
+        ("La durée est de 4 ans.", "La durée fictive est de quatre ans."),
+        ("Un délai de 18 mois.", "un délai fictif de dix-huit mois"),
+        ("Le montant est de 2,846.02 €.", "Le montant fictif est de 2 846,02 €."),
+        ("Le montant est de 2.846,02 €.", "Le montant fictif est de 2 846,02 €."),
+        ("Un total de 120 euros.", "un total fictif de cent vingt euros"),
+        ("Un délai de 9 mois.", "un délai fictif de neuf mois"),
+        ("Il faut 1000 euros.", "il faut fictivement mille euros"),
+        ("Une durée de 2.5 ans.", "une durée fictive de deux ans et demi"),
+        ("You may work four years.", "Vous pouvez travailler quatre ans fictifs."),
+        ("Un taux de 10%.", "Un taux fictif de 10 %."),
+    ],
+)
+def test_equivalent_figure_representations_pass(sentence_text: str, source_text: str) -> None:
+    """Digit/word and separator-style variants of the same figure are equivalent."""
+    result = check([S(sentence_text, "s")], {"s": source_text})
+    assert result.dropped == []
+    assert len(result.kept) == 1
+
+
+def test_dot_thousands_candidates_match_both_readings() -> None:
+    """A bare `2.846` reads as dot-thousands (2846) or a decimal (2.846): either reading
+    of the answer matches either reading of the source, and `figures()` keeps reporting
+    the primary (thousands) reading."""
+    assert figures("2.846,02 €") == {"2846.02"}
+    assert figures("1.897") == {"1897"}
+    assert check([S("Soit 2.846 unités.", "s")], {"s": "un total fictif de 2846 unités"}).kept
+    assert check([S("Soit 2846 unités.", "s")], {"s": "un total fictif de 2.846 unités"}).kept
+
+
+def test_prompt_labels_and_fiche_ids_are_not_figures() -> None:
+    """Prompt labels (S1, R2, T3) and service-public fiche ids (F2231) are identifiers:
+    their digits must not count as unsupported figures."""
+    assert figures("La source S1 le confirme.") == set()
+    assert figures("Voir la fiche F2231 (labels R2, T3, S12).") == set()
+    result = check(
+        [S("Voir la fiche F2231 (source S1).", "s")], {"s": "Texte fictif sans chiffre."}
+    )
+    assert result.dropped == []
+    assert len(result.kept) == 1
+
+
+@pytest.mark.parametrize(
+    ("sentence_text", "source_text", "detail"),
+    [
+        # Rounded figure: the source states a different, precise amount.
+        ("Le plafond est de 1 800 €.", "Le plafond fictif est de 1 798,73 €.", "1800"),
+        # Invented figure: no retrieved source states it.
+        ("Un total de 42 unités.", "Un total fictif de 41 unités.", "42"),
+        # Computed annualisation: the source only states the monthly amount.
+        ("Soit 21 600 € par an.", "Un plafond mensuel fictif de 1 800 €.", "21600"),
+    ],
+)
+def test_absent_or_computed_figures_still_drop(
+    sentence_text: str, source_text: str, detail: str
+) -> None:
+    """Genuinely hallucinated, rounded or computed figures keep dropping with
+    'figure_not_in_source' — the looser attribution never rescues them."""
+    result = check([S(sentence_text, "s")], {"s": source_text})
+    assert result.kept == []
+    assert result.dropped[0].reason == "figure_not_in_source"
+    assert result.dropped[0].detail == detail
