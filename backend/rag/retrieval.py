@@ -77,6 +77,13 @@ _TERM_EXPANSIONS: tuple[tuple[re.Pattern[str], str], ...] = (
         re.compile(r"work permits?|work authori[sz]ation", re.IGNORECASE),
         "autorisation de travail",
     ),
+    (
+        re.compile(
+            r"autorisation de travail|embauche|\bhire\b|\brecrut|nouvel employeur",
+            re.IGNORECASE,
+        ),
+        "téléservice en ligne ANEF immiprousager",
+    ),
     (re.compile(r"\bsalaried\b|\bemployees?\b", re.IGNORECASE), "salarié"),
     (re.compile(r"\bstudents?\b", re.IGNORECASE), "étudiant"),
     (re.compile(r"\bemployers?\b", re.IGNORECASE), "employeur"),

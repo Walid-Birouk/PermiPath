@@ -46,6 +46,13 @@ Fields (all optional; use null when not explicitly stated):
   steps (where or how to apply, ANEF, documents, fees, filing windows, appointments); null
   when unclear. Like `permit_type`, this MAY resolve from `<conversation_history>` (e.g.
   "et quels justificatifs ?" after a rights question is "procedure").
+- `journey_stage`: the journey stage the question is about, one of "arriving" (first visa /
+  VLS-TS validation / arrival), "renewing" (renouvellement, prolongation), "working" (work
+  while holding a permit: hours, current employer), "finishing" (after the diploma: RECE,
+  job search), "job_offer" (hire, CDI/CDD offer, promesse d'embauche, changement de statut,
+  new employer), "settling" (long-term residence, 10-year card, naturalisation). Infer it
+  from the wording ONLY (it MAY resolve from `<conversation_history>` like `permit_type`);
+  return null when several stages are plausible or none is stated.
 
 Rules:
 

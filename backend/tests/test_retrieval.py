@@ -305,9 +305,14 @@ def test_expand_query_appends_work_authorisation_and_employer_terms() -> None:
 def test_expand_query_never_duplicates_terms_already_present() -> None:
     from rag.retrieval import expand_query
 
-    # A French question matches no English pattern and stays untouched.
-    fr = "Comment un étudiant algérien demande-t-il une autorisation de travail ?"
+    # A French question with no procedure keyword stays untouched.
+    fr = "Comment un étudiant algérien obtient-il sa première carte de séjour ?"
     assert expand_query(fr) == fr
+    # A French work-authorisation question also gets the ANEF téléservice terms appended.
+    fr_auth = "Comment un étudiant algérien demande-t-il une autorisation de travail ?"
+    expanded_fr = expand_query(fr_auth)
+    assert expanded_fr.count("autorisation de travail") == 1
+    assert "téléservice en ligne ANEF immiprousager" in expanded_fr
     # An English question already carrying the French term does not get it twice.
     mixed = "Do I need a work permit (autorisation de travail) as an Algerian student?"
     expanded = expand_query(mixed)

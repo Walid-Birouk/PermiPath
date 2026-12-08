@@ -97,6 +97,60 @@ _RENEWAL_INTENT_RE = re.compile(
     re.IGNORECASE,
 )
 
+_STAGE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("renewing", re.compile(r"renouvel|prolong|\brenew|\bextend\b|prolongation", re.IGNORECASE)),
+    (
+        "job_offer",
+        re.compile(
+            r"offre d'emploi|promesse d'embauche|\bembauche|\bhire|job offer|\bcdi\b|\bcdd\b|"
+            r"changement de statut|change of status|nouvel employeur|\brecrut",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "working",
+        re.compile(
+            r"travail\w* (en|pendant)|\btravaille|\bworking\b|heures de travail|mi-temps|"
+            r"employeur actuel|contrat de travail en cours",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "finishing",
+        re.compile(
+            r"fini(s)? (mes|ses) [ée]tudes|dipl[ôo]m|diploma|graduat|recherche d'emploi|"
+            r"cherche un emploi|looking for a job|cr[ée]ation d'entreprise|job[- ]search",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "arriving",
+        re.compile(
+            r"\barriv|visa de long s[ée]jour|\bvalid(er|ation)\b|premi[èe]re (demande|entr[éee])",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "settling",
+        re.compile(
+            r"naturalis|\b10 ans\b|\bdix ans\b|longue dur[ée]e|carte de r[ée]sident|10-year",
+            re.IGNORECASE,
+        ),
+    ),
+)
+"""Deterministic journey-stage fallback when the LLM extractor is disabled or missed it.
+Checked in order: a renewal mention wins over a job-offer mention (a renewal question that
+also names the current employer is still a renewal)."""
+
+
+def _detect_stage(*texts: str) -> str | None:
+    blob = " ".join(t for t in texts if t)
+    for value, pattern in _STAGE_PATTERNS:
+        if pattern.search(blob):
+            return value
+    return None
+
+
 _PERMIT_TYPE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("student", re.compile(r"\b(étudiant|etudiant|student)\b", re.IGNORECASE)),
     ("employee", re.compile(r"\b(salari[ée]|employee|worker)\b", re.IGNORECASE)),
@@ -564,6 +618,8 @@ def build_graph(deps: Deps) -> Any:
             updates["search_query_fr"] = intent.search_query_fr.strip()
         if intent.intent_topic is not None:
             updates["intent_topic"] = intent.intent_topic
+        if not state.get("stage") and intent.journey_stage:
+            updates["stage"] = intent.journey_stage
         question_norm = _normalize_label(state["question"])
         job_in_question = bool(
             _JOB_INTENT_HINT_RE.search(state["question"])
@@ -613,6 +669,14 @@ def build_graph(deps: Deps) -> Any:
             fallback = _detect_permit_type(state["question"], prev_q)
             if fallback is not None:
                 updates["permit_type"] = fallback
+        if not state.get("stage"):
+            # Deterministic fallback for the inferred journey stage: an explicit
+            # `AskRequest.stage` and the LLM extraction always win over this.
+            history = state.get("history") or ()
+            prev_q = history[-1][0] if history else ""
+            stage_fallback = _detect_stage(state["question"], prev_q)
+            if stage_fallback is not None:
+                updates["stage"] = stage_fallback
         return updates
 
     def after_clarify(state: AskState) -> str:
@@ -691,7 +755,13 @@ def build_graph(deps: Deps) -> Any:
         # legacy two-argument call for a tool (or test fake) that ignores the scope.
         scope = get_regime(state.get("regime_id") or "general").nationality_scope
         with tracer.observe("lookup-rules", "tool", input=text(tracer, query)) as obs:
-            rows = scoped_lookup(deps.rules, query, state["nationality"] == "algerian", scope)
+            rows = scoped_lookup(
+                deps.rules,
+                query,
+                state["nationality"] == "algerian",
+                scope,
+                stage=state.get("stage"),
+            )
             obs.update(
                 output=text(tracer, [{"id": r.id, "value": r.value} for r in rows]),
                 metadata={"rule_ids": [r.id for r in rows], "nationality_scope": scope},

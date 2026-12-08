@@ -78,6 +78,10 @@ class Code(_Model):
     domain: Domain = "immigration"
     exclude_articles: tuple[str, ...] = ()
     """LEGIARTI ids (any version) never indexed as whole articles, even when cited."""
+
+    max_section_articles: int = Field(default=50, ge=1)
+    """Safety cap: a cited section expanding to more in-force articles than this is skipped
+    (see `ingestion.legifrance.toc.resolve`)."""
     include_articles: tuple[IncludedArticle, ...] = ()
     """Articles indexed in addition to the cited ones. When an article is also cited, its
     journey stages are the union of both."""

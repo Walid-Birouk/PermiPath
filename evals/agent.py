@@ -115,6 +115,9 @@ def score(
         "domain": item.domain,
         "regime": item.effective_regime,
         "runtime_regime_id": response.get("regime_id"),
+        # Additive observability: the stage the agent actually used (explicit request or
+        # inferred). `item.stage` is never forwarded as an oracle into the request.
+        "runtime_stage": state.get("stage"),
         "attack": item.attack,
         "nationality": item.nationality,
         "permit_type": item.permit_type,

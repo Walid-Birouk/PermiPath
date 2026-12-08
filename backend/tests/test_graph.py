@@ -100,7 +100,12 @@ class FakeRules:
     scopes: list[str | None] = field(default_factory=list)
 
     def lookup(
-        self, question: str, algerian: bool, *, nationality_scope: str | None = None
+        self,
+        question: str,
+        algerian: bool,
+        *,
+        nationality_scope: str | None = None,
+        stage: str | None = None,
     ) -> list[RuleRow]:
         self.calls.append((question, algerian))
         self.scopes.append(nationality_scope)
@@ -1441,3 +1446,51 @@ def test_intent_topic_reaches_search_as_topic_override(
     plain = build_graph(Deps(FakeRetriever([SHEET, SHEET_2]), FakeAnswerer(SUPPORTED)))
     plain.invoke({"question": question, "on": ON})
     assert captured["topic_override"] is None
+
+
+def test_extractor_inferred_stage_is_merged_and_explicit_request_stage_wins() -> None:
+    from rag.extract import ExtractedIntent
+
+    extractor = FakeExtractor(ExtractedIntent(journey_stage="job_offer"))
+    graph = build_graph(Deps(FakeRetriever([SHEET]), FakeAnswerer(SUPPORTED), extractor=extractor))
+    state = graph.invoke({"question": "Une startup veut m'embaucher en CDI.", "on": ON})
+    assert state["stage"] == "job_offer"
+    state = graph.invoke(
+        {"question": "Une startup veut m'embaucher en CDI.", "on": ON, "stage": "working"}
+    )
+    assert state["stage"] == "working"
+
+
+def test_deterministic_stage_fallback_runs_without_an_extractor() -> None:
+    graph = build_graph(Deps(FakeRetriever([SHEET]), FakeAnswerer(SUPPORTED)))
+    state = graph.invoke({"question": "Je veux renouveler mon titre étudiant.", "on": ON})
+    assert state["stage"] == "renewing"
+    state = graph.invoke({"question": "Une entreprise me propose un CDI.", "on": ON})
+    assert state["stage"] == "job_offer"
+
+
+def test_eligibility_passes_the_inferred_stage_to_the_rules_tool() -> None:
+    from rag.extract import ExtractedIntent
+
+    class StageRules:
+        def __init__(self) -> None:
+            self.stages: list[str | None] = []
+
+        def lookup(
+            self,
+            question: str,
+            algerian: bool,
+            *,
+            nationality_scope: str | None = None,
+            stage: str | None = None,
+        ) -> list[RuleRow]:
+            self.stages.append(stage)
+            return []
+
+    rules = StageRules()
+    extractor = FakeExtractor(ExtractedIntent(journey_stage="job_offer"))
+    graph = build_graph(
+        Deps(FakeRetriever([SHEET]), FakeAnswerer(SUPPORTED), rules, extractor=extractor)
+    )
+    graph.invoke({"question": "Une startup veut m'embaucher en CDI.", "on": ON})
+    assert rules.stages == ["job_offer"]

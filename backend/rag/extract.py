@@ -17,6 +17,7 @@ from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from ingestion.manifest import JourneyStage
 from tools.runtime import CachedExecutor, ToolError
 
 log = logging.getLogger(__name__)
@@ -80,6 +81,14 @@ class ExtractedIntent(BaseModel):
             'durations, work rights, or treaty-vs-CESEDA applicability; "procedure" only for '
             "administrative filing steps (where/how to apply, ANEF, documents, fees, filing "
             "windows, appointments); null if unclear."
+        ),
+    )
+    journey_stage: JourneyStage | None = Field(
+        default=None,
+        description=(
+            'Journey stage the question is about ("arriving", "renewing", "working", '
+            '"finishing", "job_offer", "settling"), inferred from the wording only; null when '
+            "ambiguous. An explicit AskRequest.stage always wins over this field."
         ),
     )
 

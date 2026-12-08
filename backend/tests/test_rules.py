@@ -356,7 +356,7 @@ def test_scoped_lookup_passes_the_scope_and_falls_back_for_legacy_tools() -> Non
             return [_row(id="legacy")]
 
     scoped = ScopedRules()
-    assert [r.id for r in scoped_lookup(scoped, "q", False, "tunisian")] == ["r"]
+    assert [r.id for r in scoped_lookup(scoped, "q", False, "tunisian")] == ["r"]  # type: ignore[arg-type]
     assert scoped.calls == [("q", False, "tunisian")]
     legacy = LegacyRules()
     assert [r.id for r in scoped_lookup(legacy, "q", True, "algerian")] == ["legacy"]  # type: ignore[arg-type]
@@ -550,3 +550,69 @@ def test_lookup_sql_prefilter_has_parity_with_the_python_doctrine(migrated_engin
     assert [r.id for r in tool.lookup(question, False, nationality_scope="eu_eea")] == [
         "dur-eu_eea"
     ]
+
+
+def test_stage_locked_topics_fire_only_on_their_own_stage() -> None:
+    rows = [
+        _row(id="decl-working", topic="deadline", stage="working"),
+        _row(id="decl-joboffer", topic="deadline", stage="job_offer"),
+    ]
+    question = "un étudiant veut être embauché, quel délai avant l'embauche ?"
+    found = match(question)
+    assert [r.id for r in select_rows(rows, found, False, question, stage="job_offer")] == [
+        "decl-joboffer"
+    ]
+    assert [r.id for r in select_rows(rows, found, False, question, stage="working")] == [
+        "decl-working"
+    ]
+    assert select_rows(rows, found, False, question, stage="renewing") == []
+    # No stage known: legacy behaviour, both rows stay.
+    both = select_rows(rows, found, False, question)
+    assert {r.id for r in both} == {"decl-working", "decl-joboffer"}
+
+
+def test_cross_stage_topics_survive_any_stage_and_rank_the_matching_stage_first() -> None:
+    rows = [
+        _row(id="fee-renewing", topic="fee", stage="renewing"),
+        _row(id="fee-joboffer", topic="fee", stage="job_offer"),
+    ]
+    question = "combien coûte le titre ?"
+    found = match(question)
+    selected = select_rows(rows, found, False, question, stage="job_offer")
+    assert [r.id for r in selected] == ["fee-joboffer", "fee-renewing"]
+    assert len(select_rows(rows, found, False, question, stage="renewing")) == 2
+
+
+def test_scoped_lookup_forwards_the_stage_and_falls_back_for_older_tools() -> None:
+    class StageRules:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str | None, str | None]] = []
+
+        def lookup(
+            self,
+            question: str,
+            algerian: bool,
+            *,
+            nationality_scope: str | None = None,
+            stage: str | None = None,
+        ) -> list[RuleRow]:
+            self.calls.append((nationality_scope, stage))
+            return [_row()]
+
+    class ScopeOnlyRules:
+        def lookup(
+            self, question: str, algerian: bool, *, nationality_scope: str | None = None
+        ) -> list[RuleRow]:
+            return [_row(id="scope-only")]
+
+    class LegacyRules:
+        def lookup(self, question: str, algerian: bool) -> list[RuleRow]:
+            return [_row(id="legacy")]
+
+    stage_rules = StageRules()
+    assert [r.id for r in scoped_lookup(stage_rules, "q", False, "all", stage="job_offer")] == ["r"]
+    assert stage_rules.calls == [("all", "job_offer")]
+    scope_only = scoped_lookup(ScopeOnlyRules(), "q", False, "all", stage="job_offer")  # type: ignore[arg-type]
+    assert [r.id for r in scope_only] == ["scope-only"]
+    legacy = scoped_lookup(LegacyRules(), "q", False, "all", stage="job_offer")  # type: ignore[arg-type]
+    assert [r.id for r in legacy] == ["legacy"]

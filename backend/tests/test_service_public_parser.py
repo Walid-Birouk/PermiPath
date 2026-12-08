@@ -127,3 +127,12 @@ def test_empty_sections_are_dropped() -> None:
 def test_rejects_non_publication() -> None:
     with pytest.raises(ValueError, match="Not a service-public publication"):
         parse_sheet_bytes(b"<Other/>")
+
+
+def test_codes_id_section_reference_is_a_section_without_text_id() -> None:
+    refs = _sheet("F2733").references
+    section = next(r for r in refs if r.legi_id == "LEGISCTA000018525720")
+    assert section.kind == "section"
+    assert section.text_id is None
+    assert section.url.endswith("/codes/id/LEGISCTA000018525720")
+    assert "R5221-32" in section.title

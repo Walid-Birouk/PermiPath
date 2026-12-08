@@ -610,3 +610,26 @@ rules:
     source: fact_sheet:F15898
     verified_by: Walid
     verified_at: 2026-12-06
+  # --- Batch 2 verified rows ---
+  - id: employer-work-auth-online
+    permit: cst_etudiant
+    nationality_scope: all
+    topic: deadline
+    stage: job_offer
+    label: {fr: "Modalité de la demande d'autorisation de travail par l'employeur lors d'une embauche", en: "How the employer files the work-authorisation request when hiring"}
+    value: "la demande d'autorisation de travail se fait uniquement en ligne, sur le téléservice ANEF (administration-etrangers-en-france.interieur.gouv.fr/immiprousager)"
+    quote: "Que l'étranger soit en France ou à l'étranger, la demande d'autorisation de travail se fait uniquement sur internet"
+    source: fact_sheet:F2728
+    verified_by: Walid
+    verified_at: 2026-12-08
+  - id: talent-salarie-qualifie-fee
+    permit: talent_salarie_qualifie
+    nationality_scope: all
+    topic: fee
+    stage: job_offer
+    label: {fr: "Coût du timbre fiscal de la carte talent - salarié qualifié", en: "Tax-stamp cost of the talent - qualified employee card"}
+    value: "350 € (taxe de 300 € + droit de timbre de 50 €) en première délivrance ; 250 € (taxe de 200 € + droit de timbre de 50 €) si vous avez déjà un titre de séjour en cours de validité"
+    quote: "Le coût de 1re délivrance est de 350 € (droit de timbre de 50 € et taxe de 300 €) par timbres fiscaux. Si vous avez déjà un titre de séjour en cours de validité, le coût est de 250 € (droit de timbre de 50 € + taxe de 200 €)."
+    source: fact_sheet:F16922
+    verified_by: Walid
+    verified_at: 2026-12-08

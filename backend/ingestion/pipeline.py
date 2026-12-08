@@ -139,17 +139,24 @@ def _cited_articles(index: TocIndex, code: Code, sheet: Sheet, result: LoadResul
     sections = [
         r.legi_id
         for r in sheet.references
-        if r.kind == "section" and r.text_id == code.text_id and r.legi_id
+        if r.kind == "section"
+        and r.legi_id
+        and (r.text_id == code.text_id or (r.text_id is None and r.title.startswith(code.title)))
     ]
     articles = [
         r.legi_id
         for r in sheet.references
         if r.kind == "article" and r.legi_id and r.title.startswith(code.title)
     ]
-    resolution = resolve(index, sections, articles)
+    resolution = resolve(index, sections, articles, max_section_articles=code.max_section_articles)
     result.notes.extend(
         f"{sheet.id}: section {cid} not in force in {code.label}"
         for cid in resolution.unresolved_sections
+    )
+    result.notes.extend(
+        f"{sheet.id}: section {cid} skipped in {code.label}: over "
+        f"{code.max_section_articles} in-force articles"
+        for cid in resolution.skipped_oversized_sections
     )
     return [a for a in resolution.article_ids if a not in code.exclude_articles]
 
