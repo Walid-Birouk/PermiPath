@@ -468,3 +468,53 @@ class TestRerankChunks:
         monkeypatch.setenv("TYPESAFE_API_KEY", "test-key")
         result = asyncio.run(rerank_chunks("q", []))
         assert result == []
+
+
+class TestEventLoopSafety:
+    """D-040: sync wrappers must not crash inside a running event loop."""
+
+    def test_classify_routing_sync_inside_running_loop(self) -> None:
+        """classify_routing_sync must work when called from within a running event loop
+        (falls back to a worker thread instead of raising RuntimeError)."""
+        from rag.jev_router import classify_routing_sync
+
+        mock_resp = _make_response(regime="general")
+        patcher, _ = _patch_client(mock_resp)
+
+        async def _call_from_loop() -> Any:
+            # We ARE inside a running event loop here.
+            asyncio.get_running_loop()  # proves a loop is running
+            return classify_routing_sync("Quelle est la duree de la carte ?")
+
+        with patcher:
+            result = asyncio.run(_call_from_loop())
+        assert result.regime == "general"
+
+    def test_rerank_chunks_sync_inside_running_loop(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """rerank_chunks_sync must work when called from within a running event loop."""
+        from rag.jev_router import rerank_chunks_sync
+
+        monkeypatch.setenv("TYPESAFE_API_KEY", "test-key")
+
+        class FakeChunk:
+            id = "a"
+            text = "text"
+
+        async def _mock_score(state: dict, questions: dict, **kw: object) -> object:
+            resp = MagicMock()
+            resp.nouls = {"relevance": MagicMock(noul=0.9)}
+            return resp
+
+        mock_client = AsyncMock()
+        mock_client.system_one = _mock_score
+        cls = MagicMock()
+        cls.return_value.__aenter__ = AsyncMock(return_value=mock_client)
+        cls.return_value.__aexit__ = AsyncMock(return_value=None)
+
+        async def _call_from_loop() -> Any:
+            asyncio.get_running_loop()
+            with patch("rag.jev_router.AsyncTypeSafeClient", cls):
+                return rerank_chunks_sync("q", [FakeChunk()])
+
+        result = asyncio.run(_call_from_loop())
+        assert len(result) == 1

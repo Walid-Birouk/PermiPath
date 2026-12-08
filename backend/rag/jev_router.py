@@ -32,7 +32,7 @@ import asyncio
 import os
 import re
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from typesafe_sdk import AsyncTypeSafeClient, Choice, Noul
 
@@ -411,6 +411,24 @@ async def classify_routing(
     return await asyncio.wait_for(_call(), timeout=timeout_s)
 
 
+def _run_sync(coro: Any) -> Any:
+    """Run a coroutine from sync code, safe inside a running event loop.
+
+    When a loop is already running in the current thread (e.g. an async endpoint or a
+    pytest-asyncio test), `asyncio.run()` would raise `RuntimeError`. In that case the
+    coroutine is executed in a dedicated worker thread with its own fresh event loop.
+    """
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coro)
+    # A loop is running in this thread: run in a worker thread with a new loop.
+    import concurrent.futures
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(asyncio.run, coro).result()
+
+
 def classify_routing_sync(
     question: str,
     previous_question: str | None = None,
@@ -418,9 +436,11 @@ def classify_routing_sync(
     model: str = "jev-latest",
     timeout_s: float = DEFAULT_TIMEOUT_S,
 ) -> JevRouting:
-    """Synchronous wrapper for benchmark scripts and sync callers."""
-    return asyncio.run(
-        classify_routing(question, previous_question, model=model, timeout_s=timeout_s)
+    """Synchronous wrapper for benchmark scripts and sync callers. Safe inside a running
+    event loop (runs in a worker thread instead of `asyncio.run`)."""
+    return cast(
+        JevRouting,
+        _run_sync(classify_routing(question, previous_question, model=model, timeout_s=timeout_s)),
     )
 
 
@@ -488,9 +508,13 @@ def rerank_chunks_sync(
     timeout_s: float = RERANK_TIMEOUT_S,
     model: str = "jev-latest",
 ) -> list[Any]:
-    """Synchronous wrapper for graph nodes and tests."""
-    return asyncio.run(
-        rerank_chunks(question, chunks, threshold=threshold, timeout_s=timeout_s, model=model)
+    """Synchronous wrapper for graph nodes and tests. Safe inside a running event loop
+    (runs in a worker thread instead of `asyncio.run`)."""
+    return cast(
+        "list[Any]",
+        _run_sync(
+            rerank_chunks(question, chunks, threshold=threshold, timeout_s=timeout_s, model=model)
+        ),
     )
 
 
