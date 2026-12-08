@@ -34,7 +34,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Literal, cast
 
-from typesafe_sdk import AsyncTypeSafeClient, Choice, Noul
+from typesafe_sdk import AsyncTypeSafeClient, Choice, Noul, Score
 
 Domain = Literal["immigration", "labor", "civil_status", "other"]
 Stage = Literal["arriving", "renewing", "working", "finishing", "job_offer", "settling", "none"]
@@ -67,8 +67,11 @@ MISSING_CONTEXT_THRESHOLD = 0.70
 """`missing_critical_context` Noul at or above this routes vague queries to clarification."""
 
 # Post-retrieval reranker.
-RERANK_THRESHOLD = 0.45
-"""Noul threshold for `rerank_chunks`: chunks scoring below this are dropped after fusion."""
+RERANK_THRESHOLD = 1.2
+"""Score threshold for `rerank_chunks`: chunks whose 4-level relevance `Score` (0..3) is
+below this are dropped after fusion. 1.2 keeps level-2 "supports procedural or secondary
+details" and level-3 "directly governs the core rule" while dropping irrelevant (0) and
+tangential/wrong-regime (1) chunks, including fractional expected scores."""
 RERANK_TIMEOUT_S = 2.0
 """Wall-clock budget for the whole rerank call; on timeout the un-reranked order is kept."""
 
@@ -319,11 +322,22 @@ _QUESTIONS: dict[str, Choice | Noul] = {
     "handoff": Noul(
         instructions=(
             "Is the user reporting a personal urgent or legally sensitive situation that requires "
-            "referral to a lawyer or specialised association? Examples: they received an OQTF "
-            "(obligation de quitter le territoire), their permit or asylum application was refused "
-            "and they want to appeal or know what to do, their permit expired and they are now in "
-            "an irregular situation, they are in detention or garde à vue."
-        )
+            "referral to a lawyer or specialised association?"
+        ),
+        criteria={
+            "true": (
+                "The user reports an ACTIVE personal situation needing referral: they received an "
+                "OQTF (obligation de quitter le territoire), their permit or asylum application "
+                "was refused and they want to appeal or know what to do, their permit expired and "
+                "they are now in an irregular situation, they are in detention or garde à vue."
+            ),
+            "false": (
+                "The question is abstract or general about the rules (e.g. 'what are the possible "
+                "grounds for refusal?', 'what are the appeals?'), or describes a routine pending "
+                "renewal/prolongation/API in flight without an urgent marker — none of these "
+                "require referral."
+            ),
+        },
     ),
     "personal": Noul(
         instructions=(
@@ -349,10 +363,20 @@ _QUESTIONS: dict[str, Choice | Noul] = {
     "missing_critical_context": Noul(
         instructions=(
             "Is the user's question too underspecified to give an accurate French "
-            "immigration/work answer without knowing a missing personal fact (e.g., nationality, "
-            "current permit type, or diploma/salary)? A general question about the rules that "
-            "does not depend on a personal fact is NOT underspecified."
-        )
+            "immigration/work answer without knowing a missing personal fact?"
+        ),
+        criteria={
+            "true": (
+                "The question cannot be answered accurately without a missing personal fact "
+                "(e.g. nationality, current permit type, or diploma/salary) — e.g. a generic "
+                "renewal/procedure question ('je renouvle, comment ?') with no permit type stated."
+            ),
+            "false": (
+                "A general question about the rules that does not depend on a personal fact "
+                "(e.g. 'quels sont les différents titres de séjour ?'), or a question whose "
+                "needed facts are already stated in the message or history."
+            ),
+        },
     ),
     "missing_field": Choice(
         instructions=(
@@ -479,15 +503,21 @@ def classify_routing_sync(
 
 
 # ---------------------------------------------------------------------------
-# Post-retrieval Noul reranker
+# Post-retrieval Score reranker
 # ---------------------------------------------------------------------------
 
-_RERANK_QUESTION: dict[str, Noul] = {
-    "relevance": Noul(
+_RERANK_QUESTION: dict[str, Score] = {
+    "relevance": Score(
         instructions=(
-            "Does this legal text or official fact sheet directly govern or answer, at least "
-            "partially, the user's question?"
-        )
+            "Rate how well this legal text or official fact sheet answers the user's question, "
+            "using the 4-level rubric."
+        ),
+        criteria=[
+            "Irrelevant to the user's question",
+            "Tangential background or wrong legal regime",
+            "Supports procedural or secondary details of the question",
+            "Directly governs or answers the core legal rule asked about",
+        ],
     )
 }
 
@@ -500,9 +530,9 @@ async def rerank_chunks(
     timeout_s: float = RERANK_TIMEOUT_S,
     model: str = "jev-latest",
 ) -> list[Any]:
-    """Score each `(question, chunk_text)` pair with a single Noul question via Jev.
+    """Score each `(question, chunk_text)` pair with a single 4-level `Score` question via Jev.
 
-    Returns chunks with `noul >= threshold`, sorted descending by noul score. On timeout or
+    Returns chunks with `score >= threshold`, sorted descending by score. On timeout or
     any error, falls back silently to the original un-reranked order. Chunks are expected to
     have a `.text` attribute (e.g. `rag.retrieval.RetrievedChunk`).
     """
@@ -521,7 +551,7 @@ async def rerank_chunks(
                     model=model,
                     timeout=timeout_s,
                 )
-                return chunk, resp.nouls["relevance"].noul
+                return chunk, resp.scores["relevance"].score
 
             scored = await asyncio.gather(*[_score_one(c) for c in chunks])
         kept = [(c, s) for c, s in scored if s >= threshold]

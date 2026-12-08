@@ -411,7 +411,30 @@ class TestDualRegimes:
 
 
 class TestRerankChunks:
-    """D-040: post-retrieval Noul reranker."""
+    """D-040: post-retrieval 4-level Score reranker."""
+
+    def test_rerank_question_is_four_level_score(self) -> None:
+        from typesafe_sdk import Score
+
+        from rag.jev_router import _RERANK_QUESTION, RERANK_THRESHOLD
+
+        question = _RERANK_QUESTION["relevance"]
+        assert isinstance(question, Score)
+        assert list(question.criteria) == [
+            "Irrelevant to the user's question",
+            "Tangential background or wrong legal regime",
+            "Supports procedural or secondary details of the question",
+            "Directly governs or answers the core legal rule asked about",
+        ]
+        assert pytest.approx(1.2) == RERANK_THRESHOLD
+
+    def test_noul_criteria_on_handoff_and_missing_context(self) -> None:
+        """handoff and missing_critical_context carry explicit true/false criteria."""
+        for name in ("handoff", "missing_critical_context"):
+            criteria = _QUESTIONS[name].criteria
+            assert isinstance(criteria, dict)
+            assert set(criteria.keys()) == {"true", "false"}
+            assert all(isinstance(v, str) and v for v in criteria.values())
 
     def test_rerank_keeps_relevant_chunks(self, monkeypatch: pytest.MonkeyPatch) -> None:
         from rag.jev_router import rerank_chunks
@@ -430,7 +453,7 @@ class TestRerankChunks:
         ) -> object:
             text = state.get("chunk_text", "")
             resp = MagicMock()
-            resp.nouls = {"relevance": MagicMock(noul=0.9 if "sejour" in text else 0.1)}
+            resp.scores = {"relevance": MagicMock(score=2.8 if "sejour" in text else 0.4)}
             return resp
 
         mock_client = AsyncMock()
@@ -439,7 +462,7 @@ class TestRerankChunks:
         cls.return_value.__aenter__ = AsyncMock(return_value=mock_client)
         cls.return_value.__aexit__ = AsyncMock(return_value=None)
         with patch("rag.jev_router.AsyncTypeSafeClient", cls):
-            result = asyncio.run(rerank_chunks("question", chunks, threshold=0.45))
+            result = asyncio.run(rerank_chunks("question", chunks, threshold=1.2))
         assert len(result) == 1
         assert result[0].id == "a"
 
@@ -526,7 +549,7 @@ class TestEventLoopSafety:
             state: dict[str, Any], questions: dict[str, Any], **kw: object
         ) -> object:
             resp = MagicMock()
-            resp.nouls = {"relevance": MagicMock(noul=0.9)}
+            resp.scores = {"relevance": MagicMock(score=2.5)}
             return resp
 
         mock_client = AsyncMock()

@@ -63,6 +63,7 @@ AGREEMENT = chunk(
 class FakeRetriever:
     chunks: list[RetrievedChunk]
     calls: list[Filters] = field(default_factory=list)
+    queries: list[str] = field(default_factory=list)
 
     def retrieve(
         self,
@@ -73,6 +74,7 @@ class FakeRetriever:
         lexical_query: str | None = None,
     ) -> RetrievalResult:
         self.calls.append(filters)
+        self.queries.append(question)
         found = [
             c
             for c in self.chunks
@@ -88,6 +90,7 @@ class FakeAnswerer:
     seen: list[PrecedenceDecision] = field(default_factory=list)
     seen_chunks: list[list[str]] = field(default_factory=list)
     seen_rules: list[list[str]] = field(default_factory=list)
+    questions: list[str] = field(default_factory=list)
 
     def answer(
         self,
@@ -102,6 +105,7 @@ class FakeAnswerer:
         self.seen.append(decision)
         self.seen_chunks.append([c.id for c in chunks])
         self.seen_rules.append([r.id for r in rules])
+        self.questions.append(question)
         return self.draft
 
 
@@ -1071,6 +1075,108 @@ def test_renewal_question_with_permit_type_takes_the_normal_answer_path() -> Non
     assert response["_answerer"].seen_chunks, "answerer must be called on the normal path"
 
 
+def test_underspecified_renewal_without_permit_type_routes_to_orient() -> None:
+    """ "je renouvle, comment?" with permit_type=None and Jev flagging it as a short personal
+    fragment missing the permit type routes to `orient` (picker follow-up), never a generic
+    multi-permit answer."""
+    jev = FakeJev(
+        _jev(missing_critical_context=0.9, missing_field="permit_type", personal_noul=0.9)
+    )
+    answerer = FakeAnswerer(SUPPORTED)
+    graph = build_graph(Deps(FakeRetriever([SHEET, SHEET_2]), answerer, jev=jev))
+    state = graph.invoke({"question": "je renouvle, comment ?", "on": ON})
+    response = state["response"]
+    assert response["kind"] == "answer"
+    assert response["reason"] == "vague_renewal"
+    assert response["next_question"] is not None
+    assert "titre" in response["next_question"]
+    # No generation on the orient path: the model is not called.
+    assert not answerer.seen
+    assert response["missing_context"] == ["permit_type", "nationality", "city"]
+
+
+def test_renewal_with_explicit_student_permit_enriches_retrieval_and_prompt() -> None:
+    """ "je renouvle, comment?" relaunched with permit_type="student" selected in the panel:
+    the retrieval query (BM25 + vector) and the answer prompt both carry the student permit
+    label, and the answer is specific instead of the orient branch."""
+    retriever = FakeRetriever([SHEET, SHEET_2])
+    answerer = FakeAnswerer(SUPPORTED)
+    graph = build_graph(Deps(retriever, answerer))
+    state = graph.invoke({"question": "je renouvle, comment ?", "on": ON, "permit_type": "student"})
+    response = state["response"]
+    assert response["kind"] == "answer"
+    assert response.get("reason") != "vague_renewal"
+    assert retriever.queries, "retrieval must run on the normal answer path"
+    assert all("étudiant" in q for q in retriever.queries), (
+        f"retrieval queries must carry the student permit label: {retriever.queries}"
+    )
+    assert answerer.questions, "the answerer must be called"
+    assert all("étudiant" in q for q in answerer.questions), (
+        f"the answer prompt question must carry the student permit label: {answerer.questions}"
+    )
+
+
+def test_permit_enrichment_skipped_when_question_already_mentions_permit() -> None:
+    """The label is appended only when the question text does not already mention it."""
+    retriever = FakeRetriever([SHEET, SHEET_2])
+    answerer = FakeAnswerer(SUPPORTED)
+    graph = build_graph(Deps(retriever, answerer))
+    graph.invoke(
+        {
+            "question": "Comment renouveler ma carte de séjour étudiant ?",
+            "on": ON,
+            "permit_type": "student",
+        }
+    )
+    assert all(q.count("étudiant") == 1 for q in retriever.queries)
+    assert all(q.count("étudiant") == 1 for q in answerer.questions)
+
+
+def test_permit_enrichment_skipped_for_other_permit_type() -> None:
+    """permit_type="other" has no label: the retrieval query stays untouched."""
+    retriever = FakeRetriever([SHEET, SHEET_2])
+    answerer = FakeAnswerer(SUPPORTED)
+    graph = build_graph(Deps(retriever, answerer))
+    graph.invoke({"question": "je renouvle, comment ?", "on": ON, "permit_type": "other"})
+    assert all(q == "je renouvle, comment ?" for q in retriever.queries)
+    assert all(q == "je renouvle, comment ?" for q in answerer.questions)
+
+
+def test_jev_underspecified_flag_does_not_orient_when_context_present() -> None:
+    """No regression on v3_004-style items: even when Jev flags a missing permit type, a
+    question that states its permit (salarié) takes the normal answer path."""
+    jev = FakeJev(
+        _jev(missing_critical_context=0.9, missing_field="permit_type", personal_noul=0.9)
+    )
+    response = run_with_jev(
+        "je renouvelle ma carte salarié, comment ?",
+        [SHEET, SHEET_2],
+        SUPPORTED,
+        jev,
+    )
+    assert response["kind"] == "answer"
+    assert response.get("reason") != "vague_renewal"
+    assert response["_answerer"].seen, "enough context present: the answerer must run"
+
+
+def test_jev_underspecified_flag_does_not_orient_long_generic_question() -> None:
+    """A long generic question is answer-first even when Jev flags a missing permit type:
+    only short personal fragments (<= 10 words) route to orient."""
+    jev = FakeJev(
+        _jev(missing_critical_context=0.9, missing_field="permit_type", personal_noul=0.9)
+    )
+    response = run_with_jev(
+        "Quels sont les différents types de titres de séjour existants en France et leurs "
+        "conditions d'obtention respectives pour un ressortissant étranger ?",
+        [SHEET, SHEET_2],
+        SUPPORTED,
+        jev,
+    )
+    assert response["kind"] == "answer"
+    assert response.get("reason") != "vague_renewal"
+    assert response["_answerer"].seen
+
+
 def test_renewal_follow_up_uses_permit_type_from_extractor_history() -> None:
     from rag.extract import ExtractedIntent
 
@@ -1617,6 +1723,7 @@ def _jev(
     needs_slot_extraction: float = 0.1,
     missing_critical_context: float = 0.1,
     missing_field: str = "none",
+    personal_noul: float = 0.1,
 ) -> JevRouting:
     noul = handoff_noul if handoff_noul is not None else (0.98 if handoff else 0.1)
     if regime_probabilities is None:
@@ -1637,7 +1744,7 @@ def _jev(
         needs_slot_extraction=needs_slot_extraction,
         missing_critical_context=missing_critical_context,
         missing_field=missing_field,
-        confidences={"handoff": noul},
+        confidences={"handoff": noul, "personal": personal_noul},
     )
 
 

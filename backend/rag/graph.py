@@ -205,6 +205,53 @@ def _detect_permit_type(*texts: str) -> str | None:
     return None
 
 
+_PERMIT_TYPE_LABELS: dict[str, dict[Literal["fr", "en"], str]] = {
+    "student": {"fr": "titre de séjour étudiant", "en": "student residence permit"},
+    "employee": {"fr": "titre de séjour salarié", "en": "employee residence permit"},
+    "pluriannual": {"fr": "carte de séjour pluriannuelle", "en": "multi-year residence permit"},
+    "visitor": {"fr": "titre de séjour visiteur", "en": "visitor residence permit"},
+    "private_family": {
+        "fr": "titre de séjour vie privée et familiale",
+        "en": "private and family life residence permit",
+    },
+    "receipt": {
+        "fr": "récépissé de demande de titre de séjour",
+        "en": "residence permit application receipt (récépissé)",
+    },
+    # "other" is deliberately absent: its label is too generic to help retrieval.
+}
+"""Localized labels of the request-panel permit types, appended to the retrieval query when
+the question text does not already mention the permit. `"other"` maps to no label (None), so
+a generic selection never pollutes the retrieval query."""
+
+
+def _question_mentions_permit_type(question: str, permit_type: str | None) -> bool:
+    """True when the question text already names the given permit type (via the deterministic
+    patterns); permit ids without a pattern are treated as not mentioned."""
+    if not permit_type:
+        return True
+    for value, pattern in _PERMIT_TYPE_PATTERNS:
+        if value == permit_type:
+            return bool(pattern.search(question))
+    return False
+
+
+def _enrich_query_with_permit_type(
+    query: str, question: str, permit_type: str | None, lang: Literal["fr", "en"]
+) -> str:
+    """Append the localized label of an explicitly selected `permit_type` to the retrieval
+    search query (BM25 + vector embedding) when the question text does not already mention it,
+    so relaunching e.g. "je renouvle, comment ?" with `student` selected retrieves the student
+    renewal sheets (F2231, Annexe 10 point 25) instead of generic pluriannuelle/entrepreneur
+    sheets. The same enriched text is passed to the answer prompt as context."""
+    if not permit_type:
+        return query
+    labels = _PERMIT_TYPE_LABELS.get(permit_type)
+    if not labels or _question_mentions_permit_type(question, permit_type):
+        return query
+    return f"{query} {labels[lang]}"
+
+
 _CIVIL_STATUS_DOMAIN_RE = re.compile(
     r"naturalisation|nationalit[ée] fran[çc]aise|acquisition de la nationalit[ée]",
     re.IGNORECASE,
@@ -297,7 +344,7 @@ class AskState(TypedDict, total=False):
     retrieval_retried: bool
     """True when the bounded 1-retry evidence gate fired with widened filters (D-040)."""
     reranker_kept_count: int
-    """How many chunks survived the post-retrieval Jev Noul reranker (D-040)."""
+    """How many chunks survived the post-retrieval Jev Score reranker (D-040)."""
     extract_skipped: bool
     """True when the `extract` LLM call was skipped because Jev's `needs_slot_extraction`
     was below `EXTRACT_SKIP_THRESHOLD` (D-040)."""
@@ -543,10 +590,14 @@ def _invoke_answerer(
     found: SearchResult,
     history: Sequence[tuple[str, str]],
     tool_facts: Sequence[ToolFact],
+    question: str | None = None,
 ) -> DraftAnswer:
+    # `question` defaults to the raw user question; the `answer` node passes the
+    # permit-type-enriched text so the selected permit is visible in the prompt context.
+    q = question if question is not None else state["question"]
     if tool_facts:
         return answerer.answer(
-            state["question"],
+            q,
             state["lang"],
             found.chunks,
             found.decision,
@@ -556,7 +607,7 @@ def _invoke_answerer(
         )
     if history:
         return answerer.answer(
-            state["question"],
+            q,
             state["lang"],
             found.chunks,
             found.decision,
@@ -564,7 +615,7 @@ def _invoke_answerer(
             history,
         )
     return answerer.answer(
-        state["question"],
+        q,
         state["lang"],
         found.chunks,
         found.decision,
@@ -839,6 +890,18 @@ def build_graph(deps: Deps) -> Any:
         """Vague renewal question with no known permit type: orient instead of dumping all types."""
         if state.get("permit_type"):
             return "eligibility"
+        jev = state.get("jev")
+        if (
+            jev is not None
+            and jev.confidences.get("personal", 0.0) >= 0.75
+            and jev.missing_critical_context >= 0.85
+            and jev.missing_field == "permit_type"
+            and len(state["question"].split()) <= 10
+        ):
+            # Truly underspecified short personal fragment (Jev): ask the user to pick their
+            # permit via the picker instead of dumping a generic multi-permit answer. Generic
+            # or long questions keep the answer-first path.
+            return "orient"
         # Only the CURRENT question decides: a renewal mention in the previous turn must not
         # hijack an unrelated follow-up into the orient branch.
         if _RENEWAL_INTENT_RE.search(state["question"]):
@@ -995,7 +1058,12 @@ def build_graph(deps: Deps) -> Any:
         return tasks
 
     def retrieve(state: AskState) -> AskState:
-        query = _retrieval_query(state["question"], state.get("history") or ())
+        query = _enrich_query_with_permit_type(
+            _retrieval_query(state["question"], state.get("history") or ()),
+            state["question"],
+            state.get("permit_type"),
+            state["lang"],
+        )
         commune_code = state.get("commune_code")
         tool_tasks = _planned_tools(state)
         # A standalone French question already lexically matches the French sources; the
@@ -1016,7 +1084,7 @@ def build_graph(deps: Deps) -> Any:
         # Soft-routing rule (D-040 update): explicit request fields (nationality, regime_id)
         # are HARD filters — only that regime is searched. An INFERRED regime (Jev or regex
         # fallback) is a SOFT label: always union with "general" so no inferred classifier
-        # label can erase valid general CESEDA evidence before reranking. The Jev Noul
+        # label can erase valid general CESEDA evidence before reranking. The Jev Score
         # reranker then prunes irrelevant chunks and `precedence.py` still enforces treaty
         # superiority / governing_source_cited_first on the merged pool.
         jev = state.get("jev")
@@ -1109,8 +1177,9 @@ def build_graph(deps: Deps) -> Any:
                 return _merge_searches([f.result() for f in futs])
 
         def _apply_reranker(found: SearchResult) -> tuple[SearchResult, int]:
-            """Post-retrieval Jev Noul reranker (D-040): score top candidates, keep those
-            above RERANK_THRESHOLD. Falls back to un-reranked order on timeout/error."""
+            """Post-retrieval Jev Score reranker (D-040): score top candidates on the 4-level
+            rubric, keep those above RERANK_THRESHOLD. Falls back to un-reranked order on
+            timeout/error."""
             if jev is None or not found.chunks:
                 return found, len(found.chunks)
             top = found.chunks[:20]
@@ -1187,14 +1256,29 @@ def build_graph(deps: Deps) -> Any:
         found = state["search"]
         history = state.get("history") or []
         tool_facts = _collect_tool_facts(state.get("tool_outputs", []))
+        # The answer prompt sees the same permit-type-enriched question as retrieval, so an
+        # explicitly selected permit (request panel) is part of the prompt context even when
+        # the question text alone does not mention it.
+        prompt_question = _enrich_query_with_permit_type(
+            state["question"], state["question"], state.get("permit_type"), state["lang"]
+        )
         with tracer.observe("generate-answer", "generation") as obs:
             try:
-                draft = _invoke_answerer(deps.answerer, state, found, history, tool_facts)
+                draft = _invoke_answerer(
+                    deps.answerer, state, found, history, tool_facts, question=prompt_question
+                )
             except Exception:
                 if deps.fallback_answerer is None:
                     raise
                 log.warning("primary answerer failed; using fallback answerer")
-                draft = _invoke_answerer(deps.fallback_answerer, state, found, history, tool_facts)
+                draft = _invoke_answerer(
+                    deps.fallback_answerer,
+                    state,
+                    found,
+                    history,
+                    tool_facts,
+                    question=prompt_question,
+                )
                 obs.update(metadata={"fallback_answerer": True})
             obs.update(
                 model=draft.model or None,
