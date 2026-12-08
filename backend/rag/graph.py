@@ -31,6 +31,8 @@ from rag.abstain import abstain_reason
 from rag.answer import Answerer, DraftAnswer
 from rag.citations import CheckedAnswer, check
 from rag.faithfulness import citable_texts
+from rag.jev_router import JevRouting, classify_routing_sync
+from rag.jev_router import enabled as jev_enabled
 from rag.retrieval import RetrievedChunk
 from rag.rules import RuleRow
 from rag.search import Retriever, SearchResult, search
@@ -48,6 +50,8 @@ class AskState(TypedDict, total=False):
     on: date
     # Filled by the nodes
     scope: ScopeDecision
+    jev: JevRouting | None
+    """Jev routing signals; None when the router is disabled or fell back."""
     rules: list[RuleRow]
     search: SearchResult
     draft: DraftAnswer
@@ -60,6 +64,26 @@ class RulesLookup(Protocol):
     def lookup(self, question: str, algerian: bool) -> list[RuleRow]: ...
 
 
+class JevLookup(Protocol):
+    """Sync Jev routing call; returns None on any error (fallback)."""
+
+    def classify(
+        self, question: str, previous_question: str | None = None
+    ) -> JevRouting | None: ...
+
+
+class _DefaultJevLookup:
+    """Production Jev lookup: calls TypeSafe when enabled, returns None on any failure."""
+
+    def classify(self, question: str, previous_question: str | None = None) -> JevRouting | None:
+        if not jev_enabled():
+            return None
+        try:
+            return classify_routing_sync(question, previous_question)
+        except Exception:
+            return None
+
+
 @dataclass(frozen=True)
 class Deps:
     retriever: Retriever
@@ -68,6 +92,8 @@ class Deps:
     """None: no rules table (the `eligibility` node returns no row)."""
     tracer: Tracer = NOOP
     """One typed observation per node (D-021); text recorded only when `tracer.capture`."""
+    jev: JevLookup | None = None
+    """None: use the default (env-gated) Jev lookup. Inject a fake in tests."""
 
 
 def _notices(state: AskState, *names: str) -> list[str]:
@@ -108,12 +134,37 @@ def _rule_source(rule: RuleRow, number: int, on: date) -> dict[str, Any]:
 
 def build_graph(deps: Deps) -> Any:
     tracer = deps.tracer
+    jev_lookup = deps.jev if deps.jev is not None else _DefaultJevLookup()
 
     def route(state: AskState) -> AskState:
         with tracer.observe(
             "classify-scope", "guardrail", input=text(tracer, state["question"])
         ) as obs:
             scope = classify(state["question"])
+            # Jev routing: refine handoff only when scope.py already flagged it as handoff
+            # via refusal_appeal (regex) and Jev disagrees, or when Jev detects an active
+            # personal refusal that regex missed. scope.py remains the source of truth for
+            # out_of_scope and injection.
+            jev: JevRouting | None = None
+            try:
+                jev = jev_lookup.classify(
+                    state["question"],
+                    state.get("previous_question"),  # type: ignore[arg-type]
+                )
+            except Exception:
+                jev = None
+            if jev is not None and jev.handoff and scope.route == "in_scope":
+                # Jev detected an active personal refusal/OQTF that regex missed → handoff
+                scope = ScopeDecision("handoff", "jev_refusal_appeal", scope.personal)
+            elif (
+                jev is not None
+                and not jev.handoff
+                and scope.route == "handoff"
+                and scope.reason == "refusal_appeal"
+            ):
+                # Abstract "what are the appeals?" question (regex over-triggered)
+                # → back to in_scope
+                scope = ScopeDecision("in_scope", None, scope.personal)
             lang = state.get("lang") or texts.detect_lang(state["question"])
             obs.update(
                 output={"route": scope.route, "reason": scope.reason},
@@ -122,17 +173,26 @@ def build_graph(deps: Deps) -> Any:
                     "reason": scope.reason,
                     "personal": scope.personal,
                     "lang": lang,
+                    "jev_domain": jev.domain if jev else None,
+                    "jev_regime": jev.regime if jev else None,
+                    "jev_topic": jev.topic if jev else None,
+                    "jev_stage": jev.stage if jev else None,
+                    "jev_handoff_noul": jev.confidences.get("handoff") if jev else None,
                 },
             )
-        return {"scope": scope, "lang": lang}
+        return {"scope": scope, "lang": lang, "jev": jev}
 
     def after_route(state: AskState) -> str:
         return {"out_of_scope": "refuse", "handoff": "handoff"}.get(state["scope"].route, "clarify")
 
     def clarify(state: AskState) -> AskState:
         given = state.get("nationality", "unknown")
-        if given == "unknown" and detect_nationality(state["question"]) == "algerian":
-            given = "algerian"
+        jev = state.get("jev")
+        # Precedence: explicit panel > Jev regime > regex nationality detection
+        if given == "unknown":
+            jev_alg = jev is not None and jev.regime == "algerian_1968"
+            if jev_alg or detect_nationality(state["question"]) == "algerian":
+                given = "algerian"
         return {"nationality": given}
 
     def eligibility(state: AskState) -> AskState:
