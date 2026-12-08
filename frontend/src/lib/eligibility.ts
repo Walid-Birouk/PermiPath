@@ -171,7 +171,7 @@ export interface NationalityOption {
 /**
  * Curated ISO-2 list: the three bilateral-treaty states, the 30 EU/EEA/Swiss codes of
  * `sources/regimes.yaml` (regime `eu_eea_swiss`), and the most common non-EU origins of
- * international students in France. Any other ISO-2 code is still accepted by the
+ * foreign nationals in France. Any other ISO-2 code is still accepted by the
  * backend (pattern `^[A-Za-z]{2}$`) — the picker just offers no label for it.
  */
 export const NATIONALITIES: NationalityOption[] = [

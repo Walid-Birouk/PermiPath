@@ -75,9 +75,12 @@ _QUESTIONS: dict[str, Choice | Noul] = {
         criteria={
             "immigration": (
                 "Residence permits, visas, VLS-TS validation, carte de séjour, renewal, "
-                "changement de statut, OQTF, Franco-Algerian agreement, residence certificates, "
-                "RECE, job-search permit, 10-year residence certificate, bilateral agreements "
-                "(Algeria 1968, Tunisia 1988, Morocco 1987), EU/EEA/Swiss family member rules."
+                "changement de statut, OQTF, residence certificates, RECE, job-search permit, "
+                "10-year residence certificate, family reunification (regroupement familial), "
+                "vie privée et familiale (VPF), visitor/tourist and short-stay visas, "
+                "entrepreneur / Passeport Talent, EU/EEA/Swiss free movement (incl. family "
+                "members of EU citizens), bilateral agreements (Algeria 1968, Tunisia 1988, "
+                "Morocco 1987)."
             ),
             "labor": (
                 "Employment contracts, work authorisation, SMIC, student working hours, "
@@ -89,37 +92,38 @@ _QUESTIONS: dict[str, Choice | Noul] = {
                 "declaration (Code civil), citizenship, état civil."
             ),
             "other": (
-                "Anything else: asylum, family reunification, tourist/visitor visas, "
-                "banking, housing, healthcare, or questions outside the student-to-employee "
-                "journey."
+                "Strictly off-topic for French immigration: asylum (OFPRA/CNDA), banking, "
+                "housing, healthcare, taxes, or any query unrelated to residence, work "
+                "authorisation or nationality in France."
             ),
         },
     ),
     "stage": Choice(
         instructions=(
-            "What is the user's current stage in the student-to-employee journey in France? "
+            "What is the user's current stage in their residence or work journey in France? "
             "If the question is not about a personal journey stage, answer 'none'."
         ),
         criteria={
             "arriving": (
-                "Just arrived in France, VLS-TS validation, first residence permit application, "
-                "initial registration at university."
+                "Just arrived in France or preparing to arrive: VLS-TS validation, visa "
+                "questions, first residence permit application (any category, incl. student "
+                "registration at university)."
             ),
             "renewing": (
-                "Renewing an existing residence permit or visa, changing university/field of "
-                "study, extending stay."
+                "Renewing or extending an existing residence permit or visa, changing status, "
+                "changing employer, university or field of study, extending stay."
             ),
             "working": (
-                "Working while studying, student working hours, internship (stage), declaring "
-                "employment to the prefecture."
+                "Working or wanting to work in France: work authorisation, student working "
+                "hours, internship (stage), declaring employment to the prefecture, freelance."
             ),
             "finishing": (
                 "Finished studies, looking for a job-search or business-creation permit (RECE), "
                 "transition after graduation."
             ),
             "job_offer": (
-                "Has a job offer or promise of hire after studies, changing from student to "
-                "employee status, talent permit, salarié qualifié."
+                "Has a job offer or promise of hire, changing status to employee (e.g. from "
+                "student to salarié), talent permit, salarié qualifié, posted worker."
             ),
             "settling": (
                 "Long-term residence, multi-year permit (pluriannuelle), 10-year residence "

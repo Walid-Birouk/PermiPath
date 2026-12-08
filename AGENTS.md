@@ -1,11 +1,11 @@
 # AGENTS.md — PermiPath
 
 ## What this project is
-A public, bilingual (FR/EN) RAG + agent web app that answers questions about residence
-permits and work authorisations in France for foreign nationals — from the first student
-permit up to the change of status to salarié (or talent), plus the wider indexed perimeter
-(visiteur, vie privée et familiale, regroupement familial, naturalisation, long-term
-residence; DZ/TN/MA bilateral regimes and EU free movement). Grounded ONLY in official
+A public, bilingual (FR/EN) RAG + agent web app that answers questions about French
+immigration for foreign nationals and their families: residence permits and visas, work
+authorisations, family reunification and vie privée et familiale (VPF), visitor and
+entrepreneur/Passeport Talent permits, long-term residence and naturalisation (Code civil),
+DZ/TN/MA bilateral regimes, and EU/EEA/Swiss free movement. Grounded ONLY in official
 sources, cited at article level.
 
 Real users and published metrics (retrieval quality, citation accuracy, "right source
@@ -13,13 +13,14 @@ wins", latency, cost) are the goal; revenue is not. Code, docs and commits are E
 answers are FR and EN.
 
 ## Scope
-IN scope (the "journey"):
-1. Arriving — VLS-TS student visa, validation on ANEF
-2. Renewing — one-year vs multi-year card
-3. Working while studying — hour limits, internships
-4. Finishing studies — job-search / business-creation permit (RECE)
+IN scope (residence or work journeys in France):
+1. Arriving — visas and VLS-TS validation on ANEF, first residence permit (incl. student)
+2. Renewing — one-year vs multi-year card, any permit category
+3. Working — work authorisation, hour limits (incl. student work limits), internships
+4. Changing status — e.g. student → salarié, job-search / business-creation permit (RECE),
+   Passeport Talent
 5. Job offer — change of status to salarié or talent – salarié qualifié
-6. Settling — long-term residence after the job offer, as information only
+6. Settling — long-term residence (multi-year, resident, 10-year certificates), as information only
 
 Also IN scope, unlocked via `ENABLED_TOPICS` once their official sources are indexed in the
 manifest (D-029; production unlocks all three in `render.yaml`, D-032): `other_permit`
