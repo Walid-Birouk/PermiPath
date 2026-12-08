@@ -3,6 +3,7 @@ from pathlib import Path
 
 from evals import REPO_ROOT
 from evals.export_metrics import (
+    CHUNKS_FALLBACK_REPORT,
     EXPORT_SCHEMA,
     RESULTS_DIR,
     Milestone,
@@ -77,8 +78,8 @@ def test_export_resolves_per_run_chunks_with_vector_fallback(tmp_path: Path) -> 
         "latency_ms_p50": 10,
         "latency_ms_p95": 20,
     }
-    (tmp_path / "current" / "2026-12-06-vector.json").write_text(
-        json.dumps({"pipeline": {"chunks": 1315}}), encoding="utf-8"
+    (tmp_path / CHUNKS_FALLBACK_REPORT).write_text(
+        json.dumps({"pipeline": {"chunks": 1511}}), encoding="utf-8"
     )
     report = tmp_path / "current" / "hybrid.json"
     report.write_text(
@@ -96,7 +97,7 @@ def test_export_resolves_per_run_chunks_with_vector_fallback(tmp_path: Path) -> 
     )
     # No chunk count anywhere in the report: falls back to the sibling vector baseline.
     run = load_retrieval(milestone, tmp_path)
-    assert run["chunks"] == 1315
+    assert run["chunks"] == 1511
     # The report's own count wins, wherever it is stored.
     for section, chunks in (
         ("corpus", 42),

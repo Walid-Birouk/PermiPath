@@ -83,8 +83,8 @@
     {
       "id": "v3-agent-jev-triage-final",
       "step": "Production",
-      "label_fr": "Agent bout en bout, deepseek-flash + triage Jev (reranker off) + juge mistral-large-4-0 · golden_v3 56 q.",
-      "label_en": "End-to-end agent, deepseek-flash + Jev triage (reranker off) + mistral-large-4-0 judge · golden_v3 56",
+      "label_fr": "Agent bout en bout deepseek-flash + triage Jev (reranker off) · golden_v3 56 q.",
+      "label_en": "End-to-end agent, deepseek-flash + Jev triage (reranker off) · golden_v3 56",
       "report": "current/2026-12-08-v3-final-ship.json",
       "date": "2026-12-08",
       "production": true,
