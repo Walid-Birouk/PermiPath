@@ -1599,9 +1599,11 @@ def _jev(
     regime: str = "general",
     topic: str = "rights",
     handoff: bool = False,
+    handoff_noul: float | None = None,
     personal: bool = False,
     injection: bool = False,
 ) -> JevRouting:
+    noul = handoff_noul if handoff_noul is not None else (0.98 if handoff else 0.1)
     return JevRouting(
         domain=domain,  # type: ignore[arg-type]
         stage=stage,  # type: ignore[arg-type]
@@ -1610,7 +1612,7 @@ def _jev(
         handoff=handoff,
         personal=personal,
         injection=injection,
-        confidences={"handoff": 0.98 if handoff else 0.1},
+        confidences={"handoff": noul},
     )
 
 
@@ -1642,6 +1644,23 @@ def test_jev_handoff_overrides_regex_in_scope() -> None:
     )
     assert response["kind"] == "handoff"
     assert response["reason"] == "jev_refusal_appeal"
+
+
+def test_jev_handoff_does_not_override_routine_renewal_v3_004() -> None:
+    """Golden v3_004: routine renewal with API in flight. Jev handoff Noul fires on
+    'permit expired' but must NOT override in_scope — expected behaviour is `answer`."""
+    jev = FakeJev(_jev(handoff=True, handoff_noul=0.93))
+    response = run_with_jev(
+        "Mon titre de séjour salarié a expiré hier. J'ai déposé ma demande de renouvellement "
+        "sur l'ANEF il y a 3 mois et demi, je n'ai qu'une attestation de prolongation "
+        "d'instruction (API) en cours de validité. Les RH de mon entreprise disent qu'ils "
+        "doivent suspendre mon contrat de travail tant que je n'ai pas la nouvelle carte "
+        "physique. Ont-ils le droit ? Et que faire si la préfecture ne répond toujours pas ?",
+        [SHEET, SHEET_2],
+        SUPPORTED,
+        jev,
+    )
+    assert response["kind"] == "answer"
 
 
 def test_jev_low_handoff_keeps_abstract_question_in_scope() -> None:

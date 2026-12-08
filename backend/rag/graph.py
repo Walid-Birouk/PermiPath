@@ -47,7 +47,7 @@ from rag.answer import MISSING_CONTEXT_KEYS, Answerer, DraftAnswer
 from rag.citations import AnswerSentence, CheckedAnswer, check
 from rag.extract import IntentExtractor
 from rag.faithfulness import citable_texts
-from rag.jev_router import JevRouting, classify_routing_sync
+from rag.jev_router import JevRouting, classify_routing_sync, handoff_override_allowed
 from rag.jev_router import enabled as jev_enabled
 from rag.local_office import LocalOfficeLookup, office_to_dict
 from rag.precedence import Topic, get_regime, regime_for_iso, regime_governs_domain
@@ -570,8 +570,15 @@ def build_graph(deps: Deps) -> Any:
             except Exception:
                 jev = None
             if jev is not None and jev.handoff and scope.route == "in_scope":
-                # Jev detected an active personal refusal/OQTF that regex missed → handoff
-                scope = ScopeDecision("handoff", "jev_refusal_appeal", scope.personal)
+                # Jev detected an active personal refusal/OQTF that regex missed → handoff,
+                # but only when the handoff Noul is confident and the text is not a routine
+                # renewal/prolongation/API question without an explicit urgent marker (v3_004).
+                if handoff_override_allowed(
+                    scrubbed.text,
+                    jev.confidences.get("handoff", 0.0),
+                    scope.reason,
+                ):
+                    scope = ScopeDecision("handoff", "jev_refusal_appeal", scope.personal)
             elif (
                 jev is not None
                 and not jev.handoff
