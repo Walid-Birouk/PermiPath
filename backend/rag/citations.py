@@ -15,9 +15,10 @@ after normalisation, and a figure matches when ANY plausible reading of it appea
 evidence: `2 846,02 €`, `2.846,02 €` and `2,846.02` all read as 2846.02 (dot-thousands and
 decimal-comma styles normalise like the English comma-thousands style; a bare `2.846` is
 both 2846 and 2.846, so both readings are tried). Legal texts write small numbers in
-words: French number words in a cited source count as figures (`12` for "douze", `120` for
-"cent vingt", `2000` for "deux mille"), and English number words on the sentence side match
-them ("four years" = "quatre ans"). "(et) demi" adds a half ("deux ans et demi" = 2.5).
+words: French number words count as figures on both sides (`12` for "douze" in a source,
+and "douze mois" in a generated sentence reads as 12; `120` for "cent vingt", `2000` for
+"deux mille"), and English number words always match ("four years" = "quatre ans").
+"(et) demi" adds a half ("deux ans et demi" = 2.5).
 "un"/"une" read as 1 only before a unit ("un an"); alone they are the article "a". "neuf"
 reads as 9 before a unit ("neuf mois") or inside a compound. Source labels and fiche ids
 (S1, R2, T3, F2231) are identifiers, never figures.
@@ -271,7 +272,8 @@ def _figure_tokens(text: str, number_words: bool = False) -> list[tuple[str, fro
     """Every figure in `text` as `(primary reading, all plausible readings)`. Identifier
     tokens (prompt labels S1/R2/T3, fiche ids F2231) are stripped first: never figures.
     English number words always count (bilingual answers); French number words, and
-    word anchors for halves, only with `number_words` (source texts)."""
+    word anchors for halves, only with `number_words` (source texts and figure-checked
+    sentences)."""
     cleaned = _IDS.sub(" ", text)
     tokens: list[tuple[str, frozenset[str]]] = [
         (_normalise(m.group(0)), _candidates(m.group(0))) for m in _NUMBER.finditer(cleaned)
@@ -329,7 +331,7 @@ def check(sentences: Sequence[AnswerSentence], chunks: Mapping[str, str]) -> Che
         cited = set().union(*(pools[i] for i in sentence.chunk_ids))
         missing = [
             (primary, readings)
-            for primary, readings in _figure_tokens(sentence.text)
+            for primary, readings in _figure_tokens(sentence.text, number_words=True)
             if not readings & cited
         ]
         if not missing:

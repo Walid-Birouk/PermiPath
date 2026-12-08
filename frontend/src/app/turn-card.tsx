@@ -19,6 +19,7 @@ import {
 } from "./i18n";
 import { LocationPicker } from "./location-picker";
 
+import { safeHref } from "../lib/safe-href";
 import { ToolCards } from "./tool-cards";
 
 export interface ThreadTurn {
@@ -655,7 +656,7 @@ export function TurnCard({
                         {inspectedSource.n}
                       </span>
                       <a
-                        href={inspectedSource.url}
+                        href={safeHref(inspectedSource.url) ?? undefined}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="font-semibold leading-snug text-primary-800 underline-offset-2 hover:underline dark:text-primary-300"
@@ -794,7 +795,7 @@ export function TurnCard({
                   {recourseLinks.map((link) => (
                     <li key={link.url}>
                       <a
-                        href={link.url}
+                        href={safeHref(link.url) ?? undefined}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="font-medium text-amber-900 underline-offset-2 hover:underline dark:text-amber-200"
@@ -861,7 +862,7 @@ export function TurnCard({
                         {src.n}
                       </span>
                       <a
-                        href={src.url}
+                        href={safeHref(src.url) ?? undefined}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="font-medium leading-snug text-primary-700 hover:underline dark:text-primary-400"
@@ -981,7 +982,7 @@ export function TurnCard({
               <div className="flex flex-wrap items-center gap-2 pt-0.5">
                 {res.local_office.appointment_url && (
                   <a
-                    href={res.local_office.appointment_url}
+                    href={safeHref(res.local_office.appointment_url) ?? undefined}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1 rounded-lg bg-primary-700 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-primary-800 dark:bg-primary-600 dark:hover:bg-primary-500"
@@ -991,7 +992,7 @@ export function TurnCard({
                 )}
                 {res.local_office.website_url && (
                   <a
-                    href={res.local_office.website_url}
+                    href={safeHref(res.local_office.website_url) ?? undefined}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
@@ -1000,7 +1001,7 @@ export function TurnCard({
                   </a>
                 )}
                 <a
-                  href={res.local_office.service_public_url}
+                  href={safeHref(res.local_office.service_public_url) ?? undefined}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-primary-700 transition-colors hover:bg-slate-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-primary-300 dark:hover:bg-zinc-800"
@@ -1009,7 +1010,9 @@ export function TurnCard({
                 </a>
                 {res.local_office.fallback_prefecture && (
                   <a
-                    href={res.local_office.fallback_prefecture.service_public_url}
+                    href={
+                      safeHref(res.local_office.fallback_prefecture.service_public_url) ?? undefined
+                    }
                     target="_blank"
                     rel="noopener noreferrer"
                     className="text-[11px] font-medium text-slate-700 underline-offset-2 hover:underline dark:text-zinc-400"

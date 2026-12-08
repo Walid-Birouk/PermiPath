@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 
 import type { EligibilityResponse, Lang, Verdict } from "../../lib/eligibility";
 import { isInternalCitationRef, summarySegments } from "../../lib/eligibility";
+import { safeHref } from "../../lib/safe-href";
 import { CHECK_COPY, permitLabel, type CheckCopy } from "./check-i18n";
 import { DeterministicChecks } from "./CheckCards";
 
@@ -273,7 +274,7 @@ export function ResultView({ response, lang, onReset }: ResultViewProps) {
               {response.citations.map((c) => (
                 <li key={c.n} id={`check-cite-${c.n}`} className="flex scroll-mt-24 flex-col gap-0.5 text-xs">
                   <a
-                    href={c.url}
+                    href={safeHref(c.url) ?? undefined}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="font-medium text-[#1A56DB] underline decoration-[#1A56DB]/30 underline-offset-2 hover:decoration-[#1A56DB] dark:text-[#8AB4F8] dark:decoration-[#8AB4F8]/30"

@@ -13,6 +13,7 @@ import {
   type Lang,
   type TreatyOverride,
 } from "../../lib/eligibility";
+import { safeHref } from "../../lib/safe-href";
 import type { CheckCopy } from "./check-i18n";
 
 const STATUS_STYLES: Record<CheckStatus, string> = {
@@ -87,7 +88,7 @@ function DataRow({ label, value }: { label: string; value: string }) {
 function SourceLink({ name, url, label }: { name: string; url: string; label: string }) {
   return (
     <a
-      href={url}
+      href={safeHref(url) ?? undefined}
       target="_blank"
       rel="noopener noreferrer"
       className="text-[11px] font-medium text-[#1A56DB] underline decoration-[#1A56DB]/30 underline-offset-2 hover:decoration-[#1A56DB] dark:text-[#8AB4F8] dark:decoration-[#8AB4F8]/30"
@@ -402,17 +403,17 @@ function LocalOfficeCard({ copy, check }: { copy: CheckCopy; check: CheckOut }) 
       )}
       <div className="flex flex-wrap gap-x-4 gap-y-1.5">
         {website && (
-          <a href={website} target="_blank" rel="noopener noreferrer" className="text-[11px] font-medium text-[#1A56DB] underline decoration-[#1A56DB]/30 underline-offset-2 dark:text-[#8AB4F8]">
+          <a href={safeHref(website) ?? undefined} target="_blank" rel="noopener noreferrer" className="text-[11px] font-medium text-[#1A56DB] underline decoration-[#1A56DB]/30 underline-offset-2 dark:text-[#8AB4F8]">
             {copy.officeCard.website} ↗
           </a>
         )}
         {appointment && (
-          <a href={appointment} target="_blank" rel="noopener noreferrer" className="text-[11px] font-medium text-[#1A56DB] underline decoration-[#1A56DB]/30 underline-offset-2 dark:text-[#8AB4F8]">
+          <a href={safeHref(appointment) ?? undefined} target="_blank" rel="noopener noreferrer" className="text-[11px] font-medium text-[#1A56DB] underline decoration-[#1A56DB]/30 underline-offset-2 dark:text-[#8AB4F8]">
             {copy.officeCard.appointment} ↗
           </a>
         )}
         {servicePublic && (
-          <a href={servicePublic} target="_blank" rel="noopener noreferrer" className="text-[11px] font-medium text-[#1A56DB] underline decoration-[#1A56DB]/30 underline-offset-2 dark:text-[#8AB4F8]">
+          <a href={safeHref(servicePublic) ?? undefined} target="_blank" rel="noopener noreferrer" className="text-[11px] font-medium text-[#1A56DB] underline decoration-[#1A56DB]/30 underline-offset-2 dark:text-[#8AB4F8]">
             {copy.officeCard.servicePublic} ↗
           </a>
         )}
