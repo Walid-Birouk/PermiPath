@@ -1,0 +1,104 @@
+# Data-driven legal regime precedence table (D-029).
+#
+# Loaded by `rag.precedence` and `guardrails.nationality`. Replaces hardcoded binary Algerian
+# checks with an auditable registry so adding bilateral treaties or EU regimes is data entry.
+#
+# Exclusivity modes:
+#   general           Standard CESEDA + Service-Public regime.
+#   complete          Bilateral treaty governs residence titles completely; CESEDA titles do not
+#                     apply (e.g. Franco-Algerian agreement of 27 Dec 1968, CE 02/03/2026 n° 500835).
+#   partial           Bilateral treaty overrides CESEDA on the specific provisions it regulates;
+#                     CESEDA applies on all other points (e.g. Tunisia 1988, Morocco 1987).
+#   eu_free_movement  EU/EEA/Swiss free movement rules govern; non-EU CESEDA permits do not apply.
+#
+# `governed_domains`: content domains the regime governs (empty = all domains). When the
+# runtime-inferred question `domain` is outside the list, the regime does not govern and
+# precedence falls back to `general` (e.g. civil_status / naturalisation is not governed
+# by the bilateral residence agreements, which cover immigration and labor only).
+#
+# `unindexed_bilateral_agreements` (D-033): ISO alpha-2 codes of countries known to have a
+# Franco-bilateral residence/work agreement that is NOT indexed in PermiPath's sources
+# (outside the indexed DZ/TN/MA regimes and EU/EEA/CH). Values are concise factual labels;
+# no clause, date or figure is stated from these agreements (AGENTS.md, rule 6). Answers and
+# eligibility verdicts apply the general CESEDA rules with an explicit caveat instead of
+# silently assuming CESEDA applies unchanged.
+
+version: 1
+regimes:
+  - id: general
+    label: "Droit commun (CESEDA)"
+    nationality_scope: all
+    exclusivity: general
+    iso_codes: []
+    treaty_source_ids: []
+    non_applicable_permits: []
+    notice_key: null
+
+  - id: algerian_1968
+    label: "Accord franco-algérien du 27 décembre 1968"
+    nationality_scope: algerian
+    exclusivity: complete
+    governed_domains: [immigration, labor]
+    iso_codes: [DZ]
+    treaty_source_ids:
+      - accord-franco-algerien-1968
+    non_applicable_permits:
+      - talent
+      - talent_salarie_qualifie
+      - carte_bleue_europeenne
+      - rece
+      - csp_etudiant
+    notice_key: algerian_agreement
+
+  - id: tunisian_1988
+    label: "Accord franco-tunisien du 17 mars 1988"
+    nationality_scope: tunisian
+    exclusivity: partial
+    governed_domains: [immigration, labor]
+    iso_codes: [TN]
+    treaty_source_ids:
+      - accord-franco-tunisien-1988
+    non_applicable_permits: []
+    notice_key: null
+    residual_clause_source_id: "accord-franco-tunisien-1988:article-11"
+
+  - id: moroccan_1987
+    label: "Accord franco-marocain du 9 octobre 1987"
+    nationality_scope: moroccan
+    exclusivity: partial
+    governed_domains: [immigration, labor]
+    iso_codes: [MA]
+    treaty_source_ids:
+      - accord-franco-marocain-1987
+    non_applicable_permits: []
+    notice_key: null
+    residual_clause_source_id: "accord-franco-marocain-1987:article-9"
+
+  - id: eu_eea_swiss
+    label: "Libre circulation UE / EEE / Suisse"
+    nationality_scope: eu_eea
+    exclusivity: eu_free_movement
+    governed_domains: [immigration, labor]
+    iso_codes:
+      [
+        "AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "DE",
+        "GR", "HU", "IS", "IE", "IT", "LV", "LI", "LT", "LU", "MT",
+        "NL", "NO", "PL", "PT", "RO", "SK", "SI", "ES", "SE", "CH",
+      ]
+    treaty_source_ids: []
+    non_applicable_permits: []
+    notice_key: null
+
+unindexed_bilateral_agreements:
+  SN: "Accord bilatéral franco-sénégalais"
+  CI: "Accord bilatéral franco-ivoirien"
+  ML: "Accord bilatéral franco-malien"
+  CM: "Accord bilatéral franco-camerounais"
+  GA: "Accord bilatéral franco-gabonais"
+  CG: "Accord bilatéral franco-congolais"
+  BF: "Accord bilatéral franco-burkinabè"
+  BJ: "Accord bilatéral franco-béninois"
+  TG: "Accord bilatéral franco-togolais"
+  MR: "Accord bilatéral franco-mauritanien"
+  NE: "Accord bilatéral franco-nigérien"
+  CF: "Accord bilatéral franco-centrafricain"

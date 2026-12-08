@@ -10,6 +10,7 @@ from app.limits import (
     DatabaseGuard,
     Prices,
     month_spend,
+    rates_for_model,
     seconds_to_next_day,
     seconds_to_next_month,
     visitor_hash,
@@ -33,6 +34,16 @@ def test_prices_and_retry_delays() -> None:
     assert PRICES.cost(1_000_000, 500_000, 2_000_000) == pytest.approx(2.0 + 2.0 + 2.0)
     assert seconds_to_next_day(NOW) == 3600
     assert seconds_to_next_month(datetime(2026, 12, 31, 23, 0, tzinfo=UTC)) == 3600
+
+
+def test_rates_for_model_covers_selectable_and_retired_models() -> None:
+    """D-035: `zai-glm-5-3` is the default, `deepseek-v4-1-flash-1017` selectable, and the
+    retired `mistral-medium-2604` keeps its historical rate so past logs still price right."""
+    assert rates_for_model("zai-glm-5-3", PRICES) == (1.4, 4.4)
+    assert rates_for_model("deepseek-v4-1-flash-1017", PRICES) == (0.3, 1.2)
+    assert rates_for_model("mistral-medium-2604", PRICES) == (1.5, 7.5)
+    assert rates_for_model("unknown-model", PRICES) == (2.0, 4.0)
+    assert rates_for_model(None, PRICES) == (2.0, 4.0)
 
 
 pytestmark_db = pytest.mark.db
@@ -80,3 +91,18 @@ def test_spend_cap_uses_this_months_tokens_only(migrated_engine: Engine) -> None
     assert _guard(migrated_engine, cap=1.0).admit("192.0.2.1", NOW).outcome == "ok"
     refused = _guard(migrated_engine, cap=0.5).admit("192.0.2.1", NOW)
     assert refused.outcome == "spend_cap" and refused.retry_after_s > 0
+
+
+@pytestmark_db
+def test_daily_limit_is_scoped_per_brand(migrated_engine: Engine) -> None:
+    """B2B and B2C traffic never collide (D-030): the same IP exhausts its B2C counter while
+    the B2B brand's counter starts at zero, and no brand id or IP is stored raw."""
+    guard = _guard(migrated_engine)
+    b2c = [guard.admit("198.51.100.9", NOW).outcome for _ in range(3)]
+    assert b2c == ["ok", "ok", "rate_limited"]
+    assert guard.admit("198.51.100.9", NOW, brand="acme").outcome == "ok"
+    # The brand key only exists as an HMAC input: counters hold no "acme" or IP string.
+    with Session(migrated_engine) as session:
+        visitors = {r.visitor for r in session.execute(select(UsageCounter)).scalars()}
+        assert len(visitors) == 2
+        assert all("acme" not in v and "198.51.100" not in v for v in visitors)

@@ -1,6 +1,6 @@
 """One test per path of the agent graph, with a fake retriever and a fake model.
 
-Chunk texts and figures are made up (CLAUDE.md, rule 6)."""
+Chunk texts and figures are made up (AGENTS.md, rule 6)."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -59,6 +59,7 @@ class FakeRetriever:
         filters: Filters,
         depth: int = 10,
         query_vector: Sequence[float] | None = None,
+        lexical_query: str | None = None,
     ) -> RetrievalResult:
         self.calls.append(filters)
         found = [
@@ -84,6 +85,8 @@ class FakeAnswerer:
         chunks: Sequence[RetrievedChunk],
         decision: PrecedenceDecision,
         rules: Sequence[RuleRow] = (),
+        history: Sequence[tuple[str, str]] = (),
+        tool_facts: Sequence[Any] = (),
     ) -> DraftAnswer:
         self.seen.append(decision)
         self.seen_chunks.append([c.id for c in chunks])
@@ -95,10 +98,20 @@ class FakeAnswerer:
 class FakeRules:
     rows: list[RuleRow]
     calls: list[tuple[str, bool]] = field(default_factory=list)
+    scopes: list[str | None] = field(default_factory=list)
 
-    def lookup(self, question: str, algerian: bool) -> list[RuleRow]:
+    def lookup(
+        self,
+        question: str,
+        algerian: bool,
+        *,
+        nationality_scope: str | None = None,
+        stage: str | None = None,
+    ) -> list[RuleRow]:
         self.calls.append((question, algerian))
-        return [r for r in self.rows if (r.nationality_scope == "algerian") == algerian]
+        self.scopes.append(nationality_scope)
+        scope = nationality_scope or ("algerian" if algerian else "all")
+        return [r for r in self.rows if r.nationality_scope == scope]
 
 
 RULE = RuleRow(
@@ -157,6 +170,45 @@ def test_answer_path_numbers_sources_and_keeps_notices() -> None:
     assert texts.notice("algerian_rules_differ", "fr") in response["notices"]
 
 
+def test_ask_drops_not_found_employer_lookup_from_cards_and_facts() -> None:
+    """A valid SIRENE miss (`found=False`) is not evidence: /ask emits no empty employer
+    card, no tool citation and lists no invocation — same behaviour as a tool outage."""
+    from tools.runtime import ToolOutput
+
+    class NotFoundEmployerTool:
+        def __init__(self) -> None:
+            self.params: list[Any] = []
+
+        def execute(self, params: Any) -> ToolOutput:
+            self.params.append(params)
+            return ToolOutput(
+                tool_name="lookup_employer",
+                card={"tool": "lookup_employer", "found": False, "query": params.query},
+                facts=(),
+                source_name="DINUM API Recherche d'Entreprises (INSEE Sirene)",
+                source_url="https://recherche-entreprises.api.gouv.fr",
+                fetched_at="2026-11-27",
+            )
+
+    employer = NotFoundEmployerTool()
+    graph = build_graph(
+        Deps(FakeRetriever([SHEET, SHEET_2]), FakeAnswerer(SUPPORTED), employer_tool=employer)
+    )
+    state = graph.invoke(
+        {
+            "question": "Quelle est la durée de la carte étudiant ?",
+            "on": ON,
+            "employer_query": "123456789",
+        }
+    )
+    response = state["response"]
+    assert len(employer.params) == 1
+    assert response["kind"] == "answer"
+    assert response["tool_cards"] == []
+    assert all(s["ref"] != "tool:lookup_employer" for s in response["sources"])
+    assert state["tools_invoked"] == []
+
+
 def test_unsupported_sentences_are_removed_and_the_rest_is_answered() -> None:
     draft = DraftAnswer(
         False,
@@ -182,8 +234,46 @@ def test_refuse_and_handoff_paths_never_retrieve(question: str, kind: str, reaso
     state = build_graph(Deps(retriever, answerer)).invoke({"question": question, "on": ON})
     response = state["response"]
     assert (response["kind"], response["reason"]) == (kind, reason)
+    assert response["sources"] == []
     assert response["notices"] == [NOT_LEGAL_ADVICE_FR]
     assert retriever.calls == [] and answerer.seen == []
+
+
+def test_oqtf_handoff_carries_the_official_recourse_links() -> None:
+    state = build_graph(Deps(FakeRetriever([SHEET]), FakeAnswerer(SUPPORTED))).invoke(
+        {"question": "J'ai reçu une OQTF, que faire ?", "on": ON}
+    )
+    response = state["response"]
+    assert (response["kind"], response["reason"]) == ("handoff", "oqtf")
+    assert response["sources"] == []
+    assert [link["url"] for link in response["links"]] == [
+        "https://www.service-public.gouv.fr/particuliers/vosdroits/F18362",
+        "https://www.aidejuridictionnelle.justice.fr/",
+        "https://www.defenseurdesdroits.fr/",
+        "https://cnb.avocat.fr/annuaire-des-avocats-de-france",
+    ]
+    assert all(link["label"] for link in response["links"])
+
+
+@pytest.mark.parametrize(
+    ("question", "chunks"),
+    [
+        ("Comment demander l'asile ?", [SHEET]),
+        ("Quelle banque choisir ?", []),
+    ],
+)
+def test_refuse_and_abstain_keep_the_links_empty(
+    question: str, chunks: list[RetrievedChunk]
+) -> None:
+    response = run(question, chunks, SUPPORTED)
+    assert response["kind"] in ("refuse", "abstain")
+    assert response["links"] == []
+
+
+def test_answer_path_keeps_the_links_empty() -> None:
+    response = run("Quelle est la durée de la carte étudiant ?", [SHEET], SUPPORTED)
+    assert response["kind"] == "answer"
+    assert response["links"] == []
 
 
 @pytest.mark.parametrize(
@@ -225,6 +315,22 @@ def test_algerian_rights_question_puts_the_agreement_first() -> None:
     assert texts.notice("algerian_rules_differ", "fr") not in response["notices"]
 
 
+@pytest.mark.parametrize(
+    ("mention", "notice_expected"),
+    [("algérien", True), ("tunisien", False), ("marocain", False)],
+)
+def test_agreement_governs_notice_is_algerian_only(mention: str, notice_expected: bool) -> None:
+    # All three bilateral regimes can govern rights questions, but the notice wording is
+    # Algerian-specific: only the 1968 agreement carries `notice_key: algerian_agreement`.
+    draft = DraftAnswer(
+        False, [AnswerSentence("La carte fictive est valable 7 lunes.", ("fact_sheet:F1:0",))]
+    )
+    response = run(f"Un étudiant {mention} peut-il travailler ?", [SHEET, SHEET_2], draft)
+    assert response["_answerer"].seen[0].governing == "agreement"
+    notice = texts.notice("agreement_governs", "fr")
+    assert (notice in response["notices"]) is notice_expected
+
+
 def test_algerian_sources_are_excluded_for_other_nationalities() -> None:
     response = run("Quelle est la durée ?", [AGREEMENT, SHEET], SUPPORTED, nationality="other")
     assert "treaty:accord:article-x" not in response["_answerer"].seen_chunks[0]
@@ -238,6 +344,32 @@ def test_personal_question_and_english_detection() -> None:
     assert response["lang"] == "en"
     assert response["notices"][0] == texts.notice("not_legal_advice", "en")
     assert texts.notice("personal", "en") in response["notices"]
+
+
+def test_non_eu_question_keeps_the_bilateral_caveat_notice() -> None:
+    """A "non-EU" mention is a negation, not an EU/EEA/Swiss phrasing: the regime stays
+    general with an unknown nationality, so the bilateral-agreement caveat still applies."""
+    response = run(
+        "I'm a non-EU student graduating with a Master's in France, which permit do I need?",
+        [SHEET, SHEET_2],
+        SUPPORTED,
+    )
+    assert response["kind"] == "answer"
+    assert response["regime_id"] == "general"
+    assert texts.notice("algerian_rules_differ", "en") in response["notices"]
+
+
+def test_eu_citizen_question_drops_the_bilateral_caveat_notice() -> None:
+    """An EU citizen falls under the free-movement regime: the nationality is known, so the
+    bilateral-agreement caveat no longer applies."""
+    response = run(
+        "I'm an EU citizen graduating with a Master's in Paris, do I need a residence permit?",
+        [SHEET, SHEET_2],
+        SUPPORTED,
+    )
+    assert response["kind"] == "answer"
+    assert response["regime_id"] == "eu_eea_swiss"
+    assert texts.notice("algerian_rules_differ", "en") not in response["notices"]
 
 
 def test_eligibility_rules_are_passed_cited_and_shown_as_their_source() -> None:
@@ -272,6 +404,1175 @@ def test_algerian_questions_get_algerian_rules_only() -> None:
     rules = FakeRules([RULE, algerian_rule])
     run("Un étudiant algérien peut-il travailler ?", [AGREEMENT], SUPPORTED, rules)
     assert rules.calls[0][1] is True
+
+
+@pytest.mark.parametrize(
+    ("question", "scope"),
+    [
+        ("Un étudiant algérien peut-il travailler ?", "algerian"),
+        ("Un étudiant tunisien peut-il travailler ?", "tunisian"),
+        ("Un étudiant marocain peut-il travailler ?", "moroccan"),
+        (
+            "Je suis citoyen européen, quels sont les délais pour déposer une demande ?",
+            "eu_eea",
+        ),
+        ("Combien d'heures puis-je travailler ?", "all"),
+    ],
+)
+def test_the_regime_nationality_scope_is_passed_to_the_rules_tool(
+    question: str, scope: str
+) -> None:
+    """The eligibility node resolves the regime's `nationality_scope` (D-032): treaty and
+    EU regimes look up their own scoped rows instead of the general ones."""
+    rules = FakeRules([RULE])
+    run(question, [SHEET], SUPPORTED, rules)
+    assert rules.scopes == [scope]
+
+
+def test_a_legacy_two_argument_rules_tool_still_works() -> None:
+    """`scoped_lookup` falls back to the legacy call for a tool that ignores the scope."""
+
+    class LegacyRules:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, bool]] = []
+
+        def lookup(self, question: str, algerian: bool) -> list[RuleRow]:
+            self.calls.append((question, algerian))
+            return [RULE]
+
+    legacy = LegacyRules()
+    graph = build_graph(Deps(FakeRetriever([SHEET]), FakeAnswerer(SUPPORTED), legacy))  # type: ignore[arg-type]
+    state = graph.invoke({"question": "Combien d'heures puis-je travailler ?", "on": ON})
+    assert legacy.calls and legacy.calls[0][1] is False
+    assert [r.id for r in state["rules"]] == ["fictive-hours"]
+
+
+class FakeExtractor:
+    def __init__(self, intent: Any) -> None:
+        self.intent = intent
+        self.calls: list[tuple[str, tuple[tuple[str, str], ...]]] = []
+
+    def extract(self, question: str, history: Any = ()) -> Any:
+        self.calls.append((question, tuple(history)))
+        return self.intent
+
+
+class FakeSearcher:
+    def search(self, query: str, *, limit: int = 5) -> list[Any]:
+        from ingestion.annuaire.client import Commune
+
+        if "lyon" in query.lower():
+            return [Commune("69123", "Lyon", "69", ("69001",), "84")]
+        return []
+
+
+class FakeTensionTool:
+    def __init__(self) -> None:
+        self.params: list[Any] = []
+
+    def execute(self, params: Any) -> None:
+        self.params.append(params)
+        return None
+
+
+def test_extractor_merges_stated_facts_and_explicit_request_fields_win() -> None:
+    from rag.extract import ExtractedIntent
+
+    extractor = FakeExtractor(
+        ExtractedIntent(
+            nationality_iso="ma",
+            location_query="Lyon",
+            salary_gross=42000,
+            salary_period="annual",
+            job_query="développeur",
+            tension_mode="search_job",
+        )
+    )
+    tension = FakeTensionTool()
+    graph = build_graph(
+        Deps(
+            FakeRetriever([SHEET, SHEET_2]),
+            FakeAnswerer(SUPPORTED),
+            tension_tool=tension,
+            extractor=extractor,
+            location_searcher=FakeSearcher(),  # type: ignore[arg-type]
+        )
+    )
+    state = graph.invoke(
+        {
+            "question": "Je suis marocain, développeur à Lyon, je gagne 42k.",
+            "on": ON,
+            "nationality": "unknown",
+            "salary_gross": 50000.0,  # explicit AskRequest field overrides the extracted 42000
+            "salary_period": "annual",
+        }
+    )
+    assert extractor.calls[0][0].startswith("Je suis marocain")
+    assert state["nationality_code"] == "MA"
+    assert state["regime_id"] == "moroccan_1987"
+    assert state["commune_code"] == "69123"
+    assert state["region_code"] == "84"
+    assert state["salary_gross"] == 50000.0
+    assert len(tension.params) == 1
+    assert tension.params[0].mode == "search_job"
+    assert tension.params[0].job_query == "développeur"
+    assert tension.params[0].region_code == "84"
+
+
+def test_extractor_explicit_rome_code_wins_and_list_region_triggers() -> None:
+    from rag.extract import ExtractedIntent
+
+    extractor = FakeExtractor(ExtractedIntent(job_query="développeur", tension_mode="list_region"))
+    tension = FakeTensionTool()
+    graph = build_graph(
+        Deps(
+            FakeRetriever([SHEET]),
+            FakeAnswerer(SUPPORTED),
+            tension_tool=tension,
+            extractor=extractor,
+            location_searcher=FakeSearcher(),  # type: ignore[arg-type]
+        )
+    )
+    graph.invoke(
+        {
+            "question": "Quels métiers en tension en Auvergne-Rhône-Alpes ? Mon ROME est M1805.",
+            "on": ON,
+            "rome_code": "M1805",
+            "region_code": "84",
+        }
+    )
+    # Explicit rome_code wins: exact_rome, not list_region.
+    assert len(tension.params) == 1
+    assert tension.params[0].mode == "exact_rome"
+    assert tension.params[0].rome_code == "M1805"
+
+    tension2 = FakeTensionTool()
+    graph2 = build_graph(
+        Deps(
+            FakeRetriever([SHEET]),
+            FakeAnswerer(SUPPORTED),
+            tension_tool=tension2,
+            extractor=FakeExtractor(ExtractedIntent(tension_mode="list_region")),
+            location_searcher=FakeSearcher(),  # type: ignore[arg-type]
+        )
+    )
+    graph2.invoke(
+        {
+            "question": "Liste les métiers en tension de ma région.",
+            "on": ON,
+            "region_code": "84",
+        }
+    )
+    assert len(tension2.params) == 1
+    assert tension2.params[0].mode == "list_region"
+    assert tension2.params[0].region_code == "84"
+
+
+def test_extractor_failure_is_fail_open() -> None:
+    class _BoomExtractor:
+        def extract(self, question: str, history: Any = ()) -> Any:
+            raise RuntimeError("upstream down")
+
+    graph = build_graph(
+        Deps(FakeRetriever([SHEET, SHEET_2]), FakeAnswerer(SUPPORTED), extractor=_BoomExtractor())
+    )
+    state = graph.invoke({"question": "Quelle est la durée de la carte étudiant ?", "on": ON})
+    assert state["response"]["kind"] == "answer"
+
+
+def test_deterministic_region_fallback_fills_what_the_llm_missed() -> None:
+    from rag.extract import ExtractedIntent
+
+    # The extractor returns nothing, but the question names a region: the deterministic
+    # pre-pass must still resolve it (explicit > LLM > deterministic merge order).
+    graph = build_graph(
+        Deps(
+            FakeRetriever([SHEET]),
+            FakeAnswerer(SUPPORTED),
+            extractor=FakeExtractor(ExtractedIntent()),
+            location_searcher=FakeSearcher(),  # type: ignore[arg-type]
+        )
+    )
+    state = graph.invoke(
+        {"question": "Quels métiers en tension en Bretagne ce semestre ?", "on": ON}
+    )
+    assert state["region_code"] == "53"
+
+
+def test_llm_extracted_location_wins_over_deterministic_fallback() -> None:
+    from rag.extract import ExtractedIntent
+
+    # Question mentions Bretagne, but the LLM extracted "Lyon": LLM wins, region 84.
+    graph = build_graph(
+        Deps(
+            FakeRetriever([SHEET]),
+            FakeAnswerer(SUPPORTED),
+            extractor=FakeExtractor(ExtractedIntent(location_query="Lyon")),
+            location_searcher=FakeSearcher(),  # type: ignore[arg-type]
+        )
+    )
+    state = graph.invoke(
+        {"question": "Comparé à la Bretagne, j'habite à Lyon : quelles opportunités ?", "on": ON}
+    )
+    assert state["commune_code"] == "69123"
+    assert state["region_code"] == "84"
+
+
+def test_model_declined_abstain_asks_one_clarifying_question() -> None:
+    declined = DraftAnswer(True, [])
+    response = run("je cherche du boulot en ile de france", [SHEET], declined)
+    assert response["kind"] == "abstain"
+    assert response["abstain_reason"] == "model_declined"
+    assert response["next_question"] is not None
+    assert "préciser" in response["next_question"]
+    # The closest page stays visible, but labelled as indicative by the abstain wording.
+    assert "à titre indicatif" in response["sentences"][0]["text"]
+    assert [s["ref"] for s in response["sources"]] == ["fact_sheet:F1"]
+
+
+def test_no_supported_sentence_abstain_has_no_clarifier() -> None:
+    draft = DraftAnswer(False, [AnswerSentence("Elle coûte 99 pièces.", ("fact_sheet:F1:0",))])
+    response = run("Quelle banque choisir ?", [SHEET], draft)
+    assert response["abstain_reason"] == "no_supported_sentence"
+    assert response["next_question"] is None
+
+
+def test_hardcoded_location_question_is_skipped_when_extractor_is_active() -> None:
+    from rag.extract import ExtractedIntent
+
+    # Extractor active, no commune: the advisor's own prose follow-up replaces the
+    # hardcoded "which city?" prompt -> no double question.
+    graph = build_graph(
+        Deps(
+            FakeRetriever([SHEET, SHEET_2]),
+            FakeAnswerer(SUPPORTED),
+            extractor=FakeExtractor(ExtractedIntent()),
+        )
+    )
+    state = graph.invoke({"question": "Quelle est la durée de la carte étudiant ?", "on": ON})
+    assert state["response"]["kind"] == "answer"
+    assert state["response"]["next_question"] is None
+
+    # Extractor disabled (legacy API clients): the hardcoded location question stays.
+    response = run("Quelle est la durée de la carte étudiant ?", [SHEET, SHEET_2], SUPPORTED)
+    assert response["next_question"] is not None
+    assert "code postal" in response["next_question"]
+
+
+def test_job_intent_from_history_does_not_refire_tension_on_follow_up() -> None:
+    from rag.extract import ExtractedIntent
+
+    # The extractor (reading history) returns a job intent, but the current question is a
+    # diploma follow-up with no job keywords: the tension tool must NOT fire.
+    extractor = FakeExtractor(
+        ExtractedIntent(job_query="développeur", tension_mode="search_job", location_query="idf")
+    )
+    tension = FakeTensionTool()
+    graph = build_graph(
+        Deps(
+            FakeRetriever([SHEET]),
+            FakeAnswerer(SUPPORTED),
+            tension_tool=tension,
+            extractor=extractor,
+            location_searcher=FakeSearcher(),  # type: ignore[arg-type]
+        )
+    )
+    state = graph.invoke(
+        {
+            "question": "Quel diplôme avez-vous obtenu et dans quel domaine tech ?",
+            "on": ON,
+            "history": [
+                (
+                    "Quels métiers en tension en Île-de-France ?",
+                    "L'arrêté recense 138 métiers en tension en Île-de-France.",
+                )
+            ],
+        }
+    )
+    assert tension.params == []
+    # Location from history is still fine (not job-related): region resolved.
+    assert state["region_code"] == "11"
+
+    # A job-related current question still fires the tool.
+    tension2 = FakeTensionTool()
+    graph2 = build_graph(
+        Deps(
+            FakeRetriever([SHEET]),
+            FakeAnswerer(SUPPORTED),
+            tension_tool=tension2,
+            extractor=FakeExtractor(ExtractedIntent(job_query="développeur")),
+            location_searcher=FakeSearcher(),  # type: ignore[arg-type]
+        )
+    )
+    graph2.invoke({"question": "Le poste de développeur est-il en tension ?", "on": ON})
+    assert len(tension2.params) == 1
+    assert tension2.params[0].mode == "search_job"
+
+
+def test_single_job_question_does_not_trigger_list_region() -> None:
+    from rag.extract import ExtractedIntent
+
+    # Extractor misclassifies as list_region, but the question asks about ONE job:
+    # the guard must drop the list intent (no list phrasing in the question).
+    tension = FakeTensionTool()
+    graph = build_graph(
+        Deps(
+            FakeRetriever([SHEET]),
+            FakeAnswerer(SUPPORTED),
+            tension_tool=tension,
+            extractor=FakeExtractor(
+                ExtractedIntent(job_query="développeur web", tension_mode="list_region")
+            ),
+            location_searcher=FakeSearcher(),  # type: ignore[arg-type]
+        )
+    )
+    graph.invoke(
+        {"question": "Le métier de développeur web est-il en tension en Ile-de-France ?", "on": ON}
+    )
+    # job_query wins over the misclassified list_region mode.
+    assert len(tension.params) == 1
+    assert tension.params[0].mode == "search_job"
+
+    # A real list question keeps list_region.
+    tension2 = FakeTensionTool()
+    graph2 = build_graph(
+        Deps(
+            FakeRetriever([SHEET]),
+            FakeAnswerer(SUPPORTED),
+            tension_tool=tension2,
+            extractor=FakeExtractor(ExtractedIntent(tension_mode="list_region")),
+            location_searcher=FakeSearcher(),  # type: ignore[arg-type]
+        )
+    )
+    graph2.invoke({"question": "Quels sont les métiers en tension en Bretagne ?", "on": ON})
+    assert tension2.params[0].mode == "list_region"
+
+
+def test_declined_model_with_tool_facts_still_answers_from_tool_data() -> None:
+    from tools.runtime import ToolFact, ToolOutput
+
+    class DecliningAnswerer(FakeAnswerer):
+        def answer(self, *args: Any, **kwargs: Any) -> DraftAnswer:
+            return DraftAnswer(True, [])
+
+    class StaticTensionTool:
+        def execute(self, params: Any) -> ToolOutput:
+            fact = ToolFact(
+                id="tension:search:developpeur:11",
+                label="Métier en tension « développeur » (région 11)",
+                value="« développeur » n'est pas listé en région 11; métiers les plus proches: "
+                "Études et développement informatique",
+                source_name="Arrêté du 21 mai 2025 (NOR TSSD2508346A)",
+                source_url="https://www.legifrance.gouv.fr/eli/arrete/2025/5/21/TSSD2508346A/jo/texte",
+                fetched_at="2026-12-04",
+            )
+            return ToolOutput(
+                tool_name="lookup_job_tension",
+                card={"tool": "lookup_job_tension", "mode": "search_job"},
+                facts=(fact,),
+                source_name=fact.source_name,
+                source_url=fact.source_url,
+                fetched_at=fact.fetched_at,
+            )
+
+    graph = build_graph(
+        Deps(
+            FakeRetriever([SHEET]),
+            DecliningAnswerer(DraftAnswer(True, [])),
+            tension_tool=StaticTensionTool(),
+            extractor=FakeExtractor(
+                __import__("rag.extract", fromlist=["ExtractedIntent"]).ExtractedIntent(
+                    job_query="développeur", tension_mode="search_job", location_query="idf"
+                )
+            ),
+            location_searcher=FakeSearcher(),  # type: ignore[arg-type]
+        )
+    )
+    state = graph.invoke(
+        {"question": "Le métier de développeur est-il en tension en Ile-de-France ?", "on": ON}
+    )
+    response = state["response"]
+    # The model declined, but the tool data still produced a grounded, citable answer.
+    assert response["kind"] == "answer"
+    assert any("plus proches" in s["text"] for s in response["sentences"])
+    tool_sources = [s for s in response["sources"] if s["source_type"] == "tool"]
+    assert tool_sources and tool_sources[0]["ref"] == "tool:lookup_job_tension"
+
+
+def test_llm_location_that_fails_to_resolve_falls_back_to_deterministic_region() -> None:
+    from rag.extract import ExtractedIntent
+
+    # The LLM heard "ma région" (unresolvable); the question text names Île-de-France, so the
+    # deterministic fallback must still resolve region 11.
+    graph = build_graph(
+        Deps(
+            FakeRetriever([SHEET]),
+            FakeAnswerer(SUPPORTED),
+            extractor=FakeExtractor(ExtractedIntent(location_query="ma région")),
+            location_searcher=FakeSearcher(),  # type: ignore[arg-type]
+        )
+    )
+    state = graph.invoke(
+        {
+            "question": (
+                "Je cherche un poste de développeur en Île-de-France : en tension dans ma région ?"
+            ),
+            "on": ON,
+        }
+    )
+    assert state["region_code"] == "11"
+
+
+def test_dropped_sentences_with_tool_facts_still_answer_from_tool_data() -> None:
+    from tools.runtime import ToolFact, ToolOutput
+
+    # Model answers but every sentence cites an unknown source -> all dropped; the tool
+    # fallback must still produce a citable answer instead of abstaining.
+    class UnverifiableAnswerer(FakeAnswerer):
+        def answer(self, *args: Any, **kwargs: Any) -> DraftAnswer:
+            return DraftAnswer(
+                False, [AnswerSentence("Une affirmation non sourcée.", ("fact_sheet:F9:0",))]
+            )
+
+    class StaticTool:
+        def execute(self, params: Any) -> ToolOutput:
+            fact = ToolFact(
+                id="tension:search:developpeur:11",
+                label="Métier en tension « développeur » (région 11)",
+                value="3 métier(s) listé(s): Etudes et développement informatique",
+                source_name="Arrêté du 21 mai 2025 (NOR TSSD2508346A)",
+                source_url="https://www.legifrance.gouv.fr/x",
+                fetched_at="2026-12-04",
+            )
+            return ToolOutput(
+                tool_name="lookup_job_tension",
+                card={"tool": "lookup_job_tension"},
+                facts=(fact,),
+                source_name=fact.source_name,
+                source_url=fact.source_url,
+                fetched_at=fact.fetched_at,
+            )
+
+    graph = build_graph(
+        Deps(
+            FakeRetriever([SHEET]),
+            UnverifiableAnswerer(DraftAnswer(False, [])),
+            tension_tool=StaticTool(),
+            extractor=FakeExtractor(
+                __import__("rag.extract", fromlist=["ExtractedIntent"]).ExtractedIntent(
+                    job_query="développeur", location_query="idf"
+                )
+            ),
+            location_searcher=FakeSearcher(),  # type: ignore[arg-type]
+        )
+    )
+    state = graph.invoke({"question": "Développeur en tension en Île-de-France ?", "on": ON})
+    response = state["response"]
+    assert response["kind"] == "answer"
+    assert any("3 métier(s) listé(s)" in s["text"] for s in response["sentences"])
+
+
+def test_model_decline_with_office_tool_fact_still_abstains() -> None:
+    from ingestion.annuaire.client import LocalOffice
+
+    # g031 regression: the question asks for an unstated fact (processing delays), the Lyon
+    # commune lookup produces a tangential tool fact (the competent prefecture) and the model
+    # correctly declines. The decline must win: the local-office fact must not be turned into
+    # an answer by the tool-fact fallback.
+
+    class DecliningAnswerer(FakeAnswerer):
+        def answer(self, *args: Any, **kwargs: Any) -> DraftAnswer:
+            return DraftAnswer(True, [])
+
+    class FakeOfficeLookup:
+        def lookup(self, commune_code: str) -> LocalOffice:
+            return LocalOffice(
+                commune_code="69123",
+                commune_name="Lyon",
+                department="69",
+                office_id="69- prefecture- rhone",
+                office_name="Préfecture - Rhône",
+                office_type="prefecture",
+                address=None,
+                opening_hours=(),
+                opening_hours_note=None,
+                phone=None,
+                website_url=None,
+                appointment_url=None,
+                contact_form_url=None,
+                service_public_url="https://lannuaire.service-public.fr/x",
+                source_updated_at=None,
+                fetched_at="2026-12-04T00:00:00",
+            )
+
+    graph = build_graph(
+        Deps(
+            FakeRetriever([SHEET]),
+            DecliningAnswerer(DraftAnswer(True, [])),
+            local_office=FakeOfficeLookup(),
+            extractor=FakeExtractor(
+                __import__("rag.extract", fromlist=["ExtractedIntent"]).ExtractedIntent(
+                    location_query="lyon"
+                )
+            ),
+            location_searcher=FakeSearcher(),  # type: ignore[arg-type]
+        )
+    )
+    state = graph.invoke(
+        {
+            "question": "Quel est le délai moyen de traitement à la préfecture de Lyon ?",
+            "on": ON,
+        }
+    )
+    response = state["response"]
+    assert response["kind"] == "abstain"
+    assert response["abstain_reason"] == "model_declined"
+    assert not any("Préfecture - Rhône" in s["text"] for s in response["sentences"])
+
+
+def test_model_flagged_missing_context_reaches_the_response_in_fixed_order() -> None:
+    draft = DraftAnswer(
+        False,
+        [AnswerSentence("La carte est valable 7 lunes.", ("fact_sheet:F1:0",))],
+        missing_context=("city", "nationality", "permit_type"),
+    )
+    response = run("Comment renouveler mon titre de séjour ?", [SHEET], draft)
+    assert response["kind"] == "answer"
+    assert response["missing_context"] == ["permit_type", "nationality", "city"]
+
+
+def test_model_flagged_missing_context_drops_variables_already_provided() -> None:
+    # The state is ground truth: the model cannot ask again for what the user already set
+    # (explicit request fields win over the model's flags).
+    draft = DraftAnswer(
+        False,
+        [AnswerSentence("La carte est valable 7 lunes.", ("fact_sheet:F1:0",))],
+        missing_context=("nationality", "permit_type", "city"),
+    )
+    response = run(
+        "Comment renouveler mon titre de séjour étudiant ?",
+        [SHEET],
+        draft,
+        nationality="algerian",
+        permit_type="student",
+        commune_code="69123",
+    )
+    assert response["missing_context"] == []
+    # Unflagged by the model: the panel stays hidden even if the state lacks context.
+    quiet = DraftAnswer(
+        False, [AnswerSentence("La carte est valable 7 lunes.", ("fact_sheet:F1:0",))]
+    )
+    assert (
+        run("Quelle est la durée de la carte étudiant ?", [SHEET], quiet)["missing_context"] == []
+    )
+
+
+def test_follow_ups_are_filtered_to_in_scope_questions() -> None:
+    draft = DraftAnswer(
+        False,
+        [AnswerSentence("La carte est valable 7 lunes.", ("fact_sheet:F1:0",))],
+        follow_ups=(
+            "Quels documents faut-il pour renouveler ma carte de séjour étudiant ?",
+            "Comment demander l'asile en France ?",
+            "Que faire en cas de refus de mon titre de séjour ?",
+        ),
+    )
+    response = run("Quelle est la durée de la carte étudiant ?", [SHEET], draft)
+    assert response["kind"] == "answer"
+    # Only the in-scope renewal question survives; asylum and refusal-appeal are dropped.
+    assert response["follow_ups"] == [
+        "Quels documents faut-il pour renouveler ma carte de séjour étudiant ?"
+    ]
+
+
+def test_vague_renewal_question_routes_to_orient_with_one_follow_up() -> None:
+    answerer = FakeAnswerer(SUPPORTED)
+    graph = build_graph(Deps(FakeRetriever([SHEET, SHEET_2]), answerer))
+    state = graph.invoke({"question": "Comment puis-je renouveler mon titre de séjour ?", "on": ON})
+    response = state["response"]
+    assert response["kind"] == "answer"
+    assert response["reason"] == "vague_renewal"
+    assert response["next_question"] is not None
+    assert "étudiant" in response["next_question"]
+    # No generation on the orient path: the model is not called, sentences are the fixed template.
+    assert not answerer.seen
+    assert len(response["sentences"]) == 2
+    assert response["sources"], "orientation answer must attach a citable official source"
+    assert response["notices"][0] == NOT_LEGAL_ADVICE_FR
+    # Nothing was provided: the UI offers inline chips for all three context variables.
+    assert response["missing_context"] == ["permit_type", "nationality", "city"]
+
+
+def test_orient_missing_context_drops_variables_the_user_already_provided() -> None:
+    answerer = FakeAnswerer(SUPPORTED)
+    graph = build_graph(Deps(FakeRetriever([SHEET, SHEET_2]), answerer))
+    state = graph.invoke(
+        {
+            "question": "Comment puis-je renouveler mon titre de séjour ?",
+            "on": ON,
+            "nationality": "algerian",
+            "commune_code": "69123",
+        }
+    )
+    response = state["response"]
+    assert response["reason"] == "vague_renewal"
+    # Nationality and city are known: only the permit type is still worth collecting.
+    assert response["missing_context"] == ["permit_type"]
+
+
+def test_vague_renewal_in_english_orients_in_english() -> None:
+    answerer = FakeAnswerer(SUPPORTED)
+    graph = build_graph(Deps(FakeRetriever([SHEET]), answerer))
+    state = graph.invoke(
+        {"question": "How do I renew my residence permit?", "on": ON, "lang": "en"}
+    )
+    response = state["response"]
+    assert response["reason"] == "vague_renewal"
+    assert response["lang"] == "en"
+    assert response["next_question"] == (
+        "What type of residence permit do you hold: student, employee or multi-year?"
+    )
+    assert not answerer.seen
+
+
+def test_vague_renewal_with_no_retrieved_chunk_abstains_instead_of_answering_uncited() -> None:
+    """Orientation must not emit the fixed template sentences without a citable source
+    (rule 2): an empty retrieval abstains, with the orient follow-up kept."""
+    answerer = FakeAnswerer(SUPPORTED)
+    graph = build_graph(Deps(FakeRetriever([]), answerer))
+    state = graph.invoke({"question": "Comment puis-je renouveler mon titre de séjour ?", "on": ON})
+    response = state["response"]
+    assert response["kind"] == "abstain"
+    assert response["abstain_reason"] == "no_retrieval"
+    assert response["sources"] == []
+    # The fixed abstain sentence cites nothing and the orient follow-up is kept.
+    assert response["sentences"] == [{"text": response["sentences"][0]["text"], "sources": []}]
+    assert response["next_question"] == (
+        "Quel type de titre de séjour détenez-vous : étudiant, salarié ou pluriannuel ?"
+    )
+    assert not answerer.seen
+
+
+def test_renewal_question_with_permit_type_takes_the_normal_answer_path() -> None:
+    response = run("Comment renouveler mon titre de séjour étudiant ?", [SHEET, SHEET_2], SUPPORTED)
+    assert response["kind"] == "answer"
+    assert "reason" not in response
+    assert response["_answerer"].seen_chunks, "answerer must be called on the normal path"
+
+
+def test_renewal_follow_up_uses_permit_type_from_extractor_history() -> None:
+    from rag.extract import ExtractedIntent
+
+    extractor = FakeExtractor(ExtractedIntent(permit_type="student"))
+    answerer = FakeAnswerer(SUPPORTED)
+    graph = build_graph(Deps(FakeRetriever([SHEET]), answerer, extractor=extractor))
+    state = graph.invoke(
+        {
+            "question": "Et quels sont les délais ?",
+            "on": ON,
+            "history": [("Comment renouveler mon titre de séjour ?", "Quel type de titre ?")],
+        }
+    )
+    assert state["permit_type"] == "student"
+    assert answerer.seen, "once the permit type is known, the normal answer path runs"
+    assert state["response"].get("reason") != "vague_renewal"
+
+
+def test_unrelated_follow_up_after_vague_renewal_takes_the_normal_path() -> None:
+    # Turn 1 was a vague renewal (orient), turn 2 asks something unrelated: it must go to
+    # eligibility/answer, not be hijacked back into orient by the previous question.
+    # Live repro: the tension flow must run, extractor and tension tool active.
+    from rag.extract import ExtractedIntent
+
+    tension = FakeTensionTool()
+    answerer = FakeAnswerer(SUPPORTED)
+    graph = build_graph(
+        Deps(
+            FakeRetriever([SHEET, SHEET_2]),
+            answerer,
+            tension_tool=tension,
+            extractor=FakeExtractor(
+                ExtractedIntent(job_query="développeur", tension_mode="search_job")
+            ),
+        )
+    )
+    state = graph.invoke(
+        {
+            "question": "Est-ce que le métier de développeur est en tension en Île-de-France ?",
+            "on": ON,
+            "history": [
+                ("Comment renouveler mon titre de séjour ?", "Quel type de titre détenez-vous ?")
+            ],
+        }
+    )
+    assert answerer.seen, "unrelated follow-up must reach the answerer (eligibility path)"
+    assert state["response"].get("reason") != "vague_renewal"
+    assert tension.params, "the tension follow-up must actually run the tension flow"
+
+
+def test_vague_non_renewal_question_takes_the_normal_path() -> None:
+    response = run("Quels sont les différents titres de séjour ?", [SHEET], SUPPORTED)
+    assert response["_answerer"].seen
+
+
+def test_treaty_nationalities_map_to_their_regime() -> None:
+    for nat, regime in (
+        ("tunisian", "tunisian_1988"),
+        ("moroccan", "moroccan_1987"),
+        ("algerian", "algerian_1968"),
+    ):
+        graph = build_graph(Deps(FakeRetriever([SHEET]), FakeAnswerer(SUPPORTED)))
+        state = graph.invoke(
+            {
+                "question": "Quelles sont les règles de durée de mon titre ?",
+                "on": ON,
+                "nationality": nat,
+            }
+        )
+        assert state["regime_id"] == regime
+        assert state["nationality"] == nat
+
+
+def test_non_treaty_nationality_iso_sets_other_and_skips_algerian_disclaimer() -> None:
+    # "Je suis brésilien" with the UI selector on "unknown": the extractor returns ISO "BR",
+    # which matches no bilateral regime. The nationality is known (not treaty, but known),
+    # so it must not stay "unknown" and must not trigger the Algerian disclaimer.
+    from rag.extract import ExtractedIntent
+
+    extractor = FakeExtractor(ExtractedIntent(nationality_iso="br"))
+    graph = build_graph(
+        Deps(FakeRetriever([SHEET, SHEET_2]), FakeAnswerer(SUPPORTED), extractor=extractor)
+    )
+    state = graph.invoke(
+        {
+            "question": (
+                "Je suis brésilien, quels sont les délais pour déposer une demande de "
+                "carte de séjour salarié en préfecture ?"
+            ),
+            "on": ON,
+        }
+    )
+    assert state["nationality"] == "other"
+    assert state["nationality_code"] == "BR"
+    assert texts.notice("algerian_rules_differ", "fr") not in state["response"]["notices"]
+
+
+def test_extracted_eu_iso_resolves_free_movement_regime_without_algerian_disclaimer() -> None:
+    # "Je suis allemand" with the UI selector on "unknown": ISO "DE" resolves to the
+    # eu_eea_swiss regime. The nationality is known, so the Algerian disclaimer must not
+    # fire and "nationality" must never be flagged as missing context.
+    from rag.extract import ExtractedIntent
+
+    extractor = FakeExtractor(ExtractedIntent(nationality_iso="de"))
+    draft = DraftAnswer(
+        False,
+        [AnswerSentence("La demande fictive se fait en ligne.", ("fact_sheet:F2:0",))],
+        missing_context=("nationality",),
+    )
+    graph = build_graph(
+        Deps(FakeRetriever([SHEET, SHEET_2]), FakeAnswerer(draft), extractor=extractor)
+    )
+    state = graph.invoke(
+        {
+            "question": (
+                "Je suis allemand, quels sont les délais pour déposer une demande de "
+                "carte de séjour salarié en préfecture ?"
+            ),
+            "on": ON,
+        }
+    )
+    assert state["nationality"] == "other"
+    assert state["regime_id"] == "eu_eea_swiss"
+    assert state["nationality_code"] == "DE"
+    response = state["response"]
+    assert response["kind"] == "answer"
+    assert texts.notice("algerian_rules_differ", "fr") not in response["notices"]
+    assert "nationality" not in response["missing_context"]
+
+
+def test_text_detected_eu_citizen_resolves_free_movement_regime() -> None:
+    graph = build_graph(Deps(FakeRetriever([SHEET, SHEET_2]), FakeAnswerer(SUPPORTED)))
+    state = graph.invoke(
+        {
+            "question": (
+                "Je suis citoyen européen, quels sont les délais pour déposer une demande "
+                "de carte de séjour salarié en préfecture ?"
+            ),
+            "on": ON,
+        }
+    )
+    assert state["nationality"] == "other"
+    assert state["regime_id"] == "eu_eea_swiss"
+    response = state["response"]
+    assert texts.notice("algerian_rules_differ", "fr") not in response["notices"]
+    assert "nationality" not in response["missing_context"]
+
+
+def test_group_blocks_renders_a_reused_heading_only_once() -> None:
+    from rag.graph import _group_blocks
+
+    def item(text: str) -> dict[str, Any]:
+        return {"text": text, "sources": [1]}
+
+    blocks = _group_blocks(
+        [
+            (None, "prose", item("Délai de dépôt.")),
+            ("Conditions à remplir", "prose", item("Preuve des conditions.")),
+            ("Conditions à remplir", "bullet", item("Inscription.")),
+            ("Conditions à remplir", "bullet", item("Ressources.")),
+            ("Documents à fournir", "bullet", item("Justificatif de domicile.")),
+            ("Documents à fournir", "prose", item("Liste de l'arrêté.")),
+            ("Dépôt hors délai", "prose", item("Droit de visa de régularisation.")),
+        ]
+    )
+    headings = [b["heading"] for b in blocks]
+    # Each heading appears at most once; duplicate-heading items stay in place, unheaded.
+    assert headings == [
+        None,
+        "Conditions à remplir",
+        None,
+        "Documents à fournir",
+        None,
+        "Dépôt hors délai",
+    ]
+    assert len(blocks[1]["items"]) == 1
+    assert blocks[2]["heading"] is None and blocks[2]["style"] == "list"
+    assert len(blocks[2]["items"]) == 2
+    assert blocks[3]["style"] == "list" and len(blocks[3]["items"]) == 1
+    assert blocks[4]["heading"] is None and blocks[4]["style"] == "prose"
+    assert len(blocks[4]["items"]) == 1
+    # Case/whitespace variants of the same heading also count as duplicates.
+    blocks = _group_blocks(
+        [
+            ("Documents à fournir", "bullet", item("A.")),
+            ("documents  à fournir", "bullet", item("B.")),
+        ]
+    )
+    assert [b["heading"] for b in blocks] == ["Documents à fournir", None]
+    assert blocks[1]["items"] == [item("B.")]
+
+
+def test_answer_falls_back_when_primary_answerer_raises() -> None:
+    class RaisingAnswerer:
+        def answer(self, *args: Any, **kwargs: Any) -> DraftAnswer:
+            raise RuntimeError("provider 402")
+
+    graph = build_graph(
+        Deps(
+            FakeRetriever([SHEET]),
+            RaisingAnswerer(),
+            fallback_answerer=FakeAnswerer(SUPPORTED),
+        )
+    )
+    state = graph.invoke({"question": "Quelle est la durée de la carte étudiant ?", "on": ON})
+    assert state["response"]["kind"] == "answer"
+    assert state["response"]["sentences"]
+
+
+def test_answer_without_fallback_propagates_answerer_error() -> None:
+    class RaisingAnswerer:
+        def answer(self, *args: Any, **kwargs: Any) -> DraftAnswer:
+            raise RuntimeError("provider 402")
+
+    graph = build_graph(Deps(FakeRetriever([SHEET]), RaisingAnswerer()))
+    with pytest.raises(RuntimeError, match="provider 402"):
+        graph.invoke({"question": "Quelle est la durée de la carte étudiant ?", "on": ON})
+
+
+def test_unindexed_agreement_reaches_the_answerer_through_the_decision() -> None:
+    """A nationality with a non-indexed Franco-bilateral agreement (D-033) flows from the
+    request's `nationality_code` through retrieval into the precedence decision the
+    answerer receives, so the prompt carries the caveat."""
+    answerer = FakeAnswerer(SUPPORTED)
+    state = build_graph(Deps(FakeRetriever([SHEET]), answerer)).invoke(
+        {
+            "question": "Comment changer de statut étudiant vers salarié ?",
+            "on": ON,
+            "nationality_code": "SN",
+        }
+    )
+    assert state["response"]["kind"] == "answer"
+    assert len(answerer.seen) == 1
+    decision = answerer.seen[0]
+    assert decision.regime_id == "general"
+    assert decision.unindexed_agreement == "Accord bilatéral franco-sénégalais"
+
+
+def test_decision_without_agreement_or_with_indexed_regime_has_no_unindexed_caveat() -> None:
+    answerer = FakeAnswerer(SUPPORTED)
+    graph = build_graph(Deps(FakeRetriever([SHEET]), answerer))
+    plain = graph.invoke({"question": "Comment changer de statut ?", "on": ON})
+    assert answerer.seen[0].unindexed_agreement is None
+    assert plain["response"]["regime_id"] == "general"
+    algerian = graph.invoke(
+        {"question": "Comment changer de statut ?", "on": ON, "nationality_code": "DZ"}
+    )
+    assert answerer.seen[1].regime_id == "algerian_1968"
+    assert answerer.seen[1].unindexed_agreement is None
+    assert algerian["response"]["regime_id"] == "algerian_1968"
+    assert plain["response"]["kind"] == "answer" and algerian["response"]["kind"] == "answer"
+
+
+def test_unindexed_agreement_detected_from_free_text_and_respects_explicit_iso() -> None:
+    answerer = FakeAnswerer(SUPPORTED)
+    graph = build_graph(Deps(FakeRetriever([SHEET]), answerer))
+    free_text = graph.invoke(
+        {"question": "Un étudiant sénégalais peut-il changer de statut ?", "on": ON}
+    )
+    assert free_text["nationality_code"] == "SN"
+    assert free_text["nationality"] == "other"
+    assert answerer.seen[0].unindexed_agreement == "Accord bilatéral franco-sénégalais"
+    assert texts.notice("algerian_rules_differ", "fr") not in free_text["response"]["notices"]
+    # Explicit nationality_code wins over free text.
+    explicit = graph.invoke(
+        {
+            "question": "Un étudiant sénégalais peut-il changer de statut ?",
+            "on": ON,
+            "nationality_code": "US",
+        }
+    )
+    assert explicit["nationality_code"] == "US"
+    assert answerer.seen[1].unindexed_agreement is None
+
+
+def test_stage_flows_from_the_request_into_the_search_filters() -> None:
+    retriever = FakeRetriever([SHEET, SHEET_2])
+    graph = build_graph(Deps(retriever, FakeAnswerer(SUPPORTED)))
+    state = graph.invoke(
+        {
+            "question": "Quelle est la durée de la carte étudiant ?",
+            "on": ON,
+            "stage": "job_offer",
+        }
+    )
+    assert state["response"]["kind"] == "answer"
+    assert retriever.calls, "retrieve must run on the answer path"
+    assert all(f.journey_stages == ("job_offer",) for f in retriever.calls)
+
+
+def test_standalone_french_query_does_not_forward_search_query_fr() -> None:
+    from rag.extract import ExtractedIntent
+
+    @dataclass
+    class QuestionRetriever(FakeRetriever):
+        questions: list[str] = field(default_factory=list)
+        lexical_queries: list[str | None] = field(default_factory=list)
+
+        def retrieve(
+            self,
+            question: str,
+            filters: Filters,
+            depth: int = 10,
+            query_vector: Sequence[float] | None = None,
+            lexical_query: str | None = None,
+        ) -> RetrievalResult:
+            self.questions.append(question)
+            self.lexical_queries.append(lexical_query)
+            return super().retrieve(question, filters, depth, query_vector, lexical_query)
+
+    fr_query = "changement de statut étudiant vers salarié"
+
+    def _graph(recorder: "QuestionRetriever") -> Any:
+        return build_graph(
+            Deps(
+                recorder,
+                FakeAnswerer(SUPPORTED),
+                extractor=FakeExtractor(ExtractedIntent(search_query_fr=fr_query)),
+            )
+        )
+
+    retriever = QuestionRetriever([SHEET, SHEET_2])
+    question = "Quels documents pour le changement de statut ?"
+    state = _graph(retriever).invoke({"question": question, "on": ON})
+    # The extractor's standalone French query reaches the state but is NOT forwarded: a
+    # standalone French question already lexically matches the French sources, so the
+    # retriever sees the question itself and no lexical override.
+    assert state["search_query_fr"] == fr_query
+    assert state["response"]["kind"] == "answer"
+    assert retriever.questions
+    assert all(q == question for q in retriever.questions)
+    assert all(q is None for q in retriever.lexical_queries)
+
+    # An English question, or a French follow-up with history, DOES forward the French
+    # query — only to the lexical side (the vector side keeps the question).
+    english = QuestionRetriever([SHEET, SHEET_2])
+    _graph(english).invoke(
+        {"question": "How do I switch from a student permit to a salaried one?", "on": ON}
+    )
+    followup = QuestionRetriever([SHEET, SHEET_2])
+    _graph(followup).invoke(
+        {
+            "question": "Et le certificat salarié ?",
+            "on": ON,
+            "history": [("Première question ?", "Première réponse.")],
+        }
+    )
+    assert english.lexical_queries and all(q == fr_query for q in english.lexical_queries)
+    assert all(q != fr_query for q in english.questions)
+    assert followup.lexical_queries and all(q == fr_query for q in followup.lexical_queries)
+    assert all(q != fr_query for q in followup.questions)
+
+
+def test_intent_topic_reaches_search_as_topic_override(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from rag import graph as graph_module
+    from rag.extract import ExtractedIntent
+    from rag.search import search as real_search
+
+    captured: dict[str, Any] = {}
+
+    def _capture(retriever: Any, question: str, algerian: bool, on: Any, **kwargs: Any) -> Any:
+        captured.clear()
+        captured.update(kwargs)
+        return real_search(retriever, question, algerian, on, **kwargs)
+
+    monkeypatch.setattr(graph_module, "search", _capture)
+    question = "Quelle est la durée de la carte étudiant ?"
+    graph = build_graph(
+        Deps(
+            FakeRetriever([SHEET, SHEET_2]),
+            FakeAnswerer(SUPPORTED),
+            extractor=FakeExtractor(ExtractedIntent(intent_topic="procedure")),
+        )
+    )
+    state = graph.invoke({"question": question, "on": ON})
+    # The extractor's topic lands in the state and overrides the regex topic fallback
+    # (the question has no procedural marker yet the decision must be "procedure").
+    assert state["intent_topic"] == "procedure"
+    assert captured["topic_override"] == "procedure"
+    assert state["response"]["kind"] == "answer"
+
+    # Without an extractor (or an unclear topic) nothing overrides the regex fallback.
+    plain = build_graph(Deps(FakeRetriever([SHEET, SHEET_2]), FakeAnswerer(SUPPORTED)))
+    plain.invoke({"question": question, "on": ON})
+    assert captured["topic_override"] is None
+
+
+def test_extractor_inferred_stage_is_merged_and_explicit_request_stage_wins() -> None:
+    from rag.extract import ExtractedIntent
+
+    extractor = FakeExtractor(ExtractedIntent(journey_stage="job_offer"))
+    graph = build_graph(Deps(FakeRetriever([SHEET]), FakeAnswerer(SUPPORTED), extractor=extractor))
+    state = graph.invoke({"question": "Une startup veut m'embaucher en CDI.", "on": ON})
+    assert state["stage"] == "job_offer"
+    state = graph.invoke(
+        {"question": "Une startup veut m'embaucher en CDI.", "on": ON, "stage": "working"}
+    )
+    assert state["stage"] == "working"
+
+
+def test_deterministic_stage_fallback_runs_without_an_extractor() -> None:
+    graph = build_graph(Deps(FakeRetriever([SHEET]), FakeAnswerer(SUPPORTED)))
+    state = graph.invoke({"question": "Je veux renouveler mon titre étudiant.", "on": ON})
+    assert state["stage"] == "renewing"
+    state = graph.invoke({"question": "Une entreprise me propose un CDI.", "on": ON})
+    assert state["stage"] == "job_offer"
+
+
+def test_eligibility_passes_the_inferred_stage_to_the_rules_tool() -> None:
+    from rag.extract import ExtractedIntent
+
+    class StageRules:
+        def __init__(self) -> None:
+            self.stages: list[str | None] = []
+
+        def lookup(
+            self,
+            question: str,
+            algerian: bool,
+            *,
+            nationality_scope: str | None = None,
+            stage: str | None = None,
+        ) -> list[RuleRow]:
+            self.stages.append(stage)
+            return []
+
+    rules = StageRules()
+    extractor = FakeExtractor(ExtractedIntent(journey_stage="job_offer"))
+    graph = build_graph(
+        Deps(FakeRetriever([SHEET]), FakeAnswerer(SUPPORTED), rules, extractor=extractor)
+    )
+    graph.invoke({"question": "Une startup veut m'embaucher en CDI.", "on": ON})
+    assert rules.stages == ["job_offer"]
+
+
+def test_civil_status_domain_gates_the_algerian_regime_to_general() -> None:
+    from rag.extract import ExtractedIntent
+
+    extractor = FakeExtractor(ExtractedIntent(nationality_iso="DZ", domain="civil_status"))
+    answerer = FakeAnswerer(SUPPORTED)
+    graph = build_graph(
+        Deps(
+            FakeRetriever([SHEET, SHEET_2, AGREEMENT]),
+            answerer,
+            enabled_topics=frozenset({"naturalisation"}),
+            extractor=extractor,
+        )
+    )
+    state = graph.invoke(
+        {
+            "question": "Je suis algérien, j'ai un titre de 10 ans, je veux demander "
+            "la naturalisation",
+            "on": ON,
+            "nationality": "unknown",
+        }
+    )
+    response = state["response"]
+    assert state["domain"] == "civil_status"
+    assert answerer.seen[0].regime_id == "general"
+    assert answerer.seen[0].governing == "general"
+    assert response["governing"] == "general"
+    assert response["regime_id"] == "general"
+    assert texts.notice("agreement_governs", "fr") not in response["notices"]
+    # Under the general regime the algerian-scoped treaty chunk is not even retrieved.
+    assert "treaty:accord:article-x" not in answerer.seen_chunks[0]
+
+
+def test_deterministic_civil_status_fallback_gates_regime_and_skips_settling_stage() -> None:
+    answerer = FakeAnswerer(SUPPORTED)
+    graph = build_graph(
+        Deps(
+            FakeRetriever([SHEET, AGREEMENT]),
+            answerer,
+            enabled_topics=frozenset({"naturalisation"}),
+        )
+    )
+    state = graph.invoke(
+        {"question": "Je suis algérien, je veux demander la naturalisation française", "on": ON}
+    )
+    # No extractor: the deterministic fallback infers civil_status...
+    assert state["domain"] == "civil_status"
+    # ...and "naturalis" no longer triggers the settling stage fallback (no STAGE_BOOST
+    # on residence-card chunks for naturalisation questions).
+    assert state.get("stage") is None
+    assert answerer.seen[0].regime_id == "general"
+    assert answerer.seen[0].governing == "general"
+
+
+def test_immigration_domain_keeps_the_algerian_agreement_governing() -> None:
+    from rag.extract import ExtractedIntent
+
+    extractor = FakeExtractor(ExtractedIntent(nationality_iso="DZ", domain="immigration"))
+    answerer = FakeAnswerer(
+        DraftAnswer(
+            False, [AnswerSentence("Le certificat dure 3 saisons.", ("treaty:accord:article-x",))]
+        )
+    )
+    graph = build_graph(Deps(FakeRetriever([SHEET, AGREEMENT]), answerer, extractor=extractor))
+    state = graph.invoke(
+        {
+            "question": "Un étudiant algérien peut-il travailler pendant ses études ?",
+            "on": ON,
+            "nationality": "unknown",
+        }
+    )
+    assert state["domain"] == "immigration"
+    assert answerer.seen[0].governing == "agreement"
+    assert answerer.seen[0].regime_id == "algerian_1968"
+    assert answerer.seen_chunks[0][0] == "treaty:accord:article-x"
+    assert state["response"]["governing"] == "agreement"
+    assert texts.notice("agreement_governs", "fr") in state["response"]["notices"]
 
 
 # ---------------------------------------------------------------------------
@@ -330,46 +1631,43 @@ def run_with_jev(
 
 
 def test_jev_handoff_overrides_regex_in_scope() -> None:
-    """S7-6: Jev detects active personal refusal (handoff=True) where regex says in_scope."""
+    """Jev detects an active personal refusal (handoff=True) where regex says in_scope."""
     jev = FakeJev(_jev(handoff=True))
-    # "Quels sont les motifs de refus" is regex in_scope; Jev handoff=True should trigger handoff
+    # Abstract refusal question is regex in_scope; Jev handoff=True must trigger handoff.
     response = run_with_jev(
-        "J'ai reçu un refus de ma demande, que faire ?",
+        "Quels sont les motifs possibles d'un refus de titre ?",
         [SHEET],
         SUPPORTED,
         jev,
     )
-    # regex would catch "refus de ma demande" as handoff already, so use abstract case:
-    # Actually test the override: regex in_scope + jev handoff → handoff
-    assert response["kind"] in ("handoff", "refuse")
+    assert response["kind"] == "handoff"
+    assert response["reason"] == "jev_refusal_appeal"
 
 
 def test_jev_low_handoff_keeps_abstract_question_in_scope() -> None:
-    """S7-7: abstract 'motifs de refus' at 0.24 → handoff=False; regex refusal_appeal over-trigger
-    is corrected back to in_scope."""
+    """Abstract 'recours' question: regex refusal_appeal over-triggers handoff; Jev
+    handoff=False corrects it back to in_scope."""
     jev = FakeJev(_jev(handoff=False))
-    # "Quels sont les recours possibles ?" is regex handoff; Jev handoff=False → in_scope
     response = run_with_jev("Quels sont les recours possibles ?", [SHEET, SHEET_2], SUPPORTED, jev)
     assert response["kind"] == "answer"
 
 
-def test_jev_regime_overrides_nationality_detection() -> None:
-    """Jev regime != algerian_1968 → nationality stays unknown even when text mentions Algeria
-    only in a third-party context; algerian_rules_differ notice IS shown."""
+def test_jev_eu_regime_is_not_algerian() -> None:
+    """Jev regime=eu_eea_swiss on a non-Algerian question: nationality is not algerian,
+    so the algerian_rules_differ notice is not shown."""
     jev = FakeJev(_jev(regime="eu_eea_swiss"))
-    # Use a question where regex does NOT detect algerian (no 'algérien' keyword)
     response = run_with_jev(
         "Mon épouse est de nationalité italienne, quel titre pour elle ?",
         [SHEET],
         SUPPORTED,
         jev,
     )
-    # eu_eea_swiss is not algerian_1968, and regex doesn't detect algerian → unknown
-    assert texts.notice("algerian_rules_differ", "fr") in response["notices"]
+    assert texts.notice("algerian_rules_differ", "fr") not in response["notices"]
 
 
 def test_jev_algerian_regime_sets_nationality() -> None:
-    """Jev regime=algerian_1968 → nationality=algerian (precedence: Jev > regex)."""
+    """Jev regime=algerian_1968 → regime_id=algerian_1968 → agreement governs
+    (precedence: explicit panel > Jev regime > regex)."""
     jev = FakeJev(_jev(regime="algerian_1968"))
     draft = DraftAnswer(
         False, [AnswerSentence("Le certificat dure 3 saisons.", ("treaty:accord:article-x",))]

@@ -1,16 +1,16 @@
 # Indexed sources and their metadata. Read by `python -m ingestion run`.
 #
-# Status: DRAFT, pending maintainer review. Nothing is embedded until `reviewed_by` and
-# `reviewed_at` are set.
+# Status: reviewed and live (`reviewed_by` / `reviewed_at` below); embedded by the nightly
+# ingestion. New entries stay draft until reviewed.
 #
 # Journey stages: arriving | renewing | working | finishing | job_offer | settling
-# (CLAUDE.md, Scope).
+# (AGENTS.md, Scope).
 # Legal articles are not listed here: they are the CESEDA articles cited by the sheets below,
 # and each inherits the journey stages of the sheets that cite it.
 
 version: 1
 reviewed_by: Walid
-reviewed_at: 2026-11-27
+reviewed_at: 2026-12-07
 
 fact_sheets:
   # Service-Public.gouv.fr / DILA, Licence Ouverte 2.0. Feed schema 3.5.
@@ -35,6 +35,10 @@ fact_sheets:
     - id: F36206
       title: "Qu'est-ce qu'une attestation de demande de carte de séjour ?"
       journey_stages: [renewing]
+    - id: F12189
+      title: "Comment un étranger peut revenir en France après être sorti de l'espace Schengen ?"
+      journey_stages: [renewing]
+      note: Covers travel outside Schengen with a récépissé or attestation (v2_002).
     - id: F31969
       title: "Que faire en cas de difficulté lors d'une demande de titre de séjour ?"
       journey_stages: [renewing]
@@ -76,7 +80,7 @@ fact_sheets:
     # --- Algerian nationals -------------------------------------------------------------
     - id: F2215
       title: "Certificat de résidence d'1 an pour Algérien"
-      journey_stages: [arriving, renewing, finishing, job_offer]
+      journey_stages: [arriving, renewing]
       nationality_scope: algerian
     - id: F2733
       title: "Autorisation de travail d'un Algérien salarié en France"
@@ -88,17 +92,123 @@ fact_sheets:
       title: "Certificat de résidence de 10 ans - Personne de nationalité algérienne"
       journey_stages: [settling]
       nationality_scope: algerian
-    # --- EU/EEA students (no residence permit required) --------------------------------
+    # --- EU/EEA students & workers (free movement) -------------------------------------
     - id: F22116
       title: "Carte de séjour d'un étudiant européen"
       journey_stages: [arriving]
+      nationality_scope: eu_eea
       note: >-
         Lets the assistant tell EU/EEA students that the non-EU rules do not apply to them.
-        The sheet text names EU nationals explicitly; there is no "eu" nationality scope.
     - id: F13519
       title: "Un étudiant européen peut-il travailler en France ?"
       journey_stages: [working]
+      nationality_scope: eu_eea
       note: Same purpose as F22116.
+    - id: F2651
+      title: "Citoyen européen : travailler en France"
+      journey_stages: []
+      nationality_scope: eu_eea
+      domain: immigration
+      note: Phase 2 expansion (v2_033).
+    - id: F19315
+      title: "Carte de séjour en tant que membre de famille d'un Européen"
+      journey_stages: []
+      nationality_scope: eu_eea
+      domain: immigration
+      note: Phase 2 expansion (v2_034).
+    # --- Broader French immigration & naturalisation (Phase 2, D-029) ------------------
+    - id: F17359
+      title: "Carte de résident de longue durée - UE"
+      journey_stages: [settling]
+      domain: immigration
+      note: Phase 2 expansion (v2_012).
+    - id: F302
+      title: "Carte de séjour temporaire « visiteur »"
+      journey_stages: []
+      domain: immigration
+      note: Phase 2 expansion (v2_017).
+    - id: F2213
+      title: "Naturalisation française par décret"
+      journey_stages: []
+      domain: civil_status
+      note: Phase 2 expansion (v2_018).
+    - id: F2209
+      title: "Carte de séjour « vie privée et familiale » d'un étranger en France"
+      journey_stages: []
+      domain: immigration
+      note: Phase 2 expansion (v2_019, v2_030).
+    - id: F11166
+      title: "Regroupement familial d'un étranger en France"
+      journey_stages: []
+      domain: immigration
+      note: Phase 2 expansion (v2_021).
+    - id: F35795
+      title: "Carte de séjour « entrepreneur / profession libérale »"
+      journey_stages: []
+      domain: immigration
+      note: Phase 2 expansion (v2_023).
+    # --- Broader regular-stay sheets (Step B corpus expansion, D-037) -----------------
+    - id: F2208
+      title: "Carte de résident de 10 ans d'un étranger en France"
+      journey_stages: [settling]
+      domain: immigration
+      note: Step B corpus expansion (D-037).
+    - id: F2726
+      title: "Déclaration de nationalité française par mariage"
+      journey_stages: []
+      domain: civil_status
+      note: >-
+        Step B corpus expansion (D-037); pulls cited Code civil art. 21-2.
+    - id: F2718
+      title: "Document de circulation pour étranger mineur (DCEM)"
+      journey_stages: []
+      domain: immigration
+      note: Step B corpus expansion (D-037).
+    - id: F21032
+      title: "Que doit faire un étranger en cas de perte de sa carte de séjour ?"
+      journey_stages: []
+      domain: immigration
+      note: Step B corpus expansion (D-037).
+    - id: F22312
+      title: "Que doit faire un étranger en cas de vol de sa carte de séjour ?"
+      journey_stages: []
+      domain: immigration
+      note: Step B corpus expansion (D-037).
+    - id: F35807
+      title: "Que doit faire un étranger en cas de changement d'adresse ?"
+      journey_stages: []
+      domain: immigration
+      note: Step B corpus expansion (D-037).
+    - id: F35808
+      title: "Que doit faire un étranger en cas de changement d'état civil ?"
+      journey_stages: []
+      domain: immigration
+      note: Step B corpus expansion (D-037).
+    - id: F11892
+      title: "Un étranger peut-il se faire retirer son titre de séjour en cours de validité ?"
+      journey_stages: []
+      domain: immigration
+      note: Step B corpus expansion (D-037).
+    - id: F17048
+      title: "Qu'est-ce que le contrat d'intégration républicaine (CIR) ?"
+      journey_stages: []
+      domain: immigration
+      note: Step B corpus expansion (D-037).
+    - id: F39530
+      title: "Carte de séjour pluriannuelle et carte de résident : comment passer l'examen civique ?"
+      journey_stages: []
+      domain: immigration
+      note: Step B corpus expansion (D-037).
+    - id: F34501
+      title: "Carte de résident et carte de séjour pluriannuelle : comment justifier de votre connaissance du français ?"
+      journey_stages: []
+      domain: immigration
+      note: Step B corpus expansion (D-037).
+    - id: F35792
+      title: "Carte de séjour pluriannuelle « talent-famille »"
+      journey_stages: []
+      domain: immigration
+      note: Step B corpus expansion (D-037).
   excluded: []
 
 laws:
@@ -126,31 +236,72 @@ laws:
           note: Staying beyond the visa requires a card and proof of the R431-17 formalities.
       annexes:
         # Annexe 10: supporting documents for each residence permit, a table of 69 rows
-        # ("points"). Only the journey rows are indexed, one source per point.
+        # ("points"). The 35 regular-stay points are indexed, one source per point;
+        # asylum/protection/humanitarian points, admission exceptionnelle (point 66) and
+        # overseas-territories points (67-69) are excluded.
         - article_id: LEGIARTI000043472320
           label: Annexe 10
           points:
             - {point: 1, journey_stages: [job_offer]}        # CST "salarié"
             - {point: 2, journey_stages: [job_offer]}        # CST "travailleur temporaire"
+            - {point: 3, journey_stages: []}                  # CST "entrepreneur/profession libérale"
             - {point: 4, journey_stages: [job_offer]}        # talent, salarié qualifié / diplômé
             - {point: 5, journey_stages: [job_offer]}        # talent, jeune entreprise innovante
             - {point: 6, journey_stages: [job_offer]}        # talent, carte bleue européenne
+            - {point: 7, journey_stages: []}                  # CSP talent — mission intra-groupe
+            - {point: 8, journey_stages: []}                  # CSP "passeport talent-chercheur" / mobilité
+            - {point: 9, journey_stages: []}                  # CSP talent — création d'entreprise
+            - {point: 10, journey_stages: []}                # CSP talent — projet économique innovant
+            - {point: 11, journey_stages: []}                # CSP talent — investissement économique direct
+            - {point: 12, journey_stages: []}                # CSP talent — représentant légal
+            - {point: 13, journey_stages: []}                # CSP talent — profession artistique
+            - {point: 14, journey_stages: []}                # CSP talent — renommée internationale
+            - {point: 15, journey_stages: []}                # CSP "passeport talent (famille)"
+            - {point: 24, journey_stages: []}                # CSP "travailleur saisonnier"
             - {point: 25, journey_stages: [arriving, renewing]}  # "étudiant", "étudiant-programme de mobilité"
             - {point: 26, journey_stages: [finishing]}       # RECE, after a diploma
+            - {point: 27, journey_stages: [finishing]}       # RECE après "passeport talent-chercheur"
             - {point: 28, journey_stages: [finishing]}       # RECE, return after studies (L. 422-14)
+            - {point: 29, journey_stages: []}                # CST vpf + CR — conjoint de Français
+            - {point: 30, journey_stages: []}                # CST vpf + CR — père/mère d'enfant français
+            - {point: 33, journey_stages: []}                # CST vpf — né en France
+            - {point: 34, journey_stages: []}                # CST vpf + CR — regroupement familial
+            - {point: 35, journey_stages: []}                # CST vpf — résidant depuis 13 ans
+            - {point: 37, journey_stages: []}                # CST vpf — liens personnels et familiaux
+            - {point: 49, journey_stages: []}                # CR — conditions d'acquisition de la nationalité
+            - {point: 52, journey_stages: [settling]}        # CR — Carte de résident permanent
+            - {point: 55, journey_stages: []}                # CST "retraité" + CR
             - {point: 58, journey_stages: [settling]}        # CR "résident de longue durée-UE"
+            - {point: 59, journey_stages: []}                # CST "visiteur"
             - {point: 62, journey_stages: [working]}         # CST "stagiaire"
+            - {point: 63, journey_stages: []}                # Document de circulation pour étranger mineur (DCEM)
             - {point: 64, journey_stages: [settling]}        # renewal of CR / CR LD-UE
+            - {point: 65, journey_stages: []}                # Procédure — Regroupement familial
           note: >-
-            Point 27 (RECE for researchers) and the other categories (family, protection,
-            humanitarian, other grounds, overseas titles) are not in the journey.
+            35 regular-stay points are indexed (Step B corpus expansion, D-037). Excluded:
+            asylum/protection/humanitarian points, admission exceptionnelle (point 66)
+            and overseas-territories points (67-69).
       note: >-
         Annexe 10 is excluded as a whole article (about 250,000 characters in the version in
         force, LEGIARTI000049820920) and indexed row by row through `annexes`.
-        Code du travail and Code pénal articles cited by the sheets are not ingested yet.
+    - text_id: LEGITEXT000006072050
+      label: "Code du travail"
+      title: "Code du travail"
+      domain: labor
+      note: >-
+        Phase 2 expansion (D-029): indexes foreign-worker authorization and labour-market-test
+        articles (Book V, Title II: L5221-* / R5221-*) cited by F2728, F2713, F15898 and F2229.
+    - text_id: LEGITEXT000006070721
+      label: "Code civil"
+      title: "Code civil"
+      domain: civil_status
+      note: >-
+        Phase 2 expansion (D-029): indexes nationality and naturalisation articles (including
+        arts. 21-17 and 21-18) cited by F2213.
 
 treaties:
-  # Franco-Algerian agreement of 27 December 1968 and amendments, as published in the JORF.
+  # Bilateral residence agreements published in the JORF. Per-entry `nationality_scope` overrides
+  # the default `algerian` scope.
   nationality_scope: algerian
   texts:
     - jorf_cid: JORFTEXT000000694290
@@ -175,11 +326,30 @@ treaties:
       note: >-
         Not indexed as a raw text: its wording is part of the consolidation below, which
         cites this decree as the official source of the provisions it set.
+    - jorf_cid: JORFTEXT000000527376
+      title: "Décret n° 94-203 du 4 mars 1994 (accord franco-marocain du 9 octobre 1987)"
+      status: pending
+      nationality_scope: moroccan
+      note: >-
+        No text in the Légifrance API; indexed via the verified consolidation below (v2_029, v2_030).
+    - jorf_cid: JORFTEXT000000701193
+      title: "Décret n° 89-87 du 8 février 1989 (accord franco-tunisien du 17 mars 1988)"
+      status: pending
+      nationality_scope: tunisian
+      note: >-
+        No text in the Légifrance API; indexed via the verified consolidation below (v2_027, v2_028).
   consolidations:
-    # Current text of the agreement and its Protocol, rebuilt from the 1968 text and the three
-    # amendments. Indexed once its `status` is `verified` by the maintainer.
+    # Current text of bilateral agreements, rebuilt from official texts and amendments.
+    # Indexed once `status` is `verified` by the maintainer.
     - source_id: accord-franco-algerien-1968
       path: franco-algerian-agreement.yaml
+      nationality_scope: algerian
+    - source_id: accord-franco-tunisien-1988
+      path: franco-tunisian-agreement.yaml
+      nationality_scope: tunisian
+    - source_id: accord-franco-marocain-1987
+      path: franco-maroccan-agreement.yaml
+      nationality_scope: moroccan
 
 case_law:
   # Légifrance / DILA, Licence Ouverte 2.0. Decisions as published (pseudonymised by Légifrance).

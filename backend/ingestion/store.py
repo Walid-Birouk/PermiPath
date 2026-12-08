@@ -15,6 +15,7 @@ _ARCHIVED_COLUMNS = (
     "source_type",
     "source_id",
     "chunk_index",
+    "domain",
     "title",
     "url",
     "text",
@@ -67,7 +68,13 @@ def apply_plan(session: Session, plan: ChangePlan, fetched_at: datetime) -> None
     for draft in plan.inserts:
         session.add(Chunk(id=draft.id, **_values(draft, fetched_at)))
     for draft in plan.updates:
-        values = {**_values(draft, fetched_at), "embedding": None, "updated_at": fetched_at}
+        values = {
+            **_values(draft, fetched_at),
+            "embedding": None,
+            "search_context": None,
+            "search_context_hash": None,
+            "updated_at": fetched_at,
+        }
         session.execute(update(Chunk).where(Chunk.id == draft.id).values(**values))
     for draft in plan.refreshes:
         values = {k: v for k, v in _values(draft, fetched_at).items() if k != "content_hash"}
@@ -117,6 +124,7 @@ def _values(draft: ChunkDraft, fetched_at: datetime) -> dict[str, Any]:
         "source_type": draft.source_type,
         "source_id": draft.source_id,
         "chunk_index": draft.chunk_index,
+        "domain": draft.meta.domain,
         "title": draft.title,
         "url": draft.url,
         "text": draft.text,

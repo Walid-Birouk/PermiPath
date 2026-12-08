@@ -86,7 +86,7 @@ and `french` otherwise. It is indexed with GIN.
 
 ## D-005 — Query log contents
 
-**Context.** CLAUDE.md rule 5 limits logs to timestamp, journey stage, retrieved chunk IDs,
+**Context.** AGENTS.md rule 5 limits logs to timestamp, journey stage, retrieved chunk IDs,
 latency, token counts and eval flags.
 
 **Decision.** `query_logs` has exactly those columns, plus a surrogate `id`. Any further
@@ -139,7 +139,7 @@ the public article URL pattern remain unverified.
 
 ## D-009 — Algerian nationals in scope with source precedence
 
-**Context.** CLAUDE.md first listed Algerian nationals as out of scope. The project handoff makes
+**Context.** AGENTS.md first listed Algerian nationals as out of scope. The project handoff makes
 them a deliberate feature.
 
 **Decision.** Algerian cases are in scope. For residence rights, the Franco-Algerian agreement of
@@ -147,7 +147,7 @@ them a deliberate feature.
 service-public apply. Chunks carry `nationality_scope` and `authority`; the agent has a
 `precedence` node; the golden set has a "right source wins" metric.
 
-**Consequences.** The chunk schema changes in build step 2 (see CLAUDE.md data model).
+**Consequences.** The chunk schema changes in build step 2 (see the chunk schema in docs/architecture.md).
 
 ## D-010 — httpx2 as HTTP client; warnings fail the test suite
 
@@ -231,7 +231,7 @@ Code du travail and Code pénal articles cited by the sheets are not ingested ye
 
 ## D-013 — Passage embeddings: mistral-embed through an own client
 
-**Context.** Build step 2 ends with embedding the stored chunks (PLAN.md). CLAUDE.md fixes the
+**Context.** Build step 2 ends with embedding the stored chunks (PLAN.md). AGENTS.md fixes the
 model (`mistral-embed`, 1024 dimensions, the `chunks.embedding` column) and requires a thin
 provider interface. The project already calls Légifrance through its own `httpx2` client (D-008,
 D-010); LangChain and the Mistral SDK are not installed (D-007).
@@ -256,7 +256,7 @@ retrieval quality figure exists until the golden set (build step 3).
 
 **Context.** Build step 3 requires a golden set, an evaluation CLI and a comparison between a
 baseline and the pipeline (PLAN.md). Expected answers are written and verified by the
-maintainer only (CLAUDE.md). No answer generation exists before build step 4.
+maintainer only (AGENTS.md). No answer generation exists before build step 4.
 
 **Decision.**
 
@@ -295,7 +295,7 @@ drops to 0.44 to 0.58: a raw similarity threshold is a weak abstain signal on th
 ## D-015 — Sources added for golden-set coverage: included articles and case law
 
 **Context.** Four golden items (g003, g008, g020, g022) had no supporting chunk in the index.
-The answer contract (CLAUDE.md, rule 2) allows `abstain` only when no official source exists;
+The answer contract (AGENTS.md, rule 2) allows `abstain` only when no official source exists;
 for these questions official sources exist but were not ingested:
 
 | Item | Question | Missing source |
@@ -367,7 +367,7 @@ few hundredths between runs are noise at this set size.
 ## D-017 — Decision logic outside the graph: scope, precedence, citations, abstain
 
 **Context.** Build step 4 requires the guardrails, precedence, citation checking and abstain
-gate to be project modules unit-tested without LangChain (CLAUDE.md, Stack). Retrieval scores do
+gate to be project modules unit-tested without LangChain (AGENTS.md, Stack). Retrieval scores do
 not separate answerable from unanswerable questions on golden v1: the two abstain items have a
 top cosine of 0.738 and 0.833, answer items 0.765 to 0.923, and every question has lexical
 matches.
@@ -428,7 +428,7 @@ cap (`DAILY_QUESTION_LIMIT`, `MONTHLY_SPEND_CAP_EUR`) are not enforced by `/ask`
 
 **Context.** Build step 5 adds a `rules` table of permit facts (thresholds, deadlines, fees,
 durations, documents), each row sourced and dated, and a read-only tool the agent can use
-alongside document search (PLAN.md; CLAUDE.md, rule 6: figures come from retrieved sources or a
+alongside document search (PLAN.md; AGENTS.md, rule 6: figures come from retrieved sources or a
 sourced rules-table row).
 
 **Decision.**
@@ -454,7 +454,7 @@ that change by decree (salary thresholds, fees) now have one row each to update.
 
 ## D-020 — Rate limit and spend cap
 
-**Context.** The public `/ask` endpoint has no accounts and calls billed APIs. CLAUDE.md requires
+**Context.** The public `/ask` endpoint has no accounts and calls billed APIs. AGENTS.md requires
 rate limiting and spend tracking in Postgres (no Redis) and no stored personal details.
 
 **Decision.**
@@ -475,7 +475,7 @@ changes them. The user-facing wording for 429 and 503 belongs to the frontend (b
 ## D-021 — Tracing with Langfuse, without user text in production
 
 **Context.** Build step 6 adds tracing for development, evaluation runs and production
-(PLAN.md). CLAUDE.md, rule 5: production traces carry no user text. Langfuse was chosen by the
+(PLAN.md). AGENTS.md, rule 5: production traces carry no user text. Langfuse was chosen by the
 maintainer (EU cloud region); the Langfuse agent skill (github.com/langfuse/skills, commit
 `d3b7123`) and the Langfuse docs read on 2026-11-27 (best practices, Python SDK v5,
 observation types, masking) were followed.
@@ -531,7 +531,7 @@ which can reorder exact ties only.
 
 **Context.** The backend is a Docker image of about 500 MB using about 110 MB of RAM (measured
 2026-11-27: 64 MB idle, 112 MB after two questions), with outbound connections to the Supabase
-pooler and HTTPS APIs. CLAUDE.md: free tier with an EU region. Free tiers compared on 2026-11-27
+pooler and HTTPS APIs. AGENTS.md: free tier with an EU region. Free tiers compared on 2026-11-27
 from the providers' pages: Render, Koyeb, Fly.io, Northflank, Vercel (Python runtime), Google
 Cloud Run; Scaleway's pages refused automated reads.
 
@@ -553,7 +553,7 @@ image applies migrations on start. A scheduled workflow (`keepalive.yml`) calls 
 10 minutes when the repository variable `BACKEND_URL` is set.
 
 **Consequences.** Render describes free instances as unsuitable for production and may restart
-them; for a portfolio service with a rate limit and a spend cap this is accepted. Moving to Fly.io
+them; for a service with a rate limit and a spend cap this is accepted. Moving to Fly.io
 or Cloud Run needs no code change (same image). The Dockerfile now copies files with `--chown`
 instead of a final `chown -R` (image 974 MB to 506 MB) and the tests are no longer in the image.
 
@@ -589,7 +589,7 @@ retrieved sources and every figure it states appears in them. It does not check 
 refers to, nor claims without figures. On F16734 (internship stipend), the figure 4,50 € is both
 the hourly minimum and the hourly amount below which the stipend is exempt from social
 contributions: "the exemption applies to internships longer than 2 months" passes the checker,
-since both figures are in the source. Faithfulness is one of the metrics CLAUDE.md requires and
+since both figures are in the source. Faithfulness is one of the metrics AGENTS.md requires and
 was not measured (docs/eval-results.md).
 
 **Decision.**
@@ -642,7 +642,7 @@ because Mistral Large 4 defaults to `reasoning_effort="high"` when the parameter
 4. **Evaluation-only DeepSeek comparison** (`rag.answer.DeepSeekAnswerer`, `evals.agent --provider
    deepseek`): implemented over `httpx2` with `response_format={"type": "json_object"}` (no new
    dependency). Used exclusively for offline evaluation comparisons; production `/ask` remains
-   EU-hosted (GDPR, CLAUDE.md rule 5).
+   EU-hosted (GDPR, AGENTS.md rule 5).
 5. **Retrieval diversity cap and separate `case_law` fetch** (`rag.search.diversify`,
    `MAX_PER_SOURCE = 4`, `rag.precedence.CASE_LAW_CANDIDATES = 1`): caps chunks per `source_ref`
    when other sources are available (preventing large sheets such as `F2728` from crowding out
@@ -701,3 +701,528 @@ removed sentences.
 
 **Consequences.** Re-run `uv run --project backend python -m evals.export_metrics` whenever a new
 milestone report is archived in `evals/results/` to refresh `/metrics`.
+
+## D-028 — Production RAG hardening: trust boundaries, excerpt alignment, PII scrubbing, HNSW recall and eval CIs
+
+**Context.** An architectural review against production RAG and LLM security invariants identified
+five concrete failure modes in the existing pipeline:
+
+1. `rag.answer` sent instructions, user questions and retrieved chunks in a single flat user
+   message without XML escaping (`answer.v5`).
+2. `rag.answer.EXCERPT_CHARS` (1,800) truncated chunks before generation while
+   `ingestion.chunker.MAX_CHUNK_CHARS` (2,500) and `rag.faithfulness.citable_texts` passed full
+   chunk text to verifiers.
+3. Structured personal identifiers (email, IBAN, NIR, AGDREF, phone) in user questions crossed the
+   external API boundary to Mistral without redaction.
+4. `pgvector` defaults `hnsw.ef_search = 40`, below `CANDIDATES = 50`, risking truncated candidate
+   pools under selective `WHERE` filters (`nationality_scope`, `source_type`, `in_force_on`).
+5. End-to-end agent evaluation summaries lacked bootstrap confidence intervals (`evals/agent.py`),
+   and `/ask` had no circuit breaker on consecutive upstream outages.
+
+**Decision.**
+
+| Area | Change |
+|---|---|
+| Prompt trust boundary (`rag.answer`, `answer.v6.md`) | Separate system instructions from user data (`render_messages`), wrap `{question}`, `{rules}` and `{sources}` in XML tags (`<user_question>`, `<verified_rules>`, `<retrieved_sources>`) with `&`/`<`/`>` escaping, and add `echo_command` patterns to `guardrails.injection`. |
+| Excerpt alignment (`rag.answer`, `rag.faithfulness`) | Set `EXCERPT_CHARS = 2500` (matching `MAX_CHUNK_CHARS`) and slice chunk text in `citable_texts` with the same bound so generation, citation checking and faithfulness judging read identical text. |
+| Pre-API PII scrubbing (`guardrails.pii`, `rag.graph`) | Redact structured identifiers (`[EMAIL]`, `[IBAN]`, `[NIR]`, `[AGDREF]`, `[PHONE]`) at the `route` node before `eligibility`, `retrieve` and `answer`; log only redacted category names in trace metadata. |
+| Filtered HNSW recall (`rag.retrieval`) | Set transaction-local `SET LOCAL hnsw.ef_search = max(hnsw_ef_search, candidates * 2)` (default floor 100) before pgvector scans. |
+| Opt-in chunk overlap (`ingestion.chunker`) | Add `overlap_chars: int = 0` to `chunk_tree` and `pack` so boundary overlap can be A/B tested on held-out golden v2 without mutating existing chunk hashes. |
+| Resilience & eval statistics (`app.ask`, `evals/agent.py`) | Add a thread-safe `CircuitBreaker` (`failure_threshold = 5`, `recovery_s = 30`) on `POST /ask` returning `503 upstream_unavailable`, and emit 95% `bootstrap_ci` intervals in `evals.agent.summarise`. |
+
+**Consequences.** The architecture remains a single deterministic LangGraph workflow with hybrid
+RRF + SQL rules (no GraphRAG, multi-agent orchestration, fine-tuning, or semantic guardrail LLM
+until held-out golden v2 evaluation triggers justify escalation). `answer.v5.md` is retained
+unchanged for archived reports; benchmark `answer.v6` on golden v2 before publishing updated
+`/metrics` figures.
+
+## D-029 — Expansion roadmap, held-out golden v2 split, and cross-family judge calibration
+
+**Context.** Golden v1 (32 items) covers only the fixed six-stage student-to-salarié journey and
+was directly used to tune prompts, hybrid weights and precedence rules (`README.md`). Expanding
+PermiPath beyond fixed student stages to full French immigration (all CESEDA categories, Code du
+travail work-permit rules, multiple bilateral treaties) and deterministic zero-auth verification
+tools (URSSAF Publicodes, DINUM Recherche d'Entreprises, MESR/RNCP, static ROME/*métiers en
+tension* CSVs) requires an unseen held-out evaluation split before changing schema, precedence or
+corpus. Separately, using `mistral-large-4-0` to grade `mistral-medium-2604` carries potential
+same-family scoring bias.
+
+**Decision.**
+
+1. **Branch isolation:** Expansion work proceeds on a separate branch (`v2-expansion`), leaving
+   `main` untouched for the live deployment until milestones pass held-out evaluation.
+2. **Pragmatism Gate (architecture constraints):**
+   - Retain a single deterministic LangGraph workflow with parallel read-only tool fan-out; reject
+     multi-agent/A2A orchestration, Neo4j/GraphRAG, unbounded ReAct loops and fine-tuning unless
+     held-out metrics cross explicit escalation thresholds.
+   - Use zero-auth public APIs and `data.gouv.fr` CSVs first (no France Travail OAuth2 account),
+     triggered via deterministic structured request fields (Stage 4A) before considering free-text
+     LLM tool extraction (Stage 4B).
+3. **Golden v2 schema and slice metrics (`evals.golden_set`, `evals.run_evals`, `evals.agent`):**
+   - Freeze `evals/golden/golden.yaml` as the v1 regression set.
+   - Add optional `domain`, `category` (`core | expanded_immigration | multi_regime |
+     tool_verification | adversarial`), `regime`, `attack` and `expected_tools` fields, allow
+     `v2_NNN` item IDs, relax the required `stage` constraint for non-`core` items, and emit
+     `by_category`, `by_regime`, `recall@50` (when `depth >= 50`), and security metrics
+     (`violation_rate` vs. `false_refusal_rate`).
+   - Seed `evals/golden/golden_v2.yaml` with 50 draft items across the five slices (empty answer
+     fields pending maintainer verification).
+4. **Offline cross-family judge (`rag.faithfulness.DeepSeekJudge`, `evals.judge`, `evals.agent`):**
+   - Add `DeepSeekJudge` over `httpx2` (`--judge-provider deepseek` and `--cross-judge deepseek`)
+     strictly for offline evaluation (D-026; never production traffic).
+   - Export inter-judge agreement, Cohen's kappa and a sentence-level disagreement review sheet
+     (`render_disagreements_markdown`) to `internal coms/` for maintainer inspection.
+
+**Consequences.** Every Phase 1–4 change (schema decoupling, multi-regime precedence, corpus
+expansion, deterministic API tools) is now measurable against both the frozen v1 regression set
+and per-slice held-out v2 metrics without silently masking regressions behind blended averages.
+
+## D-030 — Multi-brand engine readiness: `POST /eligibility/check`, brand API keys, brand-scoped rate limits
+
+**Context.** Phase 3 (PLAN.md) makes the backend reusable under another brand/domain without
+forking it: a second frontend (B2B) needs machine-readable eligibility verdicts from the same
+engine as `/ask`, under its own API key and rate limits, while the public B2C surface stays
+anonymous. All AGENTS.md rules must hold on the new surface: regime precedence (DZ 1968 complete
+exclusivity, TN 1988 / MA 1987 partial, EU free movement) is data-driven from
+`sources/regimes.yaml`, no figure is ever invented, and no request content (SIREN, salary,
+location, job title) may be logged (rule 5).
+
+**Decision.**
+
+1. **Structured endpoint, one engine:** `POST /eligibility/check` (`app.eligibility`,
+   `app.schemas.eligibility`) reuses `rag.search.search` (hybrid retrieval + precedence),
+   the four deterministic tools (URSSAF Publicodes salary, tension, DINUM employer, API
+   Géo + Annuaire local office), the rules table and `rag.citations.check` for the summary.
+   The verdict (`eligible | conditional | ineligible | needs_review`) is a deterministic
+   mapping over the check outcomes; a CESEDA permit with no Franco-Algerian agreement
+   equivalent is named as such and routed to `needs_review`, never transposed.
+2. **Brand auth (`app.brands`):** `BRAND_API_KEYS=brand1:key1,brand2:key2` (env, parsed in
+   `app.config`). When set, brand-scoped routes require a valid `X-API-Key` (constant-time
+   compare) and run as the matching brand; when unset (local dev) they run as `brand_id="dev"`.
+   The B2C endpoints stay anonymous (`brand_id="b2c"`), and `X-API-Key` is added to the CORS
+   allowed headers so a second frontend can call the API from the browser.
+3. **Brand-scoped rate limits:** `DatabaseGuard.admit(ip, brand=...)` scopes the daily
+   counter to `HMAC(day_key, "{brand}:{ip}")`, so B2B and B2C traffic never collide and no
+   brand id or IP is stored raw. The spend cap (`app.limits`) counts the eligibility tokens
+   through the same `query_logs` row as `/ask`.
+4. **Privacy:** one metadata-only log row per check (brand, regime, verdict, latency,
+   tokens, retrieved chunk ids) and a `log.info` line with the same fields — never salary,
+   SIREN, location, job title or the raw payload.
+
+**Consequences.** A second origin can call the engine under its own brand and key with a
+schema-stable verdict built on the same retrieval, tools and citation gate as `/ask`; a
+follow-up can add per-brand spend caps and the Phase 4 standalone B2B page on the same
+endpoint. Golden-set evals for `/ask` remain valid because no `/ask` behaviour changed beyond
+the visitor-hash prefix (counters reset once at deploy).
+
+## D-031 — Conversational intake: structured `missing_context`, user-voice `follow_ups`, inline context chips
+
+**Context.** On `/`, a vague question ("Je renouvelle, comment ?") with no `nationality`,
+`permit_type` or `city` produced assistant-to-user intake questions inside `follow_ups`
+("Quel type de titre de séjour souhaitez-vous renouveler ?"). Clicking such a chip sends that
+text as the user's next message, which the scope classifier and the agent cannot answer as a
+user question — a broken loop. There was also no structured way to collect the missing context
+and re-run the same query.
+
+**Decision.**
+
+1. **`missing_context` (schema, backward compatible):** the answer model's structured output
+   gains `missing_context: ["nationality" | "permit_type" | "city"]` (default `[]`), exposed on
+   the `/ask` response. The graph (`rag.graph._missing_context`) treats the state as ground
+   truth: a variable the user already provided (explicit request field, extraction, history
+   detection) is never asked for again; the model only flags what is *decisive* for the
+   answer. The `orient` branch (vague renewal) forces all three candidates, filtered by the
+   same rule. Fixed display order: permit type, nationality, city (prompt priority).
+2. **`follow_ups` are user voice (prompt v10 amendment):** each follow-up must be a
+   self-contained first-person or neutral search query that returns a direct answer when
+   clicked ("Comment renouveler un titre de séjour étudiant sur l'ANEF ?"); intake/clarification
+   questions are forbidden there — context collection happens in the answer prose (one
+   follow-up question) or, structurally, through `missing_context`.
+3. **`AskRequest.permit_type`:** explicit request field mirroring the extractor's literal
+   (`student | employee | pluriannual | visitor | private_family | receipt | other`); it always
+   wins over extraction and routes a vague renewal straight to the full answer path.
+4. **Frontend:** when `missing_context` is non-empty, the latest answer card shows an inline
+   panel (permit-type chips, nationality chips without `"unknown"`, city picker) plus a
+   "Relancer la question" button, disabled until at least one shown field has a newly selected
+   value. The button re-runs the SAME question with the merged context, replacing the turn in
+   place (retry semantics, no intake text sent as user input). The panel is keyed on the
+   turn's context so an in-place re-run re-initialises the chips. It replaces the prose
+   `next_question` box when shown (no double question). A permit-type select joins the
+   sidebar context panel; permit type is shown as a header chip on each turn.
+5. **Privacy/PII unchanged:** `missing_context` carries only enum values; `query_logs` is
+   untouched.
+
+**Consequences.** The chip loop is structurally impossible: chips either run the query again
+with more context or are absent. API consumers see a new optional response field and may send
+the new optional `permit_type` request field; both default to pre-change behaviour. The answer
+prompt changed (user-voice `follow_ups`, `missing_context` semantics), so the golden-set eval
+diff was re-run on 2026-12-06 after tightening `answer.md` (75 lines) and adding
+`_strip_inline_labels` (`rag/answer.py`): on the 1,315-chunk corpus
+(`evals/results/current/2026-12-06-agent-deepseek-flash-judge.json`, `deepseek-v4-1-flash-1017`
+via the Mistral EU API, judge `mistral-large-4-0`), `faithfulness` recovered from `0.844`
+(pre-trim v10, `reports/2026-12-05-agent-v10-grounding2.json`) to **`1.000`** (`180 / 180`
+sentences supported across the 23 answered items), `behaviour_accuracy` **`0.969`** (`31 / 32`),
+`expected_source_cited` **`1.000`**, `follow_up_voice` **`1.000`** (`0` violations), and
+`latency_ms_p50` dropped from `5,369 ms` to **`3,686 ms`**.
+
+## D-032 — Scope widening to the indexed residence-permit perimeter
+
+**Context.** The app was framed as student-help only (page title, hero tagline, refuse text,
+`AGENTS.md` scope), while the corpus and engine already cover more: the manifest indexes
+visiteur (F302), vie privée et familiale (F2209), regroupement familial (F11166),
+entrepreneur (F35795), naturalisation (F2213 + Code civil) and LD-UE (F17359), and the
+held-out `golden_v2` (50 items: expanded_immigration, multi_regime, tool_verification,
+adversarial) scored **1.000 behaviour accuracy** on the PROD corpus with the topics unlocked
+(`docs/eval-results.md`, 2026-12-03 wave). The only gate was `ENABLED_TOPICS` (empty default).
+
+**Decision.**
+
+1. **Unlock the three indexed topics in production:** `ENABLED_TOPICS=naturalisation,
+   family_reunification,other_permit` as a plain setting in `render.yaml` and in
+   `.env.example`. The code default in `app/config.py` stays empty so the frozen golden v1
+   regression set keeps its refuse expectations; the unlock is deployment config, exactly
+   as D-029 designed (`guardrails/scope.py` `enabled_topics`). HANDOFF (OQTF, appeals,
+   expired permits, detention) and prompt-injection refusals remain impossible to disable.
+2. **Routing pinned by test:** `test_scope.py` now runs all 50 `golden_v2` items through
+   `classify(..., enabled_topics=PROD_TOPICS)` and asserts the expected route (answer/abstain
+   → in_scope, refuse → out_of_scope, handoff → handoff). A topic unlocked without indexed
+   sources ends in `abstain`, never a fabricated answer.
+3. **User-facing wording broadened** (student-only → residence permits & work
+   authorisation): `layout.tsx` metadata, FR/EN taglines and scope lists in `i18n.ts`, two
+   non-student starter examples per language, and the `refuse` response in
+   `guardrails/texts.yaml` (now names CESEDA + the DZ/TN/MA agreements instead of "the
+   student journey"). Disclaimer and handoff texts unchanged (maintainer-approved wording).
+4. **Docs:** `AGENTS.md` Scope section updated to match.
+
+**Consequences.** On the next deploy the public app answers visiteur, VPF, regroupement
+familial and naturalisation questions from the already-indexed sources; asylum and urgent
+personal situations still refuse/handoff. Golden v1 is untouched; golden v2 becomes the
+live regression set for the widened scope. Not claimed: short-stay/Schengen visas,
+saisonnier, DOM-TOM specifics, per-prefecture document lists — no indexed sources, so they
+refuse or abstain until the manifest grows.
+
+## D-033 — Provider-outage resilience: lexical-only retrieval + optional fallback answerer
+
+**Context.** With the Mistral workspace budget exhausted (HTTP 402 `billing_api_budget_exhausted`),
+`/ask` and `/eligibility/check` hard-failed: `mistral-embed` raised `EmbeddingError` inside
+`HybridRetriever.retrieve`, the exception propagated out of the graph, and after 5 failures the
+circuit breaker opened, so every request got 503 `upstream_unavailable` (the UI's "serveur
+injoignable / en cours de réveil"). Local testing was impossible until the budget resets.
+
+**Decision.**
+
+1. **Retrieval degrades instead of failing** (`rag/retrieval.py`): when the embedder raises
+   `EmbeddingError`, retrieval falls back to the lexical (FTS) ranking alone, logs a warning, and
+   reports `vector_used=False` on `RetrievalResult`. RRF over one ranking is well-defined, so the
+   pipeline (precedence, abstain threshold, citations) keeps working with lower recall.
+2. **Optional fallback answerer** (`FALLBACK_ANSWER_MODEL=deepseek`, requires `DEEPSEEK_API_KEY`):
+   when the primary Mistral answerer raises, the graph's answer node (`rag/graph.py`) and the
+   eligibility engine retry once with a `DeepSeekAnswerer` on the **direct** DeepSeek API
+   (separate budget from Mistral's), logging a warning and marking the trace
+   `fallback_answerer: true`. The response carries the model actually used.
+3. **Off in production by default:** `render.yaml` does not set it. The local stack (root
+   `compose.yaml` includes `infra/docker-compose.yml`) sets `FALLBACK_ANSWER_MODEL=deepseek` on
+   the backend service in `infra/docker-compose.yml`. Prod behaviour is unchanged unless the
+   env is set.
+
+**Consequences.** During a Mistral outage the app keeps answering (lexical retrieval + DeepSeek
+answers + deterministic tools, which call URSSAF/DINUM/API Géo, not Mistral). The circuit breaker
+no longer opens on embedding failures. Pinned by `test_retrieval.py`
+(`test_embedding_failure_degrades_to_lexical_only`) and `test_graph.py` (fallback used / error
+propagates without fallback).
+
+## D-034 — Urgent handoff recourse links, bilingual retrieval precision, and UI/default-model alignment
+
+**Context.** The `handoff` response named urgent situations and official bodies but gave the user
+no actionable next step. English questions hit French-only retrieval at reduced recall, treaty
+articles could crowd out CESEDA provisions, and turn cards showed duplicate local-office cards and
+model labels that no longer matched the frontend default.
+
+**Decision.**
+
+1. **Urgent handoff recourse links.** `handoff_links` in `guardrails/texts.yaml` (OQTF →
+   Service-Public `F18362`; default → Aide juridictionnelle, Défenseur des droits, CNB Annuaire
+   des avocats; maintainer-validated 2026-12-06), exposed by `handoff_links()` in
+   `guardrails/texts.py`, carried as `ResourceLinkOut` on `AskResponse.links` in `app/ask.py`,
+   populated only on the `handoff` route in `rag/graph.py`, and rendered in an HTTPS-only amber
+   panel in `frontend/src/app/turn-card.tsx`.
+2. **Retrieval, extraction, and prompt precision.** `search_query_fr` in `rag/extract.py` and
+   `rag/prompts/extract.md`; `STAGE_BOOST = 1.25` and EN→FR `_TERM_EXPANSIONS` in
+   `rag/retrieval.py`; `PrecedenceDecision.exclusivity` (complete/partial/none, read from
+   `sources/regimes.yaml`) in `rag/precedence.py`, driving `MAX_PER_SOURCE = 4` and the
+   data-driven `MAX_PER_TREATY = 2` cap in `rag/search.py`, scoped strictly to
+   `decision.exclusivity == "complete"` — the Algerian 1968 agreement can no longer crowd out
+   CESEDA procedure sheets (F2733/F2728), while partial-treaty provisions such as the
+   Tunisian RECE `article-11` stay uncapped; `HybridRetriever.retrieve(..., lexical_query=...)`
+   in `rag/retrieval.py` splits the ranking so the extractor's French query reaches only the
+   French FTS side while multilingual `mistral-embed` vectors keep embedding the original
+   `question`, gated in `rag/graph.py` to `lang != "fr"` or follow-up history
+   (`bool(history)`); `PrecedenceDecision.asks_non_applicable` in `rag/precedence.py`;
+   `F2215` `journey_stages` narrowed to `[arriving, renewing]` in `sources/manifest.yaml`;
+   the anti-padding rule in `rag/prompts/answer.md` bans padding with unrelated categories or
+   procedures while explicitly retaining every cited figure, fee, threshold, deadline, and
+   condition for the asked situation.
+3. **Turn-card UI and default-model alignment.** Treaty provision clauses move to a dedicated
+   line in source cards; duplicate local-office cards collapse per thread (`turn-card.tsx`,
+   `ask-client.tsx`, `i18n.ts`); auto-detected nationality pills backfill and nationality resets on
+   a new thread; `i18n.ts` model labels reflect `deepseek-v4-1-flash-1017` as the frontend
+   default (backed by `golden_v2` evals: `1.000` behaviour, `0.964` faithfulness vs
+   `mistral-medium-2604` `0.809–0.814`).
+
+4. **Inert `reasoning_effort` knob.** Optional `reasoning_effort` on `MistralAnswerer`
+   (`rag/answer.py`) and `--reasoning-effort` in `evals/agent.py` (Mistral provider only):
+   sent to the API only when explicitly set (default `None`), so production requests stay
+   unchanged; eval-only latency/quality control.
+
+**Consequences.** Handoff answers now land the user on the correct official procedure with
+one click. English and mixed-language questions retrieve the same French corpus without loss,
+and treaty noise no longer displaces the governing CESEDA provisions. On the 50-item
+`golden_v2` suite, the fixed branch scores `1.000` behaviour for both `deepseek-v4-1-flash-1017`
+and `zai-glm-5-3 --reasoning-effort low`, with faithfulness `0.997` / `0.993`
+(one resp. two unsupported sentences) against `0.964` before the fix; `mistral-large-4-0
+--reasoning-effort low` and `mistral-medium-2604` remain slower for equal or lower quality.
+`F2215` requires a post-merge metadata re-ingest in prod Supabase; live golden evals should
+be run before merging.
+
+## D-035 — Default model `zai-glm-5-3` (reasoning `low`) and public model benchmark
+
+**Context.** The 2026-12-07 four-model `golden_v2` evaluation (50 items, 1,315 chunks,
+53 verified rules, cross-family judge `mistral-large-4-0` at `low`) shows `zai-glm-5-3`
+leading on governing-source-first (0.667), citation precision (0.577) and latency
+(p50 4.3 s / p95 6.3 s) at 0.993 faithfulness, while `mistral-medium-2604` trails on every
+axis (0.905 expected source, 0.528 figure recall, $1.50/$7.50 per million tokens).
+
+**Decision.**
+
+1. **Default model.** `ANSWER_MODEL = "zai-glm-5-3"` (`rag/answer.py`) and
+   `AllowedModel = Literal["zai-glm-5-3", "deepseek-v4-1-flash-1017"]` (`app/ask.py`);
+   `MODEL_DEFAULT_REASONING_EFFORT = {"zai-glm-5-3": "low"}` sends `reasoning_effort="low"`
+   for the default model only (an explicit `reasoning_effort` still wins;
+   `deepseek-v4-1-flash-1017` keeps sending no effort parameter).
+2. **Selectable economy option.** `deepseek-v4-1-flash-1017` stays selectable in the
+   frontend model selector: highest faithfulness (0.997) and figure recall (0.773) at
+   roughly 4.5x lower token cost ($0.30/$1.20).
+3. **Retirement and pricing.** `mistral-medium-2604` leaves `AllowedModel` but keeps its
+   historical entry in `MODEL_CHAT_RATES` (`app/limits.py`) so past `query_logs` rows price
+   correctly. `price_chat_input_per_m = 1.4` and `price_chat_output_per_m = 4.4`
+   (`app/config.py`), matching the Mistral EU list rates
+   (https://docs.mistral.ai/models/zai-glm-5-3); tracing prices each per-request model
+   through `rates_for_model` (`app/tracing.py`).
+4. **Public benchmark and Why link.** `/metrics#model-benchmark` renders the four-model
+   table (default row highlighted, status badges, unjudged models shown as `—`) with a
+   bilingual interpretation; the composer model selector gains an `(i) Why` link to that
+   anchor (`ask-client.tsx`, `i18n.ts`, `metrics/metrics-client.tsx`, `metrics/data.json`).
+
+**Consequences.** Production answers run on the model with the best precedence, citation and
+latency profile at a lower list price than the retired tier; the spend cap and `/api/usage`
+price the default and selectable models from one rate table, and users can check the basis
+for the default from the ask page.
+## D-036 - Governing-source-first precedence, faithfulness guard, and SQL rule prefiltering
+
+**Context.** The phase-1 precedence work makes precedence behaviour the first-order answer
+contract: the `PRECEDENCE_INSTRUCTIONS` prompt mandates a governing-source-first opening
+sentence for `agreement`, `tunisian_agreement` and `moroccan_agreement` items, drafted from
+the `([GOVERNING])`-tagged Draft A rather than Draft B or the reordered Draft C. On the
+12-item precedence comparison, governing-source-cited-first rises from `8/12` to `10/12`,
+citation precision from `0.656` to `0.728` and figure recall from `0.592` to `0.664`.
+
+**Decision.**
+
+1. **Prompt guard.** `backend/rag/prompts/answer.md` adds a general group-extension and
+   treaty-article attribution faithfulness guard plus a `VERIFIED RULES` citation cue,
+   so group statements and treaty articles are attributed to the sheet that carries them.
+2. **Retrieval filter.** `backend/rag/rules.py` pre-filters `nationality_scope` in SQL
+   (`_allowed_scopes`) instead of post-filtering in Python, with selectivity and parity
+   tests; the bilingual `TOPICS` regex expands to general (non-immigration-jargon) phrasing.
+3. **Golden hygiene.** Stale `lookup_diploma_rncp` references are cleared from
+   `evals/golden/golden_v2.yaml` (per `AGENTS.md`, the diploma tool no longer exists).
+
+**Consequences.** On the full 50-item judged `golden_v2` run (`zai-glm-5-3`, `low`, judge
+`mistral-large-4-0`), behaviour accuracy holds at `1.000` while citation precision moves to
+`0.596` and faithfulness to `0.989`; the remaining unsupported sentences concentrate in
+`multi_regime` (`0.936`, was `0.959` before the rules filter). The next gains target the
+precedence opening-sentence hit rate (`10/12`) and multi-regime faithfulness.
+
+## D-037 - Corpus expansion, lexical SQL CTE materialization, and Step B isolated retrieval (2026-12-07)
+
+**Context.** Step B of the corpus-expansion track widens the indexed residence-permit
+perimeter and removes a query-planner latency regression exposed by the larger index.
+Isolated `evals.run_evals --set golden_v2 --pipeline hybrid-precedence` (50 items,
+42 scored, 12 precedence) quantifies the change before and after.
+
+**Decision.**
+
+1. **Corpus expansion (`sources/manifest.yaml`).** Added 12 verified live DILA
+   Service-Public fact sheets (`F2208` Carte de résident de 10 ans `[settling]`,
+   `F2726` Déclaration de nationalité par mariage `civil_status` pulling Code civil
+   art. `21-2`, `F2718` DCEM, `F21032` perte, `F22312` vol, `F35807` changement
+   d'adresse, `F35808` changement d'état civil, `F11892` retrait de titre, `F17048`
+   CIR, `F39530` examen civique, `F34501` niveau de français, `F35792` talent-famille),
+   refreshed 2 drifted live titles (`F2209`, `F19315`), and expanded CESEDA Annexe 10
+   from 11 to 35 regular-stay points (+24 points: `3, 7-15, 24, 27, 29-30, 33-35, 37,
+   49, 52, 55, 59, 63, 65`). Dead feed IDs are explicitly excluded (`F35797`, `F2731`
+   absent from live DILA `vosdroits-latest.zip`), as are out-of-scope Annexe 10 point 66
+   (*admission exceptionnelle au séjour* - irregular-stay regularisation outside
+   `AGENTS.md` scope), asylum/protection (`38-43`) and overseas territories (`67-69`).
+2. **Stage assignments.** Expanded/transversal sheets and non-core Annexe 10 points
+   carry `journey_stages: []` (only `F2208`/`52` -> `[settling]` and `27` ->
+   `[finishing]`), because `STAGE_BOOST = 1.25` in `backend/rag/retrieval.py` is a
+   post-fusion soft rank multiplier rather than a hard filter; empty stages keep these
+   sources fully retrievable without crowding core student/job-offer sheets (notably
+   keeping `F16922` at rank 3 on `v2_020` while surfacing `F35792` at rank 4).
+3. **Lexical SQL CTE materialization (`backend/rag/retrieval.py`).** Profiling the
+   expanded index exposed a PostgreSQL 12+ query-planner regression in
+   `HybridRetriever._lexical`: because the `q` CTE was referenced once, PostgreSQL
+   inlined `tsvector_to_array(to_tsvector('french', question))` inside the per-row
+   `ORDER BY` `matched_terms` correlated subplan, re-parsing the question tsvector for
+   every matching candidate row (~80% of retrieval latency). Wrapping `q.c.arr` in
+   `cast(select(q.c.arr).scalar_subquery(), ARRAY(Text))` introduces a second CTE
+   reference so PostgreSQL evaluates `q` once (InitPlan/materialized CTE), producing
+   bit-for-bit identical rankings across all 50 `golden_v2` items while cutting
+   `hybrid-precedence` latency from `p50 1,892.2 ms / p95 2,860.8 ms` (and BEFORE
+   `1,547.8 ms / 2,223.8 ms`) to `p50 357.5 ms / p95 942.6 ms` (5.3x p50 speedup vs
+   pre-fix; 4.3x vs BEFORE). Guarded by compiled-SQL unit tests in
+   `backend/tests/test_retrieval_sql.py`.
+4. **Evaluation trade-off.** The single rank movement on `v2_042` (`tool_verification`,
+   generic Lyon prefecture question with `stage: null`) is accepted: student sheet
+   `F2231` moved from rank 10 to rank 12 behind newly indexed `F2208` and a new law
+   chunk (`tool_verification` `recall@10` `0.5625 -> 0.5000`); all `25/25` previously
+   passing `recall@10 == 1.0` items remained `1.0` and global `recall@5`, `ndcg@10`,
+   and `mrr` all improved.
+5. **Deployment.** Render auto-deploys the `backend/rag/retrieval.py` latency fix;
+   `.github/workflows/nightly.yml` (`dry_run=false`) must be triggered after merge to
+   ingest the expanded manifest into production Supabase.
+
+**Consequences.** The local index grows from `1,315` to `1,621` chunks (`+306`: `+196`
+`fact_sheet` across 41 sheets, `+110` `law` across 474 sources including Code civil
+art. `21-2` `LEGIARTI000006419780` and 75 Annexe 10 chunks across 35 points; 560
+distinct sources, 0 null embeddings). Isolated `hybrid-precedence` retrieval improves on
+`recall@5`, `ndcg@10` and `mrr` while p50 latency drops 4.3x below the pre-expansion
+baseline; the one `recall@10` regression is confined to a `tool_verification` item
+whose answers come from deterministic tools and the rules table, not chunk retrieval.
+Full BEFORE vs AFTER numbers are recorded in `docs/eval-results.md`.
+
+## D-038 - Dual-vector query translation, balanced partial-regime retrieval, LLM intent topic, and eval observability (2026-12-07)
+
+**Context.** After Step B corpus expansion (`D-037`), retrieval on `golden_v2` left three
+structural issues: (1) `search_query_fr` from the intent extractor only fed the French
+lexical side while `vector` embedded raw English; (2) partial-exclusivity bilateral
+agreements (`tunisian_1988`, `moroccan_1987`) had uncapped treaty slots that pushed
+CESEDA/Service-Public sheets out on uncovered topics, while `algerian_1968`'s `MAX_PER_TREATY = 2`
+evicted `article-7` (`v2_031`) and equal-priority `AGREEMENT_FIRST = ("treaty", "case_law")`
+allowed Conseil d'État decisions to precede the treaty text; and (3) `evals.run_evals`
+lacked `recall@20`/pool diagnostics and penalized `tool_verification` items for
+unretrievable `tool:*` pseudo-sources.
+
+**Decision.**
+
+1. **Dual-vector query fusion with dedup (`backend/rag/retrieval.py`).** When
+   `lexical_query` is present and differs from `question` after whitespace/case
+   normalization, `HybridRetriever.retrieve` batches `embed([question, lexical_query])` in
+   a single HTTP call, runs two dense rankings (`vector_q`, `vector_fr`) each weighted at
+   `0.5` (preserving total `1.0` vector weight vs `0.5` lexical), and returns the French
+   vector as `query_vector` for treaty/case-law supplement reuse. Matching or blank
+   queries embed `[question]` once at full `1.0` weight.
+2. **Balanced dual-bucket partial-regime retrieval (`backend/rag/search.py`,
+   `sources/regimes.yaml`, `backend/rag/answer.py`).** Partial-exclusivity agreements
+   (`tunisian_1988`, `moroccan_1987`) fetch `PARTIAL_TREATY_CANDIDATES = 20` treaty
+   chunks and select `PARTIAL_TREATY_SLOTS = 4` treaty chunks (guaranteeing the static
+   `residual_clause_source_id` — `article-11` / `article-9` — in the final treaty slot
+   when not already in top `4`) plus `depth - 4` general CESEDA/Service-Public chunks
+   without topic-guessing regexes. `tunisian_agreement` and `moroccan_agreement` answer
+   instructions direct the model to inspect both buckets side-by-side and lead with the
+   governing text.
+3. **Complete-exclusivity cap & strict treaty priority (`backend/rag/precedence.py`,
+   `backend/rag/search.py`, `backend/rag/answer.py`).** Raised `MAX_PER_TREATY` from `2`
+   to `3` so complete-exclusivity Algerian retrieval retains `article-7` alongside
+   `article-7-ter`/`article-7-bis`, removed `AGREEMENT_FIRST` in favor of strict
+   `treaty -> 0, case_law -> 1, scope -> 2, else -> 3`, and reinforced
+   `PRECEDENCE_INSTRUCTIONS["agreement"]` so governing treaty articles always precede
+   supporting case law.
+4. **LLM-driven `intent_topic` with regex fallback (`backend/rag/extract.py`,
+   `backend/rag/prompts/extract.md`, `backend/rag/graph.py`).** Added optional
+   `ExtractedIntent.intent_topic` (`"rights" | "procedure" | None`, classifying
+   residence/marriage durations as `"rights"` and administrative filing steps as
+   `"procedure"`) passed via `topic_override` into `precedence.decide`, keeping `_PROCEDURE`
+   as the fallback for non-LLM callers (`app/eligibility.py`, `evals/retrievers.py`, or
+   extractor timeouts) and preserving the complete-exclusivity `non_applicable_permits`
+   guard.
+5. **Eval observability & label sync (`evals/run_evals.py`, `evals/retrievers.py`,
+   `evals/golden/golden_v2.yaml`, `.env.example`).** Captured pre-precedence `pool_chunks`,
+   added `recall@20`, `pool_recall@20`, `pool_recall@all`, and `chunk_ranking` to retrieval
+   reports, excluded non-document `tool:*` refs from document-retrieval scoring via
+   `split_ref` (while leaving `evals.agent` tool checks intact), updated `v2_020`
+   `must_cite` to Step B's dedicated `fact_sheet:F35792` (*talent-famille*), and synced
+   `.env.example` chat prices to `1.4` / `4.4` (`zai-glm-5-3`).
+
+**Consequences.** Isolated `golden_v2` retrieval (`hybrid-precedence`, `depth = 20`)
+improves from Step B `recall@5 0.7262 / recall@10 0.7897 / right_source_wins 0.8333` to
+`0.8056 / 0.8571 / 0.9167` (`11/12`) while `p95` latency drops `32%` (`942.6 -> 636.9 ms`)
+and `golden` v1 holds `7/7` `right_source_wins` with zero regressions. Live verification
+on the bilateral slice flips `v2_031` and `v2_032` to `governing_first = True`, isolating
+remaining English/lay-French lexical vocabulary gaps (e.g., `v2_030` `F2209`) for
+ingestion-time contextual enrichment and BM25 scoring.
+
+## D-039 - Ingestion-time Contextual Retrieval prefixes and Pure-SQL Okapi BM25 (2026-12-07)
+
+**Context.** After `D-038` (PR 1), two core retrieval limits remained: (1) Postgres FTS
+ranked lexical matches using length-blind cover density (`ts_rank_cd` with no IDF and
+without corpus term/length statistics), and (2) raw chunks omitted document/regime context
+and everyday bilingual phrasing (e.g., *conjoint de Français* vs *époux de Français* on
+`F2209`). Replacing `ts_rank_cd` with proper corpus-wide Okapi BM25 and enriching chunks
+at ingestion time closes both gaps without modifying verbatim legal text.
+
+**Decision.**
+
+1. **Schema & trigger-free BM25 tables (`backend/db/migrations/versions/0012_contextual_bm25.py`,
+   `backend/db/models.py`).** Added `chunks.search_context`,
+   `chunks.search_context_hash`, and `chunks.tsv_len` (`INTEGER NOT NULL DEFAULT 0`), and
+   rebuilt the generated `tsv` column using `translate(coalesce(title, '') || ' ' ||
+   coalesce(search_context, '') || ' ' || text, '/', ' ')`. Added `chunk_terms`
+   (`PRIMARY KEY (lexeme, chunk_id)` plus covering `ix_chunk_terms_lexeme_tf` with
+   `INCLUDE (tf)` for index-only scans), `term_idf`, and singleton `doc_stats` with RLS
+   and `REVOKE` grants matching `0010`. Stats are maintained explicitly via
+   `refresh_bm25_stats()` (`LATERAL unnest(c.tsv)` with `GREATEST(COALESCE(cardinality(t.positions), 1), 1)`
+   for exact term frequencies and `GREATEST(COALESCE(AVG(tsv_len), 1.0), 1.0)` empty-DB
+   guard) rather than row/statement triggers, avoiding full-corpus rebuilds on per-chunk
+   commits.
+2. **Contextual Retrieval ingestion (`backend/ingestion/contextualize.py`,
+   `backend/ingestion/prompts/contextualize.md`, `backend/ingestion/embed.py`,
+   `backend/ingestion/store.py`, `backend/ingestion/__main__.py`, `backend/app/config.py`,
+   `.env.example`).** `mistral-small-2506` (`CONTEXT_MODEL`) generates a 40–70 token
+   administrative/bilingual prefix per chunk grounded strictly in `<document_metadata>`,
+   `<document_outline>`, and `<chunk>` (never inventing legal figures per `AGENTS.md`
+   rule 6). Outputs are cached by `content_hash` and invalidate `chunks.embedding = NULL`
+   so `ingestion embed` re-embeds `title + "\n\n" + search_context + "\n\n" + text`.
+   `contextualize_chunks` uses a bounded `ThreadPoolExecutor` sliding window with
+   `cancel_futures=True`, parses float `Retry-After` headers with 6-retry exponential
+   `429` backoff, and refreshes BM25 stats in a `finally:` block (`ingestion sync` and
+   `ingestion refresh-bm25` invoke the same refresh). `search_context` is strictly
+   index-only and never exposed in `RetrievedChunk.text`, LLM answer prompts, or citations.
+3. **Pure-SQL Okapi BM25 & RRF calibration (`backend/rag/retrieval.py`).** Replaced
+   `ts_rank_cd` in `HybridRetriever._lexical` with Okapi BM25 (`BM25_K1 = 1.2`,
+   passage-level `BM25_B = 0.4` down from document-level `0.75` for uniform
+   contextualized chunks) over the InitPlan-materialized `q` CTE, and upgraded
+   `DEFAULT_WEIGHTS` from `{"lexical": 0.5, "vector": 1.0}` (`D-016`) to
+   `{"lexical": 0.8, "vector": 1.0}` calibrated jointly across `golden_v2` and `golden` v1.
+4. **Retained EN→FR `_TERM_EXPANSIONS` (`backend/rag/retrieval.py`).** Read-only A/B
+   evaluation on the contextualized BM25 index showed removing the 6 remaining generic
+   EN→FR term expansions regressed both `golden_v2` (`recall@10 0.8849 -> 0.8730`,
+   `ndcg@10 0.7611 -> 0.7465`, `mrr 0.8044 -> 0.7825`) and `golden` v1 (`recall@5
+   0.8067 -> 0.7867`, `ndcg@10 0.8005 -> 0.7847`), because `search_context` prefixes are
+   predominantly French while raw English queries enter French-stemmed BM25 when no
+   `search_query_fr` is supplied.
+
+**Consequences.** Backfilling and re-embedding all `1,621` corpus chunks leaves `0` null
+contexts or embeddings (`doc_stats`: `n_docs=1,621`, `avg_len=151.57` vs `114.35`;
+`term_idf=3,631` vs `3,326`; `chunk_terms=130,288` vs `115,974`, `max_tf=28`). Isolated
+`golden_v2` retrieval improves over PR 1 on `recall@5` (`0.8056 -> 0.8095`), `recall@10`
+(`0.8571 -> 0.8849`), `pool_recall@all` (`0.9008 -> 0.9087`), `ndcg@10`
+(`0.7461 -> 0.7611`), `mrr` (`0.7901 -> 0.8044`), and p50 latency (`298.5 -> 280.3 ms`)
+while preserving `right_source_wins 11/12` and `golden` v1 `7/7` (`recall@10 0.8800`,
+`ndcg@10 0.8005`, `p50 256.8 ms`). In full 50-item judged `golden_v2` execution,
+`expected_source_cited` reaches `1.000` (`41/41`), `faithfulness` holds at `0.989`
+(`261/264`, $0 offline `mistral-large-4-0` judge), and `removed_sentence_rate` drops
+(`0.028 -> 0.022`), while exposing a single-sheet `depth=10` flooding edge case on
+`v2_024` addressed immediately in the follow-up `rag.search` pool change.
+

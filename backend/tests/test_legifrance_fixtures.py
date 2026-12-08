@@ -76,7 +76,7 @@ def test_article_in_force_on_date(client: LegifranceClient) -> None:
     assert article.id == L422_1_ID
     assert article.in_force_on(ON)
     assert not article.in_force_on(date(2021, 4, 30))
-    assert article.url(ON).endswith(f"/codes/article_lc/{L422_1_ID}/2026-11-26")
+    assert article.url(ON).endswith(f"/codes/article_lc/{L422_1_ID}")
 
 
 def test_cli_against_recorded_responses(

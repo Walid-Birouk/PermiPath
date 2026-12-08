@@ -278,3 +278,23 @@ def test_third_amendment_in_force_date_matches_the_jo_footnote() -> None:
     assert found is not None
     third = next(i for i in _repo_consolidation().instruments if i.id == THIRD)
     assert third.in_force_from == date(int(found.group(1)), 1, 1)
+
+
+def test_tunisian_consolidation_is_valid_and_generates_scoped_drafts() -> None:
+    entries = {c.source_id: c for c in load_manifest().treaties.consolidations}
+    entry = entries["accord-franco-tunisien-1988"]
+    assert entry.nationality_scope == "tunisian"
+    consolidation = load_consolidation(MANIFEST_PATH.parent / entry.path)
+    assert consolidation.status == "verified"
+    assert consolidation.verified_by and consolidation.verified_at
+    drafts = consolidation_drafts(
+        consolidation,
+        entry.source_id,
+        SourceMeta(nationality_scope="tunisian", domain="immigration"),
+    )
+    source_ids = {d.source_id for d in drafts}
+    assert "accord-franco-tunisien-1988:article-3" in source_ids
+    assert "accord-franco-tunisien-1988:article-10" in source_ids
+    assert "accord-franco-tunisien-1988:article-11" in source_ids
+    assert {d.meta.nationality_scope for d in drafts} == {"tunisian"}
+    assert {d.meta.domain for d in drafts} == {"immigration"}

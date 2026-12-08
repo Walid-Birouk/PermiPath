@@ -1,3 +1,5 @@
+import logging
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -52,3 +54,47 @@ def test_warm_start_failure_stops_the_server(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(main, "get_agent", missing_key)
     with pytest.raises(RuntimeError, match="MISTRAL_API_KEY"), TestClient(create_app()):
         pass
+
+
+def test_startup_logs_effective_enabled_topics_and_fallback_model(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Startup logs the effective config (never secrets): enabled topics and, when set,
+    the fallback answer model id (D-032/D-033 observability)."""
+    monkeypatch.setenv("WARM_START", "false")
+    monkeypatch.setenv("ENABLED_TOPICS", "naturalisation,family_reunification")
+    monkeypatch.setenv("FALLBACK_ANSWER_MODEL", "deepseek")
+    get_settings.cache_clear()
+    try:
+        with (
+            caplog.at_level(logging.INFO, logger="uvicorn.error"),
+            TestClient(create_app()),
+        ):
+            pass
+        messages = [record.getMessage() for record in caplog.records]
+        assert any(
+            "enabled_topics" in m and "naturalisation,family_reunification" in m for m in messages
+        )
+        assert "fallback answer model enabled: deepseek" in messages
+        assert not any("KEY" in m.upper() for m in messages)
+    finally:
+        get_settings.cache_clear()
+
+
+def test_startup_logs_no_fallback_model_line_when_unset(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setenv("WARM_START", "false")
+    monkeypatch.setenv("FALLBACK_ANSWER_MODEL", "")
+    get_settings.cache_clear()
+    try:
+        with (
+            caplog.at_level(logging.INFO, logger="uvicorn.error"),
+            TestClient(create_app()),
+        ):
+            pass
+        messages = [record.getMessage() for record in caplog.records]
+        assert any("enabled_topics" in m for m in messages)
+        assert not any("fallback answer model" in m for m in messages)
+    finally:
+        get_settings.cache_clear()

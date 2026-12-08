@@ -2,14 +2,43 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Native form controls (scrollbars, <select> dropdowns, checkboxes) follow the
+   active theme instead of rendering bright white in dark mode. */
 :root {
-  --background: #f8fafc;
-  --foreground: #0f172a;
+  color-scheme: light;
+  --background: #ffffff;
+  --foreground: #1f1f1f;
 }
 
 .dark {
-  --background: #09090b;
+  color-scheme: dark;
+  --background: #0b0e14;
   --foreground: #f4f4f5;
+}
+
+/* Thin, quiet scrollbars in dark mode (WebKit/Chromium; Firefox uses the
+   standard scrollbar-color/scrollbar-width pair below). */
+.dark {
+  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+  scrollbar-width: thin;
+}
+
+.dark ::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.dark ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 9999px;
+}
+
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.22);
 }
 
 @theme inline {
@@ -17,6 +46,23 @@
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+
+  /* Design system: Bleu de France palette (Google Material 3 inspired) — no purple accents */
+  --color-primary: #1a56db;
+  --color-primary-foreground: #ffffff;
+  --color-accent: #0891b2;
+  --color-ring: #1a56db;
+  --color-primary-50: #e8f0fe;
+  --color-primary-100: #d3e3fd;
+  --color-primary-200: #aecbfa;
+  --color-primary-300: #8ab4f8;
+  --color-primary-400: #669df6;
+  --color-primary-500: #4285f4;
+  --color-primary-600: #1a73e8;
+  --color-primary-700: #1a56db;
+  --color-primary-800: #1e40af;
+  --color-primary-900: #174ea6;
+  --color-primary-950: #0d2b6e;
 }
 
 html {
@@ -27,4 +73,296 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-geist-sans), system-ui, -apple-system, sans-serif;
+}
+
+/* All clickable elements show a pointer; disabled controls show not-allowed */
+button,
+[role="button"] {
+  cursor: pointer;
+}
+button:disabled,
+[role="button"][aria-disabled="true"] {
+  cursor: not-allowed;
+}
+
+/* Visible keyboard focus everywhere (ui-ux-pro-max accessibility checklist) */
+:focus-visible {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 2px;
+}
+
+/* Inside the chat composer the outer bar already shows the focus glow
+   (focus-within ring); inner textarea/select must not add their own square
+   outline. Unlayered so it wins over both the rule above and Tailwind's
+   layered focus:outline-none. */
+.ask-composer :focus-visible {
+  outline: none;
+}
+
+/* Sidebar form boxes (stage select, city picker) show one subtle focus ring
+   (Tailwind focus:ring-*, like the chat composer); the global :focus-visible
+   outline must not stack a second glow on top. Unlayered for the same reason. */
+.pp-field:focus-visible,
+.pp-field :focus-visible {
+  outline: none;
+}
+
+@keyframes fadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* French tricolor atmospheric backdrop                                 */
+/* The upper ~60% of the viewport stays pure crisp white (light) or    */
+/* deep obsidian (dark); a soft luminous glow rises only from the      */
+/* bottom edge behind the composer.                                    */
+/* ------------------------------------------------------------------ */
+
+@keyframes flag-drift-a {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  33% {
+    transform: translate3d(11vw, -8vh, 0) scale(1.22);
+  }
+  66% {
+    transform: translate3d(-8vw, 6vh, 0) scale(0.9);
+  }
+}
+
+@keyframes flag-drift-b {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1.05);
+  }
+  50% {
+    transform: translate3d(-10vw, -9vh, 0) scale(0.88);
+  }
+}
+
+@keyframes flag-drift-c {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(0.95);
+  }
+  40% {
+    transform: translate3d(-11vw, 8vh, 0) scale(1.18);
+  }
+  75% {
+    transform: translate3d(8vw, 9vh, 0) scale(1);
+  }
+}
+
+.flag-backdrop {
+  transition: opacity 0.6s ease;
+}
+
+/* Soft bottom scrim: the only hint of color above the fold, fading out
+   before mid-viewport so thread text stays crisp. Sits on ::after so the
+   blob children and pointer-events-none are untouched. */
+.flag-backdrop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    to top,
+    rgba(147, 197, 253, 0.34) 0%,
+    rgba(191, 219, 254, 0.14) 22%,
+    transparent 46%
+  );
+}
+
+.dark .flag-backdrop::after {
+  background: linear-gradient(
+    to top,
+    rgba(37, 99, 235, 0.22) 0%,
+    rgba(30, 58, 138, 0.1) 22%,
+    transparent 44%
+  );
+}
+
+/* Subtler presence behind an active thread */
+.flag-backdrop[data-active="true"] {
+  opacity: 0.25;
+}
+
+.flag-blob {
+  position: absolute;
+  border-radius: 9999px;
+  pointer-events: none;
+  will-change: transform, filter;
+  transition: filter 0.8s ease;
+}
+
+/* Sky cobalt, bottom-left/center. Unlayered rules override the Tailwind
+   placement utilities set on the blob elements. */
+.flag-blob-a {
+  top: auto;
+  bottom: -11rem;
+  background: radial-gradient(
+    closest-side,
+    rgba(59, 130, 246, 0.26),
+    rgba(96, 165, 250, 0.1) 55%,
+    transparent
+  );
+  filter: blur(80px);
+  animation: flag-drift-a 24s ease-in-out infinite;
+}
+
+/* Luminous sky pearl, bottom-center */
+.flag-blob-b {
+  top: auto;
+  bottom: -12rem;
+  left: calc(50% - 15rem);
+  background: radial-gradient(
+    closest-side,
+    rgba(147, 197, 253, 0.3),
+    rgba(224, 242, 254, 0.12) 55%,
+    transparent
+  );
+  filter: blur(84px);
+  animation: flag-drift-b 26s ease-in-out infinite;
+  animation-delay: -8s;
+}
+
+/* Sky with a whisper of French rose at the edge, bottom-right */
+.flag-blob-c {
+  top: auto;
+  bottom: -11rem;
+  background: radial-gradient(
+    closest-side,
+    rgba(56, 189, 248, 0.2),
+    rgba(244, 63, 94, 0.06) 70%,
+    transparent
+  );
+  filter: blur(76px);
+  animation: flag-drift-c 22s ease-in-out infinite;
+  animation-delay: -15s;
+}
+
+/* Thinking state: accelerate the drift and gently boost the glow so the
+   background feels alive while the model is working */
+.flag-backdrop[data-thinking="true"] .flag-blob {
+  filter: blur(84px) saturate(1.3) brightness(1.1);
+}
+.flag-backdrop[data-thinking="true"] .flag-blob-a {
+  animation-duration: 6s;
+}
+.flag-backdrop[data-thinking="true"] .flag-blob-b {
+  animation-duration: 7s;
+}
+.flag-backdrop[data-thinking="true"] .flag-blob-c {
+  animation-duration: 5s;
+}
+
+.dark .flag-blob-a {
+  background: radial-gradient(
+    closest-side,
+    rgba(59, 130, 246, 0.2),
+    rgba(96, 165, 250, 0.08) 55%,
+    transparent
+  );
+}
+
+.dark .flag-blob-b {
+  background: radial-gradient(closest-side, rgba(14, 165, 233, 0.12), transparent);
+}
+
+.dark .flag-blob-c {
+  background: radial-gradient(
+    closest-side,
+    rgba(56, 189, 248, 0.16),
+    rgba(225, 29, 72, 0.06) 70%,
+    transparent
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Composer: thin animated blue → white → red shimmer border while     */
+/* thinking (data-thinking="true" on the .ask-composer element)        */
+/* ------------------------------------------------------------------ */
+
+@keyframes composer-shimmer {
+  to {
+    background-position: 300% 0;
+  }
+}
+
+.ask-composer {
+  position: relative;
+}
+
+.ask-composer::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: linear-gradient(90deg, #1a56db, #ffffff, #e11d48, #1a56db);
+  background-size: 300% 100%;
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  opacity: 0;
+  transition: opacity 0.45s ease;
+  pointer-events: none;
+}
+
+.ask-composer[data-thinking="true"]::before {
+  opacity: 1;
+  animation: composer-shimmer 2.8s linear infinite;
+}
+
+.ask-composer[data-thinking="true"] {
+  box-shadow:
+    0 4px 24px rgba(15, 23, 42, 0.06),
+    0 0 28px rgba(26, 86, 219, 0.14);
+}
+
+.animate-turn-in {
+  animation: fadeSlideUp 0.24s ease-out both;
+}
+
+/* Respect reduced-motion preferences (ui-ux-pro-max checklist) */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  /* Decorative flag blobs stay alive but barely drift (class specificity beats
+     the `*` rule above, so this carve-out wins under reduced motion). */
+  .flag-blob {
+    animation-duration: 120s !important;
+    animation-iteration-count: infinite !important;
+  }
+
+  .flag-backdrop[data-thinking="true"] .flag-blob-a,
+  .flag-backdrop[data-thinking="true"] .flag-blob-b,
+  .flag-backdrop[data-thinking="true"] .flag-blob-c {
+    animation-duration: 120s !important;
+  }
+
+  .ask-composer[data-thinking="true"]::before {
+    animation: none;
+    opacity: 0.6;
+  }
 }

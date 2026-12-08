@@ -30,13 +30,20 @@ def _payload(vectors: list[list[float]], order: list[int] | None = None) -> dict
 
 
 def _client(
-    handler: Any, delays: list[float] | None = None, max_retries: int = 4
+    handler: Any,
+    delays: list[float] | None = None,
+    max_retries: int = 4,
+    jitter: Any = None,
 ) -> MistralEmbedder:
+    kwargs: dict[str, Any] = {}
+    if jitter is not None:
+        kwargs["jitter"] = jitter
     return MistralEmbedder(
         API_KEY,
         http=httpx2.Client(transport=httpx2.MockTransport(handler)),
         sleep=(delays if delays is not None else []).append,
         max_retries=max_retries,
+        **kwargs,
     )
 
 
@@ -80,8 +87,42 @@ def test_transient_errors_are_retried_with_backoff(status: int) -> None:
         return responses.pop(0) if responses else httpx2.Response(200, json=_payload([_vector(1)]))
 
     delays: list[float] = []
-    assert _client(handler, delays).embed(["x"]).vectors == [_vector(1)]
+    assert _client(handler, delays, jitter=lambda d: d).embed(["x"]).vectors == [_vector(1)]
     assert delays == [1.0, 3.0]
+
+
+def test_default_backoff_applies_equal_jitter() -> None:
+    responses = [httpx2.Response(503), httpx2.Response(503)]
+
+    def handler(_: httpx2.Request) -> httpx2.Response:
+        return responses.pop(0) if responses else httpx2.Response(200, json=_payload([_vector(1)]))
+
+    delays: list[float] = []
+    assert _client(handler, delays).embed(["x"]).vectors == [_vector(1)]
+    assert len(delays) == 2
+    assert 0.5 <= delays[0] <= 1.0
+    assert 1.0 <= delays[1] <= 2.0
+
+
+def test_transport_timeout_is_retried_and_eventually_raises_embedding_error() -> None:
+    calls = 0
+
+    def handler(_: httpx2.Request) -> httpx2.Response:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise httpx2.ReadTimeout("timed out")
+        return httpx2.Response(200, json=_payload([_vector(1)]))
+
+    delays: list[float] = []
+    assert _client(handler, delays, jitter=lambda d: d).embed(["x"]).vectors == [_vector(1)]
+    assert delays == [1.0]
+
+    def always_timeout(_: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ConnectError("connection reset")
+
+    with pytest.raises(EmbeddingError, match="ConnectError"):
+        _client(always_timeout, [], max_retries=1, jitter=lambda d: d).embed(["x"])
 
 
 def test_persistent_rate_limit_fails_after_the_retries() -> None:
@@ -90,7 +131,7 @@ def test_persistent_rate_limit_fails_after_the_retries() -> None:
 
     delays: list[float] = []
     with pytest.raises(EmbeddingError, match="HTTP 429"):
-        _client(handler, delays, max_retries=2).embed(["x"])
+        _client(handler, delays, max_retries=2, jitter=lambda d: d).embed(["x"])
     assert delays == [1.0, 2.0]
 
 

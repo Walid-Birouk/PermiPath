@@ -1,8 +1,8 @@
 """Embedding of stored chunks: fills `chunks.embedding` where it is NULL (new chunks, and chunks
 whose content changed, since `ingestion.store` resets the embedding on modification).
 
-Input text = title + blank line + text, the same fields as the lexical index (`tsv`) and the
-`content_hash`, so an embedding is reset exactly when its input changes.
+Input text = title + optional search_context + text, matching the lexical index (`tsv`), so an
+embedding is reset whenever `content_hash` changes or `contextualize` refreshes `search_context`.
 
 Each batch is committed on its own: an interrupted run keeps the embeddings already written and
 the next run continues with the remaining chunks. A vector is written only if the chunk's
@@ -40,19 +40,22 @@ class EmbedReport:
     """Chunks whose content changed between read and write (left NULL for the next run)."""
 
 
-def embedding_input(title: str, text: str) -> str:
+def embedding_input(title: str, text: str, search_context: str | None = None) -> str:
+    cleaned = search_context.strip() if search_context else ""
+    if cleaned:
+        return f"{title}\n\n{cleaned}\n\n{text}"
     return f"{title}\n\n{text}"
 
 
 def pending_chunks(session: Session, limit: int | None = None) -> list[PendingChunk]:
     query = (
-        select(Chunk.id, Chunk.content_hash, Chunk.title, Chunk.text)
+        select(Chunk.id, Chunk.content_hash, Chunk.title, Chunk.search_context, Chunk.text)
         .where(Chunk.embedding.is_(None))
         .order_by(Chunk.id)
         .limit(limit)
     )
     return [
-        PendingChunk(r.id, r.content_hash, embedding_input(r.title, r.text))
+        PendingChunk(r.id, r.content_hash, embedding_input(r.title, r.text, r.search_context))
         for r in session.execute(query)
     ]
 

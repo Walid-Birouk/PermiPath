@@ -44,6 +44,21 @@ def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     if args.command == "embed":
         return _embed(args.dry_run, args.limit)
+    if args.command == "contextualize":
+        return _contextualize(args.dry_run, args.limit, args.force, args.workers)
+    if args.command == "refresh-bm25":
+        return _refresh_bm25()
+    if args.command == "check-drift":
+        return _check_drift(
+            out=args.out,
+            md_out=args.md_out,
+            since_hours=args.since_hours,
+            skip_db=args.skip_db,
+            skip_smic=args.skip_smic,
+            fail_on_drift=args.fail_on_drift,
+        )
+    if args.command == "import-tension":
+        return _import_tension(args.csv_path, args.arrete_date, args.dry_run)
     selected = set(SOURCES) if args.all else {args.source}
     try:
         manifest = load_manifest(args.manifest)
@@ -110,6 +125,37 @@ def _parser() -> argparse.ArgumentParser:
     embed = sub.add_parser("embed", help="embed stored chunks that have no embedding")
     embed.add_argument("--dry-run", action="store_true", help="count only, no API call")
     embed.add_argument("--limit", type=int, default=None, help="embed at most N chunks")
+    ctx = sub.add_parser(
+        "contextualize",
+        help="generate search_context prefixes for chunks missing or outdated",
+    )
+    ctx.add_argument("--dry-run", action="store_true", help="count and estimate tokens only")
+    ctx.add_argument("--limit", type=int, default=None, help="contextualize at most N chunks")
+    ctx.add_argument("--force", action="store_true", help="regenerate all chunks")
+    ctx.add_argument("--workers", type=int, default=4, help="concurrent API requests")
+    sub.add_parser("refresh-bm25", help="rebuild chunk_terms, term_idf, and doc_stats")
+    drift = sub.add_parser("check-drift", help="check rules.yaml and live SMIC for drift")
+    drift.add_argument("--out", type=Path, default=None, help="write JSON report to path")
+    drift.add_argument("--md-out", type=Path, default=None, help="write Markdown summary to path")
+    drift.add_argument("--since-hours", type=int, default=24, help="changelog lookback in hours")
+    drift.add_argument("--skip-db", action="store_true", help="skip database rule-drift checks")
+    drift.add_argument("--skip-smic", action="store_true", help="skip live Publicodes SMIC check")
+    drift.add_argument(
+        "--fail-on-drift",
+        action="store_true",
+        help="exit with code 3 when drift alerts require human review",
+    )
+    tension = sub.add_parser(
+        "import-tension", help="import regional métiers en tension CSV into Postgres"
+    )
+    tension.add_argument("csv_path", type=Path, help="path to official CSV file")
+    tension.add_argument(
+        "--arrete-date",
+        type=date.fromisoformat,
+        default=date(2025, 5, 21),
+        help="date of the arrêté (default: 2025-05-21)",
+    )
+    tension.add_argument("--dry-run", action="store_true", help="parse and count only, no DB write")
     return parser
 
 
@@ -138,6 +184,7 @@ def _print_result(result: LoadResult) -> None:
 
 
 def _sync(results: list[LoadResult]) -> None:
+    from sqlalchemy import text
     from sqlalchemy.orm import Session
 
     from app.config import get_settings
@@ -148,6 +195,7 @@ def _sync(results: list[LoadResult]) -> None:
     now = datetime.now(UTC)
     try:
         with Session(engine) as session, session.begin():
+            changed = False
             for result in results:
                 plan = sync(
                     session,
@@ -156,8 +204,12 @@ def _sync(results: list[LoadResult]) -> None:
                     now,
                     complete_source_types=[result.source_type] if result.complete else [],
                 )
+                if plan.changes:
+                    changed = True
                 counts = Counter(c.change_type for c in plan.changes)
                 print(f"[{result.source_type}] synced: {dict(counts) or 'no changes'}")
+            if changed:
+                session.execute(text("SELECT refresh_bm25_stats()"))
     finally:
         engine.dispose()
 
@@ -230,6 +282,159 @@ def _embed(dry_run: bool, limit: int | None) -> int:
             f"[embed] {embedder.model}: {report.chunks} chunks, {report.requests} requests, "
             f"{report.prompt_tokens} prompt tokens, {report.skipped} skipped (changed meanwhile)"
         )
+        return EXIT_OK
+    finally:
+        engine.dispose()
+
+
+def _check_drift(
+    *,
+    out: Path | None,
+    md_out: Path | None,
+    since_hours: int,
+    skip_db: bool,
+    skip_smic: bool,
+    fail_on_drift: bool,
+) -> int:
+    import json
+
+    from sqlalchemy.orm import Session
+
+    from app.config import get_settings
+    from db.session import make_engine
+    from ingestion.drift import render_drift_markdown, run_drift_check
+    from tools.salary import PublicodesClient
+
+    publicodes = None if skip_smic else PublicodesClient()
+    engine = None if skip_db else make_engine(get_settings().database_url)
+    try:
+        if engine is not None:
+            with Session(engine) as session:
+                report = run_drift_check(
+                    session=session, publicodes=publicodes, since_hours=since_hours
+                )
+        else:
+            report = run_drift_check(session=None, publicodes=publicodes, since_hours=since_hours)
+    finally:
+        if engine is not None:
+            engine.dispose()
+
+    markdown = render_drift_markdown(report)
+    if out is not None:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(report.to_dict(), indent=2, ensure_ascii=False), encoding="utf-8")
+    if md_out is not None:
+        md_out.parent.mkdir(parents=True, exist_ok=True)
+        md_out.write_text(markdown, encoding="utf-8")
+
+    print(
+        f"[drift] needs_review={report.needs_review}, "
+        f"rule_alerts={len(report.rule_alerts)}, "
+        f"smic_alert={report.smic_alert is not None}, "
+        f"live_smic={report.live_smic_monthly_eur}"
+    )
+    if report.errors:
+        for err in report.errors:
+            print(f"  error: {err}", file=sys.stderr)
+    if fail_on_drift and report.needs_review:
+        return 3
+    return EXIT_SOURCE_ERROR if report.errors else EXIT_OK
+
+
+def _import_tension(csv_path: Path, arrete_date: date, dry_run: bool) -> int:
+    from app.config import get_settings
+    from db.session import make_engine
+    from tools.tension import parse_tension_csv, upsert_tension_records
+
+    try:
+        records = parse_tension_csv(csv_path)
+    except OSError as exc:
+        print(f"Config error: tension CSV {csv_path}: {exc}", file=sys.stderr)
+        return EXIT_CONFIG_ERROR
+    if dry_run:
+        print(f"[tension] dry run: {len(records)} valid rows parsed from {csv_path}")
+        return EXIT_OK
+    engine = make_engine(get_settings().database_url)
+    try:
+        count = upsert_tension_records(engine, records)
+    finally:
+        engine.dispose()
+    print(f"[tension] upserted {count} rows (arrêté {arrete_date.isoformat()})")
+    return EXIT_OK
+
+
+def _contextualize(dry_run: bool, limit: int | None, force: bool, workers: int) -> int:
+    from app.config import get_settings
+    from db.session import make_engine
+    from ingestion.contextualize import (
+        ContextError,
+        ContextReport,
+        MistralContextGenerator,
+        contextualize_chunks,
+    )
+
+    settings = get_settings()
+    engine = make_engine(settings.database_url)
+    try:
+        if dry_run:
+            report = contextualize_chunks(engine, None, dry_run=True, limit=limit, force=force)
+            print(
+                f"[contextualize] dry run: {report.chunks} chunks, "
+                f"~{report.estimated_prompt_tokens} prompt tokens"
+            )
+            return EXIT_OK
+        if settings.mistral_api_key is None:
+            print("Config error: MISTRAL_API_KEY is not set in .env", file=sys.stderr)
+            return EXIT_CONFIG_ERROR
+
+        def progress(rep: ContextReport) -> None:
+            if rep.requests % 50 == 0:
+                print(
+                    f"  {rep.chunks} chunks contextualized, "
+                    f"{rep.prompt_tokens} in / {rep.completion_tokens} out tokens",
+                    flush=True,
+                )
+
+        with MistralContextGenerator(
+            settings.mistral_api_key.get_secret_value(), model=settings.context_model
+        ) as gen:
+            try:
+                report = contextualize_chunks(
+                    engine,
+                    gen,
+                    limit=limit,
+                    force=force,
+                    workers=workers,
+                    on_progress=progress,
+                )
+            except ContextError as exc:
+                print(f"FAILED: {exc}", file=sys.stderr)
+                return EXIT_SOURCE_ERROR
+        print(
+            f"[contextualize] {gen.model}: {report.chunks} chunks, {report.requests} requests, "
+            f"{report.prompt_tokens} prompt / {report.completion_tokens} completion tokens, "
+            f"{report.skipped} skipped"
+        )
+        return EXIT_OK
+    finally:
+        engine.dispose()
+
+
+def _refresh_bm25() -> int:
+    from sqlalchemy import text
+    from sqlalchemy.orm import Session
+
+    from app.config import get_settings
+    from db.session import make_engine
+
+    engine = make_engine(get_settings().database_url)
+    try:
+        with Session(engine) as session, session.begin():
+            session.execute(text("SELECT refresh_bm25_stats()"))
+            row = session.execute(
+                text("SELECT d.n_docs, d.avg_len, (SELECT count(*) FROM term_idf) FROM doc_stats d")
+            ).one()
+        print(f"[bm25] n_docs={row[0]}, avg_len={row[1]:.2f}, term_idf={row[2]}")
         return EXIT_OK
     finally:
         engine.dispose()

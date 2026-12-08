@@ -14,10 +14,15 @@ from pathlib import Path
 from typing import Any
 
 from evals import REPO_ROOT
+from evals.golden_set import load_golden_set, set_path
+from ingestion.rules import load_rules_file
 
 RESULTS_DIR = REPO_ROOT / "evals" / "results"
 DEFAULT_OUT = REPO_ROOT / "frontend" / "src" / "app" / "metrics" / "data.json"
 EXPORT_SCHEMA = "permipath.public-metrics.v1"
+CHUNKS_FALLBACK_REPORT = "current/2026-12-06-vector.json"
+"""Sibling report holding the corpus chunk count when a retrieval report does not embed it
+(the hybrid-precedence report records its pipeline config only, not the corpus)."""
 
 
 @dataclass(frozen=True)
@@ -33,73 +38,30 @@ class Milestone:
 
 RETRIEVAL_MILESTONES: tuple[Milestone, ...] = (
     Milestone(
-        id="baseline-sp",
-        step="Step 3",
-        label_fr="Baseline Service-Public pré-vectorisé (bge-m3)",
-        label_en="Pre-vectorised Service-Public baseline (bge-m3)",
-        report="step-3/2026-11-27-baseline-sp.json",
-    ),
-    Milestone(
-        id="vector",
-        step="Step 3",
-        label_fr="Index PermiPath vectoriel (mistral-embed)",
-        label_en="PermiPath vector index (mistral-embed)",
-        report="step-3/2026-11-27-vector.json",
-    ),
-    Milestone(
-        id="hybrid-precedence",
-        step="Step 4",
-        label_fr="Hybride FTS + vecteur + préséance algérienne",
-        label_en="Hybrid FTS + vector + Algerian precedence",
-        report="step-4/2026-11-27-hybrid-precedence.json",
-    ),
-    Milestone(
-        id="hybrid-precedence-div",
-        step="Step 6",
-        label_fr="Hybride + préséance + plafond par source + jurisprudence",
-        label_en="Hybrid + precedence + per-source cap + case law",
-        report="step-6/2026-11-29-hybrid-precedence-div.json",
+        id="v2-hybrid-precedence-current",
+        step="Production",
+        label_fr="Hybride FTS + vecteur + préséance + diversité (golden_v2 · 50 questions)",
+        label_en="Hybrid FTS + vector + precedence + diversity (golden_v2 · 50 items)",
+        report="current/2026-12-06-v2-hybrid-precedence.json",
         production=True,
     ),
 )
 
 AGENT_MILESTONES: tuple[Milestone, ...] = (
     Milestone(
-        id="small-v4-high",
-        step="Step 6",
-        label_fr="mistral-small-2603 (prompt v4, baseline jugée)",
-        label_en="mistral-small-2603 (prompt v4, judged baseline)",
-        report="step-6/2026-11-28-agent-judge.json",
-    ),
-    Milestone(
-        id="small-v5-low",
-        step="Step 6",
-        label_fr="mistral-small-2603 (prompt v5, juge low)",
-        label_en="mistral-small-2603 (prompt v5, judge low)",
-        report="step-6/2026-11-29-agent-v5-judge.json",
-    ),
-    Milestone(
-        id="deepseek-v5-low",
-        step="Step 6",
-        label_fr="deepseek-chat (prompt v5, comparaison hors prod)",
-        label_en="deepseek-chat (prompt v5, eval-only comparison)",
-        report="step-6/2026-11-29-agent-v5-deepseek-judge.json",
-        eval_only=True,
-    ),
-    Milestone(
-        id="medium-v5-div",
-        step="Step 6",
-        label_fr="mistral-medium-2604 (prompt v5 + diversité + jurisprudence)",
-        label_en="mistral-medium-2604 (prompt v5 + diversity + case law)",
-        report="step-6/2026-11-29-agent-v5-medium-div-judge.json",
-    ),
-    Milestone(
-        id="medium-v5-rules",
-        step="Step 6",
-        label_fr="mistral-medium-2604 (prompt v5 + diversité + matching règles)",
-        label_en="mistral-medium-2604 (prompt v5 + diversity + rules matching)",
-        report="step-6/2026-11-29-agent-v5-rules-judge.json",
+        id="v2-agent-current",
+        step="Production",
+        label_fr="Agent bout en bout (answer.md · golden_v2 50 questions)",
+        label_en="End-to-end agent (answer.md · golden_v2 50 items)",
+        report="current/2026-12-06-v2-agent-judge.json",
         production=True,
+    ),
+    Milestone(
+        id="v1-agent-current",
+        step="Reference",
+        label_fr="deepseek-v4-1-flash-1017 (API Mistral UE · answer.md · golden v1 33 questions)",
+        label_en="deepseek-v4-1-flash-1017 (Mistral EU API · answer.md · golden v1 33 items)",
+        report="current/2026-12-06-agent-deepseek-flash-judge.json",
     ),
 )
 
@@ -112,9 +74,31 @@ def _round1(value: Any) -> float | None:
     return None if value is None else round(float(value), 1)
 
 
+def _report_chunks(data: dict[str, Any]) -> int | None:
+    """Chunk count of the corpus a report ran on, wherever the report stores it."""
+    for section in ("corpus", "index", "pipeline"):
+        value = data.get(section, {}).get("chunks")
+        if value is not None:
+            return int(value)
+    return None
+
+
+def _fallback_chunks(results_dir: Path) -> int | None:
+    """Chunks from the sibling vector baseline report (same corpus snapshot), so a retrieval
+    run never exports `chunks: null` while the baseline report exists in `current/`."""
+    try:
+        data = json.loads((results_dir / CHUNKS_FALLBACK_REPORT).read_text(encoding="utf-8"))
+    except OSError:
+        return None
+    return _report_chunks(data)
+
+
 def load_retrieval(milestone: Milestone, results_dir: Path) -> dict[str, Any]:
     data = json.loads((results_dir / milestone.report).read_text(encoding="utf-8"))
     summary = data["summary"]
+    chunks = _report_chunks(data)
+    if chunks is None:
+        chunks = _fallback_chunks(results_dir)
     return {
         "id": milestone.id,
         "step": milestone.step,
@@ -125,12 +109,14 @@ def load_retrieval(milestone: Milestone, results_dir: Path) -> dict[str, Any]:
         "production": milestone.production,
         "items": int(summary["items"]),
         "items_scored": int(summary["items_scored"]),
+        "chunks": chunks,
         "recall_at_5": _round3(summary["recall@5"]),
         "recall_at_10": _round3(summary["recall@10"]),
         "mrr": _round3(summary["mrr"]),
         "right_source_wins": _round3(summary["right_source_wins"]),
         "latency_ms_p50": _round1(summary["latency_ms_p50"]),
         "latency_ms_p95": _round1(summary["latency_ms_p95"]),
+        "by_category": summary.get("by_category"),
     }
 
 
@@ -142,6 +128,7 @@ def load_agent(milestone: Milestone, results_dir: Path) -> dict[str, Any]:
     supported = sum(int(i.get("sentences_supported", 0)) for i in items)
     unsupported = sum(int(i.get("sentences_unsupported", 0)) for i in items)
     judge_tokens = summary.get("judge_tokens") or {}
+    tokens = summary.get("tokens") or {}
     return {
         "id": milestone.id,
         "step": milestone.step,
@@ -155,10 +142,14 @@ def load_agent(milestone: Milestone, results_dir: Path) -> dict[str, Any]:
         "prompt": agent.get("prompt"),
         "judge_model": agent.get("judge_model"),
         "items": int(summary["items"]),
+        "prompt_tokens": int(tokens.get("prompt_tokens", 0)),
+        "completion_tokens": int(tokens.get("completion_tokens", 0)),
+        "embedding_tokens": int(tokens.get("embedding_tokens", 0)),
         "behaviour_accuracy": _round3(summary["behaviour_accuracy"]),
         "expected_source_cited": _round3(summary["expected_source_cited"]),
         "citation_precision": _round3(summary["citation_precision"]),
         "key_fact_figure_recall": _round3(summary["key_fact_figure_recall"]),
+        "follow_up_voice": _round3(summary.get("follow_up_voice")),
         "items_citing_rules": int(summary.get("items_citing_rules", 0)),
         "removed_sentence_rate": _round3(summary["removed_sentence_rate"]),
         "faithfulness": _round3(summary.get("faithfulness")),
@@ -169,6 +160,41 @@ def load_agent(milestone: Milestone, results_dir: Path) -> dict[str, Any]:
         "latency_ms_p50": _round1(summary["latency_ms_p50"]),
         "latency_ms_p95": _round1(summary["latency_ms_p95"]),
         "judge_completion_tokens": int(judge_tokens.get("judge_completion_tokens", 0)),
+        "by_category": summary.get("by_category"),
+    }
+
+
+def _existing(milestones: tuple[Milestone, ...], results_dir: Path) -> list[Milestone]:
+    """Milestones whose report exists; missing ones are skipped (e.g. a run still pending)."""
+    kept = []
+    for m in milestones:
+        if (results_dir / m.report).is_file():
+            kept.append(m)
+        else:
+            print(f"warning: report not found, skipping milestone {m.id}: {m.report}")
+    return kept
+
+
+def _corpus(results_dir: Path, retrieval: list[dict[str, Any]]) -> dict[str, Any]:
+    """Corpus-level counts, derived from the checked-in sources (no DB, no live API).
+
+    `chunks` comes from the retrieval runs (each already falling back to the vector baseline
+    report), `verified_rules` from `sources/rules.yaml`, and the verified-item counts from the
+    golden sets themselves.
+    """
+    rules = load_rules_file()
+    v1 = load_golden_set(set_path("golden"))
+    v2 = load_golden_set(set_path("golden_v2"))
+    chunks = next((run["chunks"] for run in retrieval if run["chunks"] is not None), None)
+    if chunks is None:
+        chunks = _fallback_chunks(results_dir)
+    return {
+        "chunks": chunks,
+        "verified_rules": sum(
+            1 for r in rules.rules if r.verified_by is not None and r.verified_at is not None
+        ),
+        "v1_verified_items": sum(1 for i in v1.items if i.verified),
+        "v2_verified_items": sum(1 for i in v2.items if i.verified),
     }
 
 
@@ -177,11 +203,14 @@ def build_snapshot(
     retrieval_milestones: tuple[Milestone, ...] = RETRIEVAL_MILESTONES,
     agent_milestones: tuple[Milestone, ...] = AGENT_MILESTONES,
 ) -> dict[str, Any]:
-    retrieval = [load_retrieval(m, results_dir) for m in retrieval_milestones]
-    agent = [load_agent(m, results_dir) for m in agent_milestones]
+    retrieval = [
+        load_retrieval(m, results_dir) for m in _existing(retrieval_milestones, results_dir)
+    ]
+    agent = [load_agent(m, results_dir) for m in _existing(agent_milestones, results_dir)]
     return {
         "schema": EXPORT_SCHEMA,
-        "golden_set": {"name": "golden", "version": 1, "verified_items": 32},
+        "golden_set": {"name": "golden_v2", "version": 2, "verified_items": 50},
+        "corpus": _corpus(results_dir, retrieval),
         "retrieval": retrieval,
         "agent": agent,
     }

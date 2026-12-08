@@ -3,7 +3,10 @@
     route ──out of scope──▶ refuse
       │  ──handoff───────▶ handoff
       ▼
-    clarify ─▶ eligibility ─▶ retrieve ──nothing found──▶ abstain
+    clarify ──vague renewal, permit type unknown──▶ orient
+      │
+      ▼
+    eligibility ─▶ retrieve ──nothing found──▶ abstain
                   │
                   ▼
                 answer ─▶ check_citations ──no supported sentence──▶ abstain
@@ -18,50 +21,332 @@ fakes. `eligibility` looks up verified rows of the rules table (build step 5); t
 them like sources. Every response carries the "not legal advice" notice.
 """
 
+import logging
+import re
+from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import date
-from typing import Any, Literal, Protocol, TypedDict
+from typing import Any, Literal, Protocol, TypedDict, cast
 
 from langgraph.graph import END, START, StateGraph
 
+from app.locations import (
+    LocationSearcher,
+    ResolvedLocation,
+    match_region_in_text,
+    resolve_location_text,
+)
 from guardrails import texts
-from guardrails.nationality import detect_nationality
+from guardrails.nationality import detect_nationality, detect_regime, detect_unindexed_iso
+from guardrails.pii import scrub_pii
 from guardrails.scope import ScopeDecision, classify
+from ingestion.annuaire.client import LocalOffice
 from rag.abstain import abstain_reason
-from rag.answer import Answerer, DraftAnswer
-from rag.citations import CheckedAnswer, check
+from rag.answer import MISSING_CONTEXT_KEYS, Answerer, DraftAnswer
+from rag.citations import AnswerSentence, CheckedAnswer, check
+from rag.extract import IntentExtractor
 from rag.faithfulness import citable_texts
 from rag.jev_router import JevRouting, classify_routing_sync
 from rag.jev_router import enabled as jev_enabled
+from rag.local_office import LocalOfficeLookup, office_to_dict
+from rag.precedence import Topic, get_regime, regime_for_iso, regime_governs_domain
 from rag.retrieval import RetrievedChunk
-from rag.rules import RuleRow
+from rag.rules import RuleRow, RulesLookup, scoped_lookup
 from rag.search import Retriever, SearchResult, search
 from rag.tracing import NOOP, Tracer, text
+from tools.employer import EmployerLookupInput
+from tools.runtime import ToolFact, ToolOutput
+from tools.salary import SalaryThresholdInput
+from tools.tension import JobTensionInput, _normalize_label
 
 Kind = Literal["answer", "refuse", "handoff", "abstain"]
-Nationality = Literal["algerian", "other", "unknown"]
+Nationality = Literal["algerian", "tunisian", "moroccan", "other", "unknown"]
+MissingContext = Literal["nationality", "permit_type", "city"]
+
+log = logging.getLogger(__name__)
+
+# Fixed display order: the most decisive variable first (prompt priority: permit type,
+# then nationality, then city).
+_MISSING_CONTEXT_ORDER: tuple[MissingContext, ...] = ("permit_type", "nationality", "city")
+
+_NATIONALITY_REGIME: dict[Nationality, str] = {
+    "algerian": "algerian_1968",
+    "tunisian": "tunisian_1988",
+    "moroccan": "moroccan_1987",
+}
+"""Explicit `nationality` request field -> regime id from `sources/regimes.yaml`."""
+
+_REGIME_NATIONALITY: dict[str, Nationality] = {v: k for k, v in _NATIONALITY_REGIME.items()}
+
+# Deterministic guard: job/tension intent is only merged when the CURRENT question is
+# job-related. Prevents a job mention in the conversation history (previous turn) from
+# re-firing the tension tool on an unrelated follow-up question.
+_JOB_INTENT_HINT_RE = re.compile(
+    r"m[ée]tier|boulot|poste|emploi|tension|rome|\bjob|\bwork|offer|hire",
+    re.IGNORECASE,
+)
+_LIST_INTENT_RE = re.compile(
+    r"liste|tous les|quels sont les|quel sont les|recense|lister|\ball (jobs|occupations)\b",
+    re.IGNORECASE,
+)
+
+# Vague renewal questions ("comment renouveler mon titre ?") route to the `orient` node, which
+# answers with the general principle and one follow-up question instead of dumping every
+# permit-type procedure at once.
+_RENEWAL_INTENT_RE = re.compile(
+    r"renouvel|prolong|extend|renew|\bextend\b|\bprolongation\b",
+    re.IGNORECASE,
+)
+
+_STAGE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("renewing", re.compile(r"renouvel|prolong|\brenew|\bextend\b|prolongation", re.IGNORECASE)),
+    (
+        "job_offer",
+        re.compile(
+            r"offre d'emploi|promesse d'embauche|\bembauche|\bhire|job offer|\bcdi\b|\bcdd\b|"
+            r"changement de statut|change of status|nouvel employeur|\brecrut",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "working",
+        re.compile(
+            r"travail\w* (en|pendant)|\btravaille|\bworking\b|heures de travail|mi-temps|"
+            r"employeur actuel|contrat de travail en cours",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "finishing",
+        re.compile(
+            r"fini(s)? (mes|ses) [ée]tudes|dipl[ôo]m|diploma|graduat|recherche d'emploi|"
+            r"cherche un emploi|looking for a job|cr[ée]ation d'entreprise|job[- ]search",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "arriving",
+        re.compile(
+            r"\barriv|visa de long s[ée]jour|\bvalid(er|ation)\b|premi[èe]re (demande|entr[éee])",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "settling",
+        re.compile(
+            r"\b10 ans\b|\bdix ans\b|longue dur[ée]e|carte de r[ée]sident|10-year",
+            re.IGNORECASE,
+        ),
+    ),
+)
+"""Deterministic journey-stage fallback when the LLM extractor is disabled or missed it.
+Checked in order: a renewal mention wins over a job-offer mention (a renewal question that
+also names the current employer is still a renewal)."""
+
+
+def _detect_stage(*texts: str) -> str | None:
+    blob = " ".join(t for t in texts if t)
+    for value, pattern in _STAGE_PATTERNS:
+        if pattern.search(blob):
+            return value
+    return None
+
+
+_PERMIT_TYPE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("student", re.compile(r"\b(étudiant|etudiant|student)\b", re.IGNORECASE)),
+    ("employee", re.compile(r"\b(salari[ée]|employee|worker)\b", re.IGNORECASE)),
+    ("pluriannual", re.compile(r"pluriannuel|pluri-annuel|pluriannual|multi-year", re.IGNORECASE)),
+    ("visitor", re.compile(r"\bvisiteur\b|\bvisitor\b", re.IGNORECASE)),
+    ("private_family", re.compile(r"vie priv[ée]e et familiale|private and family", re.IGNORECASE)),
+    ("receipt", re.compile(r"r[ée]c[ée]piss[ée]\b|\breceipt\b", re.IGNORECASE)),
+)
+
+_ORIENT_QUERY: dict[Literal["fr", "en"], str] = {
+    "fr": "renouvellement d'un titre de séjour : procédure générale selon le type de carte",
+    "en": "renewing a residence permit: general procedure depending on the permit type",
+}
+
+_ORIENT_SENTENCES: dict[Literal["fr", "en"], tuple[str, ...]] = {
+    "fr": (
+        "La procédure de renouvellement dépend du type de titre de séjour que vous détenez : "
+        "étudiant, salarié ou pluriannuel.",
+        "Les démarches, les délais et les documents demandés ne sont pas les mêmes selon le "
+        "type de carte.",
+    ),
+    "en": (
+        "The renewal procedure depends on the type of residence permit you hold: student, "
+        "employee or multi-year.",
+        "The steps, deadlines and required documents differ depending on the permit type.",
+    ),
+}
+
+_ORIENT_QUESTION: dict[Literal["fr", "en"], str] = {
+    "fr": "Quel type de titre de séjour détenez-vous : étudiant, salarié ou pluriannuel ?",
+    "en": "What type of residence permit do you hold: student, employee or multi-year?",
+}
+
+
+def _detect_permit_type(*texts: str) -> str | None:
+    """Deterministic permit-type fallback when the LLM extractor is disabled or missed it."""
+    blob = " ".join(t for t in texts if t)
+    for value, pattern in _PERMIT_TYPE_PATTERNS:
+        if pattern.search(blob):
+            return value
+    return None
+
+
+_CIVIL_STATUS_DOMAIN_RE = re.compile(
+    r"naturalisation|nationalit[ée] fran[çc]aise|acquisition de la nationalit[ée]",
+    re.IGNORECASE,
+)
+
+
+def _detect_domain(*texts: str) -> str | None:
+    """Deterministic domain fallback: civil_status markers only. The bilateral/EU regimes
+    govern immigration and labor, so civil_status is the only domain that changes which
+    regime governs (and it must not trigger the `settling` stage boost on residence cards)."""
+    blob = " ".join(t for t in texts if t)
+    if _CIVIL_STATUS_DOMAIN_RE.search(blob):
+        return "civil_status"
+    return None
+
+
+_NEXT_QUESTION_CLARIFY: dict[Literal["fr", "en"], str] = {
+    "fr": (
+        "Pouvez-vous préciser ce que vous cherchez exactement (type de poste, salaire, "
+        "nationalité) ? Je vous orienterai alors vers la source officielle adaptée."
+    ),
+    "en": (
+        "Could you clarify what you are looking for (type of job, salary, nationality)? "
+        "I will then point you to the right official source."
+    ),
+}
+
+_NEXT_QUESTION_LOCATION: dict[Literal["fr", "en"], str] = {
+    "fr": (
+        "Dans quelle ville ou quel code postal résidez-vous ? Cela me permet d'afficher votre "
+        "préfecture compétente (adresse, horaires et lien de rendez-vous) et de préciser vos "
+        "prochaines démarches."
+    ),
+    "en": (
+        "Which French city or postal code do you live in? Sharing it lets me show your competent "
+        "prefecture (address, opening hours, and booking link) and tailor your next steps."
+    ),
+}
 
 
 class AskState(TypedDict, total=False):
     # Request
     question: str
     lang: Literal["fr", "en"]
+    fallback_lang: Literal["fr", "en"]
+    lang_detected: bool
     nationality: Nationality
+    nationality_code: str | None
+    regime_id: str
+    domains: tuple[str, ...] | None
+    domain: str | None
+    """Content domain of the question (LLM-extracted, with a civil_status regex fallback);
+    gates treaty regimes via `regime.governed_domains` in `precedence.decide`."""
+    commune_code: str | None
+    salary_gross: float | None
+    salary_period: Literal["monthly", "annual"]
+    salary_cadre: bool
+    employer_query: str | None
+    rome_code: str | None
+    region_code: str | None
+    job_query: str | None
+    tension_mode: Literal["exact_rome", "search_job", "list_region"] | None
+    permit_type: str | None
+    """Residence permit type stated by the user (question or history); drives the orient branch."""
     on: date
+    history: list[tuple[str, str]]
+    stage: str | None
+    """Journey stage from the request (`AskRequest.stage`): softly boosts matching chunks."""
+    search_query_fr: str | None
+    """Standalone French retrieval query from the extractor; overrides the question text sent
+    to the retriever, never the question `precedence.decide` runs on."""
+    intent_topic: str | None
+    """LLM-extracted question topic ("rights" / "procedure"); replaces the regex topic
+    fallback in `precedence.decide` via `search(topic_override=...)`."""
     # Filled by the nodes
     scope: ScopeDecision
     jev: JevRouting | None
     """Jev routing signals; None when the router is disabled or fell back."""
     rules: list[RuleRow]
     search: SearchResult
+    local_office: LocalOffice | None
+    tool_outputs: list[ToolOutput]
+    tools_invoked: list[str]
     draft: DraftAnswer
     checked: CheckedAnswer
     abstain_reason: str
     response: dict[str, Any]
 
 
-class RulesLookup(Protocol):
-    def lookup(self, question: str, algerian: bool) -> list[RuleRow]: ...
+def _retrieval_query(question: str, history: Sequence[tuple[str, str]]) -> str:
+    """Enrich short follow-up questions with the previous turn's question for retrieval."""
+    if not history or len(question) >= 120:
+        return question
+    prev_q = history[-1][0].strip()
+    return f"{prev_q} {question}" if prev_q else question
+
+
+def _missing_context(
+    state: AskState, flagged: Sequence[str] = (), forced: Sequence[str] = ()
+) -> list[str]:
+    """Context variables the UI should offer to collect inline. The state is ground truth for
+    what the user already provided (explicit request fields, extraction, history detection):
+    a variable flagged by the model or the orient branch but already present is never asked
+    for again. `forced` adds candidates regardless of the model (used by the orient branch,
+    where the permit type is missing by construction)."""
+    provided = {
+        "nationality": state.get("nationality", "unknown") != "unknown",
+        "permit_type": bool(state.get("permit_type")),
+        "city": bool(state.get("commune_code")),
+    }
+    wanted = {k for k in (*flagged, *forced) if k in MISSING_CONTEXT_KEYS}
+    return [k for k in _MISSING_CONTEXT_ORDER if k in wanted and not provided[k]]
+
+
+def _group_blocks(
+    sentences: Sequence[tuple[str | None, Literal["prose", "bullet"], dict[str, Any]]],
+) -> list[dict[str, Any]]:
+    """Group consecutive verified sentences with the same (section, style) into UI blocks.
+
+    A section heading is rendered at most once: when the model reuses a heading (typical when
+    a prose sentence and a bullet list share the same title, e.g. "Documents à fournir"),
+    later blocks keep their items and position but drop the duplicate heading.
+    """
+    blocks: list[dict[str, Any]] = []
+    seen_headings: set[str] = set()
+    for section, style, item in sentences:
+        block_style = "list" if style == "bullet" else "prose"
+        heading = section
+        if heading is not None:
+            key = " ".join(heading.split()).casefold()
+            if key in seen_headings:
+                heading = None
+            else:
+                seen_headings.add(key)
+        if blocks and blocks[-1]["heading"] == heading and blocks[-1]["style"] == block_style:
+            blocks[-1]["items"].append(item)
+        else:
+            blocks.append({"heading": heading, "style": block_style, "items": [item]})
+    return blocks
+
+
+class SalaryToolProto(Protocol):
+    def execute(self, params: SalaryThresholdInput) -> ToolOutput | None: ...
+
+
+class EmployerToolProto(Protocol):
+    def execute(self, params: EmployerLookupInput) -> ToolOutput | None: ...
+
+
+class TensionToolProto(Protocol):
+    def execute(self, params: JobTensionInput) -> ToolOutput | None: ...
 
 
 class JevLookup(Protocol):
@@ -94,6 +379,21 @@ class Deps:
     """One typed observation per node (D-021); text recorded only when `tracer.capture`."""
     jev: JevLookup | None = None
     """None: use the default (env-gated) Jev lookup. Inject a fake in tests."""
+    local_office: LocalOfficeLookup | None = None
+    """Optional DINUM API Géo + Annuaire lookup; None disables local prefecture cards."""
+    enabled_topics: frozenset[str] = frozenset()
+    """Optional `OUT_OF_SCOPE` topics unlocked once their official sources are indexed (D-029)."""
+    salary_tool: SalaryToolProto | None = None
+    employer_tool: EmployerToolProto | None = None
+    tension_tool: TensionToolProto | None = None
+    extractor: IntentExtractor | None = None
+    """Optional silent intent extractor; None disables conversational entity extraction."""
+
+    location_searcher: LocationSearcher | None = None
+    """Optional API Géo searcher used to resolve extracted location mentions deterministically."""
+    fallback_answerer: Answerer | None = None
+    """Optional fallback answerer used when the primary one raises (D-033); built only when
+    `FALLBACK_ANSWER_MODEL` is set, so production behaviour is unchanged."""
 
 
 def _notices(state: AskState, *names: str) -> list[str]:
@@ -132,25 +432,141 @@ def _rule_source(rule: RuleRow, number: int, on: date) -> dict[str, Any]:
     }
 
 
+def _tool_source(fact: ToolFact, tool_name: str, number: int, on: date) -> dict[str, Any]:
+    """A cited deterministic tool fact shown as an official API source."""
+    return {
+        "n": number,
+        "ref": f"tool:{tool_name}",
+        "title": fact.source_name,
+        "url": fact.source_url,
+        "source_type": "tool",
+        "authority": "official",
+        "in_force_on": on.isoformat(),
+        "in_force_from": None,
+        "checked_at": fact.fetched_at,
+        "rule": None,
+    }
+
+
+def _collect_tool_facts(outputs: Sequence[ToolOutput]) -> list[ToolFact]:
+    return [fact for out in outputs for fact in out.facts]
+
+
+def _non_office_facts(outputs: Sequence[ToolOutput]) -> list[ToolFact]:
+    """Tool facts that answer a lookup question (salary, employer, job tension), unlike
+    `lookup_local_office` facts, which only name the competent prefecture."""
+    return [fact for out in outputs if out.tool_name != "lookup_local_office" for fact in out.facts]
+
+
+def _tool_fact_fallback(draft: DraftAnswer, tool_facts: Sequence[ToolFact]) -> DraftAnswer:
+    """Minimal grounded answer built from deterministic tool facts (cited as T*), used when the
+    model returns no sentence, or when its sentences are all dropped — so tool data still
+    reaches the user. A model decline is only rescued by facts that answer a lookup question.
+    The result still goes through `check_citations`."""
+    return DraftAnswer(
+        declined=False,
+        sentences=[
+            AnswerSentence(
+                text=f"{fact.label} : {fact.value}.",
+                chunk_ids=(f"tool:{fact.id}",),
+                style="bullet",
+            )
+            for fact in tool_facts[:3]
+        ],
+        prompt_tokens=draft.prompt_tokens,
+        completion_tokens=draft.completion_tokens,
+        model=draft.model,
+        prompt=draft.prompt,
+        prompt_version=draft.prompt_version,
+    )
+
+
+def _office_tool_output(office: LocalOffice) -> ToolOutput:
+    """Project a quarantined, citable `ToolFact` from `LocalOffice` so the LLM can name and
+    cite the competent prefecture when asked, while the full card stays in `local_office`."""
+    source_name = "Annuaire des services publics (DILA)"
+    source_url = (
+        office.service_public_url or office.website_url or "https://lannuaire.service-public.fr/"
+    )
+    fetched_date = (office.fetched_at or "")[:10]
+    fact_value = (
+        f"{office.office_name} (commune {office.commune_name}, code {office.commune_code}, "
+        f"département {office.department})"
+    )
+    return ToolOutput(
+        tool_name="lookup_local_office",
+        card=office_to_dict(office),
+        facts=(
+            ToolFact(
+                id="tool:lookup_local_office:0",
+                label=f"Préfecture compétente ({office.commune_name})",
+                value=fact_value,
+                source_name=source_name,
+                source_url=source_url,
+                fetched_at=fetched_date,
+            ),
+        ),
+        source_name=source_name,
+        source_url=source_url,
+        fetched_at=fetched_date,
+    )
+
+
+def _invoke_answerer(
+    answerer: Answerer,
+    state: AskState,
+    found: SearchResult,
+    history: Sequence[tuple[str, str]],
+    tool_facts: Sequence[ToolFact],
+) -> DraftAnswer:
+    if tool_facts:
+        return answerer.answer(
+            state["question"],
+            state["lang"],
+            found.chunks,
+            found.decision,
+            state.get("rules", []),
+            history,
+            tool_facts,
+        )
+    if history:
+        return answerer.answer(
+            state["question"],
+            state["lang"],
+            found.chunks,
+            found.decision,
+            state.get("rules", []),
+            history,
+        )
+    return answerer.answer(
+        state["question"],
+        state["lang"],
+        found.chunks,
+        found.decision,
+        state.get("rules", []),
+    )
+
+
 def build_graph(deps: Deps) -> Any:
     tracer = deps.tracer
     jev_lookup = deps.jev if deps.jev is not None else _DefaultJevLookup()
 
     def route(state: AskState) -> AskState:
+        scrubbed = scrub_pii(state["question"])
+        raw_history = state.get("history") or []
+        clean_history = [(scrub_pii(q).text, scrub_pii(a).text) for q, a in raw_history[-6:]]
         with tracer.observe(
-            "classify-scope", "guardrail", input=text(tracer, state["question"])
+            "classify-scope", "guardrail", input=text(tracer, scrubbed.text)
         ) as obs:
-            scope = classify(state["question"])
+            scope = classify(scrubbed.text, enabled_topics=deps.enabled_topics)
             # Jev routing: refine handoff only when scope.py already flagged it as handoff
             # via refusal_appeal (regex) and Jev disagrees, or when Jev detects an active
             # personal refusal that regex missed. scope.py remains the source of truth for
             # out_of_scope and injection.
             jev: JevRouting | None = None
             try:
-                jev = jev_lookup.classify(
-                    state["question"],
-                    state.get("previous_question"),  # type: ignore[arg-type]
-                )
+                prev_q = clean_history[-1][0] if clean_history else None
+                jev = jev_lookup.classify(scrubbed.text, prev_q)
             except Exception:
                 jev = None
             if jev is not None and jev.handoff and scope.route == "in_scope":
@@ -165,7 +581,13 @@ def build_graph(deps: Deps) -> Any:
                 # Abstract "what are the appeals?" question (regex over-triggered)
                 # → back to in_scope
                 scope = ScopeDecision("in_scope", None, scope.personal)
-            lang = state.get("lang") or texts.detect_lang(state["question"])
+            explicit_lang = state.get("lang")
+            if explicit_lang:
+                lang: Literal["fr", "en"] = explicit_lang
+                lang_detected = True
+            else:
+                fallback: Literal["fr", "en"] = state.get("fallback_lang", "fr")
+                lang, lang_detected = texts.detect_lang_with_confidence(scrubbed.text, fallback)
             obs.update(
                 output={"route": scope.route, "reason": scope.reason},
                 metadata={
@@ -173,6 +595,9 @@ def build_graph(deps: Deps) -> Any:
                     "reason": scope.reason,
                     "personal": scope.personal,
                     "lang": lang,
+                    "lang_detected": lang_detected,
+                    "pii_redacted": list(scrubbed.redacted),
+                    "history_turns": len(clean_history),
                     "jev_domain": jev.domain if jev else None,
                     "jev_regime": jev.regime if jev else None,
                     "jev_topic": jev.topic if jev else None,
@@ -180,69 +605,431 @@ def build_graph(deps: Deps) -> Any:
                     "jev_handoff_noul": jev.confidences.get("handoff") if jev else None,
                 },
             )
-        return {"scope": scope, "lang": lang, "jev": jev}
+        return {
+            "question": scrubbed.text,
+            "history": clean_history,
+            "scope": scope,
+            "lang": lang,
+            "lang_detected": lang_detected,
+            "jev": jev,
+        }
 
     def after_route(state: AskState) -> str:
-        return {"out_of_scope": "refuse", "handoff": "handoff"}.get(state["scope"].route, "clarify")
+        return {"out_of_scope": "refuse", "handoff": "handoff"}.get(state["scope"].route, "extract")
+
+    def extract_entities(state: AskState) -> AskState:
+        """Silent extraction of explicitly stated facts; explicit `AskRequest` fields always win."""
+        if deps.extractor is None:
+            return {}
+        with tracer.observe("extract-intent", "tool", input=text(tracer, state["question"])) as obs:
+            try:
+                intent = deps.extractor.extract(state["question"], state.get("history") or ())
+            except Exception:
+                intent = None
+            obs.update(
+                metadata={"hit": intent is not None and bool(intent.model_dump(exclude_none=True))}
+            )
+        if intent is None:
+            return {}
+        updates: AskState = {}
+        if state.get("nationality", "unknown") == "unknown" and intent.nationality_iso:
+            iso = intent.nationality_iso.upper()
+            updates["nationality_code"] = iso
+            regime = regime_for_iso(iso)
+            if regime is not None:
+                if not state.get("regime_id"):
+                    updates["regime_id"] = regime.id
+                nat_label = _REGIME_NATIONALITY.get(regime.id)
+                if nat_label is not None:
+                    updates["nationality"] = nat_label
+                else:
+                    # EU/EEA/Swiss: the free-movement regime resolves but has no treaty
+                    # nationality label; the nationality is known, so the Algerian
+                    # disclaimer must not fire.
+                    updates["nationality"] = "other"
+            else:
+                # Known nationality outside the three treaty regimes: not "unknown" anymore,
+                # so the Algerian disclaimer must not fire.
+                updates["nationality"] = "other"
+        # Merge order per field: explicit AskRequest > LLM extraction > deterministic region
+        # fallback (pure lookup, only fills what the LLM left null).
+        # Merge order: explicit AskRequest > LLM extraction > deterministic region fallback.
+        # The fallback also applies when the LLM-extracted location fails to resolve (e.g. the
+        # LLM heard "ma région" while the question text names "Île-de-France").
+        resolved: ResolvedLocation | None = None
+        if "commune_code" not in state and "region_code" not in state:
+            if intent.location_query and deps.location_searcher is not None:
+                resolved = resolve_location_text(intent.location_query, deps.location_searcher)
+            if resolved is None:
+                history = state.get("history") or ()
+                prev_q = history[-1][0] if history else ""
+                region_fallback = match_region_in_text(f"{state['question']} {prev_q}")
+                if region_fallback is not None:
+                    if deps.location_searcher is not None:
+                        resolved = resolve_location_text(region_fallback[1], deps.location_searcher)
+                    else:
+                        resolved = ResolvedLocation(
+                            commune_code=None,
+                            department=None,
+                            region_code=region_fallback[0],
+                            region_name=region_fallback[1],
+                        )
+            if resolved is not None:
+                if resolved.commune_code:
+                    updates["commune_code"] = resolved.commune_code
+                if resolved.region_code:
+                    updates["region_code"] = resolved.region_code
+        if state.get("salary_gross") is None and intent.salary_gross is not None:
+            updates["salary_gross"] = intent.salary_gross
+            updates["salary_period"] = intent.salary_period or "annual"
+            if intent.salary_cadre is not None:
+                updates["salary_cadre"] = intent.salary_cadre
+        if not state.get("employer_query") and intent.employer_query:
+            updates["employer_query"] = intent.employer_query
+        if not state.get("permit_type") and intent.permit_type:
+            updates["permit_type"] = intent.permit_type
+        if intent.search_query_fr:
+            updates["search_query_fr"] = intent.search_query_fr.strip()
+        if intent.intent_topic is not None:
+            updates["intent_topic"] = intent.intent_topic
+        if not state.get("domain") and intent.domain:
+            updates["domain"] = intent.domain
+        if not state.get("stage") and intent.journey_stage:
+            updates["stage"] = intent.journey_stage
+        question_norm = _normalize_label(state["question"])
+        job_in_question = bool(
+            _JOB_INTENT_HINT_RE.search(state["question"])
+            or (intent.job_query and _normalize_label(intent.job_query) in question_norm)
+        )
+        if not state.get("rome_code") and job_in_question:
+            if intent.job_query:
+                updates["job_query"] = intent.job_query
+                updates["tension_mode"] = "search_job"
+            elif intent.tension_mode == "list_region" and _LIST_INTENT_RE.search(state["question"]):
+                # list_region only when the question actually asks for the list of jobs;
+                # a single-job question ("X est-il en tension ?") must not list the region.
+                updates["tension_mode"] = "list_region"
+        return updates
 
     def clarify(state: AskState) -> AskState:
         given = state.get("nationality", "unknown")
         jev = state.get("jev")
+        regime_id = state.get("regime_id")
+        nationality_code = state.get("nationality_code")
         # Precedence: explicit panel > Jev regime > regex nationality detection
+        if not regime_id and given == "unknown" and jev is not None:
+            regime_id = jev.regime
+        if not regime_id:
+            regime_id = _NATIONALITY_REGIME.get(given) or detect_regime(
+                state["question"], nationality_code
+            )
+        if (
+            regime_id == "general"
+            and not nationality_code
+            and (detected_iso := detect_unindexed_iso(state["question"]))
+        ):
+            nationality_code = detected_iso
         if given == "unknown":
-            jev_alg = jev is not None and jev.regime == "algerian_1968"
-            if jev_alg or detect_nationality(state["question"]) == "algerian":
+            if regime_id in _REGIME_NATIONALITY:
+                given = _REGIME_NATIONALITY[regime_id]
+            elif regime_id == "eu_eea_swiss":
+                # Text-detected EU/EEA/Swiss citizen: nationality known, free-movement
+                # regime — not "unknown", so no Algerian disclaimer or intake flag.
+                given = "other"
+            elif detect_nationality(state["question"]) == "algerian":
                 given = "algerian"
-        return {"nationality": given}
+            elif nationality_code:
+                given = "other"
+        updates: AskState = {"nationality": given, "regime_id": regime_id}
+        if nationality_code and not state.get("nationality_code"):
+            updates["nationality_code"] = nationality_code
+        if not state.get("permit_type"):
+            history = state.get("history") or ()
+            prev_q = history[-1][0] if history else ""
+            fallback = _detect_permit_type(state["question"], prev_q)
+            if fallback is not None:
+                updates["permit_type"] = fallback
+        if not state.get("stage"):
+            # Deterministic fallback for the inferred journey stage: an explicit
+            # `AskRequest.stage` and the LLM extraction always win over this.
+            history = state.get("history") or ()
+            prev_q = history[-1][0] if history else ""
+            stage_fallback = _detect_stage(state["question"], prev_q)
+            if stage_fallback is not None:
+                updates["stage"] = stage_fallback
+        if not state.get("domain"):
+            history = state.get("history") or ()
+            prev_q = history[-1][0] if history else ""
+            domain_fallback = _detect_domain(state["question"], prev_q)
+            if domain_fallback is not None:
+                updates["domain"] = domain_fallback
+        return updates
+
+    def after_clarify(state: AskState) -> str:
+        """Vague renewal question with no known permit type: orient instead of dumping all types."""
+        if state.get("permit_type"):
+            return "eligibility"
+        # Only the CURRENT question decides: a renewal mention in the previous turn must not
+        # hijack an unrelated follow-up into the orient branch.
+        if _RENEWAL_INTENT_RE.search(state["question"]):
+            return "orient"
+        return "eligibility"
+
+    def orient(state: AskState) -> AskState:
+        """Short orientation answer: general principle + the permit types + one follow-up question.
+
+        Uses a narrow retrieval only to attach a citable official source; the sentences are
+        fixed, figure-free templates (rule 6), so no generation or citation check is needed.
+        """
+        lang = state["lang"]
+        with tracer.observe(
+            "orient-permit-type", "guardrail", input=text(tracer, state["question"])
+        ) as obs:
+            found = search(
+                deps.retriever,
+                _ORIENT_QUERY[lang],
+                state["nationality"] == "algerian",
+                state["on"],
+                depth=2,
+                regime_id=state.get("regime_id"),
+                domains=state.get("domains"),
+            )
+            obs.update(
+                output=text(
+                    tracer, [{"id": c.id, "score": round(c.score, 4)} for c in found.chunks]
+                ),
+                metadata={"retrieved_chunk_ids": [c.id for c in found.chunks]},
+            )
+        # The fixed orientation sentences must never appear without a citable official
+        # source (rule 2): with no retrieved chunk there is nothing to cite, so abstain.
+        if not found.chunks:
+            response = _fixed(state, "abstain", None)
+            response["abstain_reason"] = "no_retrieval"
+            response["next_question"] = _ORIENT_QUESTION[lang]
+            response["missing_context"] = _missing_context(state, forced=_MISSING_CONTEXT_ORDER)
+            return {"response": response, "search": found}
+        sources = [_source(c, i + 1, state["on"]) for i, c in enumerate(found.chunks[:2])]
+        refs = list(range(1, len(sources) + 1))
+        sentences = [{"text": t, "sources": refs} for t in _ORIENT_SENTENCES[lang]]
+        extra = ["algerian_rules_differ"] if state["nationality"] == "unknown" else []
+        response = {
+            "kind": "answer",
+            "lang": lang,
+            "lang_detected": state.get("lang_detected", True),
+            "model": None,
+            "sentences": sentences,
+            "blocks": [{"heading": None, "style": "prose", "items": sentences}],
+            "follow_ups": [],
+            "missing_context": _missing_context(state, forced=_MISSING_CONTEXT_ORDER),
+            "next_question": _ORIENT_QUESTION[lang],
+            "local_office": None,
+            "tool_cards": [],
+            "sources": sources,
+            "governing": found.decision.governing,
+            "regime_id": found.decision.regime_id,
+            "notices": _notices(state, *extra),
+            "reason": "vague_renewal",
+        }
+        return {"response": response, "search": found}
 
     def eligibility(state: AskState) -> AskState:
         if deps.rules is None:
             return {"rules": []}
-        with tracer.observe("lookup-rules", "tool", input=text(tracer, state["question"])) as obs:
-            rows = deps.rules.lookup(state["question"], state["nationality"] == "algerian")
+        query = _retrieval_query(state["question"], state.get("history") or ())
+        # Regime-aware scoping (D-032): the rules table holds tunisian / moroccan / eu_eea
+        # rows alongside the algerian and general ones. `scoped_lookup` falls back to the
+        # legacy two-argument call for a tool (or test fake) that ignores the scope.
+        regime = get_regime(state.get("regime_id") or "general")
+        if not regime_governs_domain(regime, state.get("domain")):
+            # The question's domain is outside the regime's governed_domains (e.g.
+            # civil_status under a bilateral residence agreement): the rules table is
+            # scoped as under the general regime.
+            regime = get_regime("general")
+        scope = regime.nationality_scope
+        with tracer.observe("lookup-rules", "tool", input=text(tracer, query)) as obs:
+            rows = scoped_lookup(
+                deps.rules,
+                query,
+                state["nationality"] == "algerian",
+                scope,
+                stage=state.get("stage"),
+            )
             obs.update(
                 output=text(tracer, [{"id": r.id, "value": r.value} for r in rows]),
-                metadata={"rule_ids": [r.id for r in rows]},
+                metadata={"rule_ids": [r.id for r in rows], "nationality_scope": scope},
             )
         return {"rules": rows}
 
-    def retrieve(state: AskState) -> AskState:
-        with tracer.observe(
-            "retrieve-sources", "retriever", input=text(tracer, state["question"])
-        ) as obs:
-            found = search(
-                deps.retriever, state["question"], state["nationality"] == "algerian", state["on"]
-            )
+    def _lookup_office(commune_code: str | None) -> LocalOffice | None:
+        if not commune_code or deps.local_office is None:
+            return None
+        with tracer.observe("lookup-local-office", "tool") as obs:
+            office = deps.local_office.lookup(commune_code)
             obs.update(
-                output=text(
-                    tracer,
-                    [
-                        {"id": c.id, "title": c.title, "score": round(c.score, 4), "text": c.text}
-                        for c in found.chunks
-                    ],
-                ),
                 metadata={
-                    "retrieved_chunk_ids": [c.id for c in found.chunks],
-                    "governing": found.decision.governing,
-                    "topic": found.decision.topic,
-                    "embedding_tokens": found.embedding_tokens,
-                },
+                    "hit": office is not None,
+                    "office_type": office.office_type if office else None,
+                }
             )
-        return {"search": found}
+        return office
+
+    def _run_tool(name: str, fn: Any) -> ToolOutput | None:
+        with tracer.observe(f"tool-{name}", "tool") as obs:
+            try:
+                out: ToolOutput | None = fn()
+            except Exception:
+                out = None
+            obs.update(
+                metadata={
+                    "tool_name": name,
+                    "hit": out is not None,
+                    "facts": len(out.facts) if out else 0,
+                }
+            )
+        return out
+
+    def _planned_tools(state: AskState) -> list[tuple[str, Any]]:
+        tasks: list[tuple[str, Any]] = []
+        if deps.salary_tool is not None and state.get("salary_gross") is not None:
+            salary_params = SalaryThresholdInput(
+                gross_amount=float(state["salary_gross"]),  # type: ignore[arg-type]
+                period=state.get("salary_period", "annual"),
+                cadre=bool(state.get("salary_cadre", False)),
+                regime_id=state.get("regime_id") or "general",
+            )
+            salary_tool = deps.salary_tool
+            tasks.append(("compute_salary_thresholds", lambda: salary_tool.execute(salary_params)))
+        if deps.employer_tool is not None and state.get("employer_query"):
+            clean_emp = scrub_pii(str(state["employer_query"])).text
+            if len(clean_emp) >= 2:
+                emp_params = EmployerLookupInput(query=clean_emp[:120])
+                employer_tool = deps.employer_tool
+                tasks.append(("lookup_employer", lambda: employer_tool.execute(emp_params)))
+        if deps.tension_tool is not None:
+            rome_code = state.get("rome_code")
+            job_query = state.get("job_query")
+            tension_mode = state.get("tension_mode")
+            region_code = state.get("region_code")
+            tension_params: JobTensionInput | None = None
+            if rome_code:
+                tension_params = JobTensionInput(rome_code=str(rome_code), region_code=region_code)
+            elif tension_mode == "list_region" and region_code:
+                tension_params = JobTensionInput(mode="list_region", region_code=region_code)
+            elif job_query:
+                tension_params = JobTensionInput(
+                    mode="search_job", job_query=str(job_query)[:80], region_code=region_code
+                )
+            if tension_params is not None:
+                tension_tool = deps.tension_tool
+                tasks.append(("lookup_job_tension", lambda: tension_tool.execute(tension_params)))
+        return tasks
+
+    def retrieve(state: AskState) -> AskState:
+        query = _retrieval_query(state["question"], state.get("history") or ())
+        commune_code = state.get("commune_code")
+        tool_tasks = _planned_tools(state)
+        # A standalone French question already lexically matches the French sources; the
+        # extractor's French query is only forwarded for English questions or follow-ups
+        # whose resolved context the raw question text does not carry.
+        search_query_fr = state.get("search_query_fr")
+        retrieval_query = (
+            search_query_fr
+            if search_query_fr and (state["lang"] != "fr" or bool(state.get("history")))
+            else None
+        )
+        # Validate `AskState.intent_topic` against the two literals; else fall back to regex.
+        raw_topic = cast(Topic | None, state.get("intent_topic"))
+        topic_override: Topic | None = None
+        if raw_topic == "rights" or raw_topic == "procedure":
+            topic_override = raw_topic
+
+        def _do_search() -> SearchResult:
+            with tracer.observe("retrieve-sources", "retriever", input=text(tracer, query)) as obs:
+                found = search(
+                    deps.retriever,
+                    query,
+                    state["nationality"] == "algerian",
+                    state["on"],
+                    regime_id=state.get("regime_id"),
+                    domains=state.get("domains"),
+                    nationality_iso=state.get("nationality_code"),
+                    stage=state.get("stage"),
+                    retrieval_query=retrieval_query,
+                    topic_override=topic_override,
+                    domain=state.get("domain"),
+                )
+                obs.update(
+                    output=text(
+                        tracer,
+                        [
+                            {
+                                "id": c.id,
+                                "title": c.title,
+                                "score": round(c.score, 4),
+                                "text": c.text,
+                            }
+                            for c in found.chunks
+                        ],
+                    ),
+                    metadata={
+                        "retrieved_chunk_ids": [c.id for c in found.chunks],
+                        "governing": found.decision.governing,
+                        "regime_id": found.decision.regime_id,
+                        "topic": found.decision.topic,
+                        "unindexed_agreement": found.decision.unindexed_agreement is not None,
+                        "embedding_tokens": found.embedding_tokens,
+                    },
+                )
+            return found
+
+        want_office = bool(commune_code and deps.local_office is not None)
+        if want_office or tool_tasks:
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                search_fut = pool.submit(_do_search)
+                office_fut = pool.submit(_lookup_office, commune_code) if want_office else None
+                tool_futs = [(name, pool.submit(_run_tool, name, fn)) for name, fn in tool_tasks]
+                found = search_fut.result()
+                office = office_fut.result() if office_fut is not None else None
+                tool_outputs = [
+                    out
+                    for _, fut in tool_futs
+                    if (out := fut.result()) is not None
+                    # A valid "not in Sirene" employer lookup carries no citable fact or
+                    # useful card: drop it, so /ask behaves exactly as before the
+                    # negative-lookup distinction (no empty tool card or fake citation).
+                    and not (out.tool_name == "lookup_employer" and out.card.get("found") is False)
+                ]
+        else:
+            found = _do_search()
+            office = None
+            tool_outputs = []
+        if office is not None:
+            tool_outputs = [*tool_outputs, _office_tool_output(office)]
+        invoked = [o.tool_name for o in tool_outputs]
+        return {
+            "search": found,
+            "local_office": office,
+            "tool_outputs": tool_outputs,
+            "tools_invoked": invoked,
+        }
 
     def after_retrieve(state: AskState) -> str:
-        return "answer" if state["search"].chunks else "abstain"
+        has_tools = bool(_collect_tool_facts(state.get("tool_outputs", [])))
+        return "answer" if (state["search"].chunks or has_tools) else "abstain"
 
     def answer(state: AskState) -> AskState:
         found = state["search"]
+        history = state.get("history") or []
+        tool_facts = _collect_tool_facts(state.get("tool_outputs", []))
         with tracer.observe("generate-answer", "generation") as obs:
-            draft = deps.answerer.answer(
-                state["question"],
-                state["lang"],
-                found.chunks,
-                found.decision,
-                state.get("rules", []),
-            )
+            try:
+                draft = _invoke_answerer(deps.answerer, state, found, history, tool_facts)
+            except Exception:
+                if deps.fallback_answerer is None:
+                    raise
+                log.warning("primary answerer failed; using fallback answerer")
+                draft = _invoke_answerer(deps.fallback_answerer, state, found, history, tool_facts)
+                obs.update(metadata={"fallback_answerer": True})
             obs.update(
                 model=draft.model or None,
                 input=text(tracer, [{"role": "user", "content": draft.prompt}]),
@@ -262,10 +1049,28 @@ def build_graph(deps: Deps) -> Any:
                 },
                 metadata={"prompt_version": draft.prompt_version},
             )
+        # Tool data should still reach the user: when the model returns no sentence, fall back
+        # to a minimal grounded answer built from the deterministic tool facts (still validated
+        # by check_citations before the user sees it). When the model declined, only facts that
+        # answer a lookup question (salary, employer, job tension) may rescue the answer:
+        # local-office facts (a prefecture's address or contact details) are tangential to the
+        # question asked and must never turn a considered decline into an answer — g031, a
+        # question about processing delays no official source states.
+        if tool_facts and not draft.sentences:
+            rescuable = (
+                tool_facts
+                if not draft.declined
+                else _non_office_facts(state.get("tool_outputs", []))
+            )
+            if rescuable:
+                draft = _tool_fact_fallback(draft, rescuable)
         return {"draft": draft}
 
     def check_citations(state: AskState) -> AskState:
-        citable = citable_texts(state["search"].chunks, state.get("rules", []), state["lang"])
+        tool_facts = _collect_tool_facts(state.get("tool_outputs", []))
+        citable = citable_texts(
+            state["search"].chunks, state.get("rules", []), state["lang"], tool_facts
+        )
         with tracer.observe(
             "check-citations",
             "guardrail",
@@ -278,7 +1083,13 @@ def build_graph(deps: Deps) -> Any:
             ),
         ) as obs:
             checked = check(state["draft"].sentences, citable)
-            reason = abstain_reason(len(state["search"].chunks), state["draft"].declined, checked)
+            # Same grounded fallback when the model answered but every sentence was dropped:
+            # tool facts are citable, so answer from them instead of abstaining.
+            if not checked.kept and tool_facts and not state["draft"].declined:
+                fallback = _tool_fact_fallback(state["draft"], tool_facts)
+                checked = check(fallback.sentences, citable)
+            evidence_count = len(state["search"].chunks) + len(tool_facts)
+            reason = abstain_reason(evidence_count, state["draft"].declined, checked)
             obs.update(
                 output=text(
                     tracer,
@@ -305,36 +1116,85 @@ def build_graph(deps: Deps) -> Any:
         found, checked = state["search"], state["checked"]
         by_id = {c.id: c for c in found.chunks}
         rules = {r.ref: r for r in state.get("rules", [])}
+        tool_outputs = state.get("tool_outputs", [])
+        tool_by_id = {
+            f"tool:{fact.id}": (fact, out.tool_name) for out in tool_outputs for fact in out.facts
+        }
         numbers: dict[str, int] = {}
         sources: list[dict[str, Any]] = []
         sentences = []
+        block_inputs: list[tuple[str | None, Literal["prose", "bullet"], dict[str, Any]]] = []
         for sentence in checked.kept:
             refs = []
             for cited in sentence.chunk_ids:
                 rule = rules.get(cited)
-                ref = rule.source_ref if rule else by_id[cited].source_ref
+                tool_entry = tool_by_id.get(cited)
+                if rule:
+                    ref = rule.source_ref
+                elif tool_entry:
+                    ref = f"tool:{tool_entry[1]}"
+                else:
+                    ref = by_id[cited].source_ref
                 if ref not in numbers:
                     numbers[ref] = len(numbers) + 1
                     if rule:
                         sources.append(_rule_source(rule, numbers[ref], state["on"]))
+                    elif tool_entry:
+                        sources.append(
+                            _tool_source(tool_entry[0], tool_entry[1], numbers[ref], state["on"])
+                        )
                     else:
                         sources.append(_source(by_id[cited], numbers[ref], state["on"]))
                 refs.append(numbers[ref])
-            sentences.append({"text": sentence.text, "sources": sorted(set(refs))})
+            item = {"text": sentence.text, "sources": sorted(set(refs))}
+            sentences.append(item)
+            block_inputs.append((sentence.section, sentence.style, item))
         extra = []
-        if found.decision.governing == "agreement":
+        # Only the Algerian agreement carries the notice (`notice_key` in regimes.yaml):
+        # Tunisian and Moroccan agreements govern partially, without that wording.
+        if (
+            found.decision.governing == "agreement"
+            and get_regime(found.decision.regime_id).notice_key == "algerian_agreement"
+        ):
             extra.append("agreement_governs")
         if state["nationality"] == "unknown":
             extra.append("algerian_rules_differ")
         if state["scope"].personal:
             extra.append("personal")
+        office = state.get("local_office")
+        # With the conversational extractor active, the advisor prompt already asks its own
+        # prose follow-up — don't double-ask the hardcoded location question.
+        next_question = (
+            None
+            if state.get("commune_code") or deps.extractor is not None
+            else _NEXT_QUESTION_LOCATION[state["lang"]]
+        )
         return {
             "response": {
                 "kind": "answer",
                 "lang": state["lang"],
+                "lang_detected": state.get("lang_detected", True),
+                "model": state["draft"].model or None,
                 "sentences": sentences,
+                "blocks": _group_blocks(block_inputs),
+                # Never suggest a follow-up the system cannot deliver: keep only questions
+                # the deterministic scope classifier routes as in_scope.
+                "follow_ups": [
+                    fu
+                    for fu in state["draft"].follow_ups
+                    if classify(scrub_pii(fu).text, enabled_topics=deps.enabled_topics).route
+                    == "in_scope"
+                ],
+                "missing_context": _missing_context(state, state["draft"].missing_context),
+                "next_question": next_question,
+                "local_office": office_to_dict(office) if office else None,
+                "tool_cards": [
+                    o.card for o in tool_outputs if o.tool_name != "lookup_local_office"
+                ],
                 "sources": sources,
+                "links": [],
                 "governing": found.decision.governing,
+                "regime_id": found.decision.regime_id,
                 "notices": _notices(state, *extra),
             }
         }
@@ -343,7 +1203,12 @@ def build_graph(deps: Deps) -> Any:
         return {"response": _fixed(state, "refuse", state["scope"].reason)}
 
     def handoff(state: AskState) -> AskState:
-        return {"response": _fixed(state, "handoff", state["scope"].reason)}
+        response = _fixed(state, "handoff", state["scope"].reason)
+        response["links"] = texts.handoff_links(state["scope"].reason, state["lang"])
+        office = _lookup_office(state.get("commune_code"))
+        if office is not None:
+            response["local_office"] = office_to_dict(office)
+        return {"response": response}
 
     def abstain(state: AskState) -> AskState:
         response = _fixed(state, "abstain", None)
@@ -351,12 +1216,25 @@ def build_graph(deps: Deps) -> Any:
         if found and found.chunks:
             top = found.chunks[0]
             response["sources"] = [_source(top, 1, state["on"])]
+        office = state.get("local_office")
+        if office is not None:
+            response["local_office"] = office_to_dict(office)
+        tool_outputs = [
+            o for o in state.get("tool_outputs", []) if o.tool_name != "lookup_local_office"
+        ]
+        if tool_outputs:
+            response["tool_cards"] = [o.card for o in tool_outputs]
         response["abstain_reason"] = state.get("abstain_reason") or "no_retrieval"
+        # Conversational advisor: even when no source answers, ask one clarifying question.
+        if response["abstain_reason"] == "model_declined":
+            response["next_question"] = _NEXT_QUESTION_CLARIFY[state["lang"]]
         return {"response": response}
 
     graph = StateGraph(AskState)
     graph.add_node("route", route)
+    graph.add_node("extract", extract_entities)
     graph.add_node("clarify", clarify)
+    graph.add_node("orient", orient)
     graph.add_node("eligibility", eligibility)
     graph.add_node("retrieve", retrieve)
     graph.add_node("answer", answer)
@@ -366,8 +1244,10 @@ def build_graph(deps: Deps) -> Any:
     graph.add_node("handoff", handoff)
     graph.add_node("abstain", abstain)
     graph.add_edge(START, "route")
-    graph.add_conditional_edges("route", after_route, ["refuse", "handoff", "clarify"])
-    graph.add_edge("clarify", "eligibility")
+    graph.add_conditional_edges("route", after_route, ["refuse", "handoff", "extract"])
+    graph.add_edge("extract", "clarify")
+    graph.add_conditional_edges("clarify", after_clarify, ["orient", "eligibility"])
+    graph.add_edge("orient", END)
     graph.add_edge("eligibility", "retrieve")
     graph.add_conditional_edges("retrieve", after_retrieve, ["answer", "abstain"])
     graph.add_edge("answer", "check_citations")
@@ -381,9 +1261,19 @@ def _fixed(state: AskState, kind: Kind, topic: str | None) -> dict[str, Any]:
     return {
         "kind": kind,
         "lang": state["lang"],
+        "lang_detected": state.get("lang_detected", True),
+        "model": None,
         "sentences": [{"text": texts.response(kind, state["lang"], topic), "sources": []}],
+        "blocks": [],
+        "follow_ups": [],
+        "missing_context": [],
+        "next_question": None,
+        "local_office": None,
+        "tool_cards": [],
         "sources": [],
+        "links": [],
         "governing": None,
+        "regime_id": None,
         "notices": _notices(state),
         "reason": topic,
     }

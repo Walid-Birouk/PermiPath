@@ -1,4 +1,4 @@
-"""Abstain gate: when the answer is "no official source for this" (CLAUDE.md, rule 2).
+"""Abstain gate: when the answer is "no official source for this" (AGENTS.md, rule 2).
 
 Retrieval scores do not separate answerable from unanswerable questions on golden v1 (top
 cosine 0.738 to 0.833 for the two abstain items, 0.765 to 0.923 for answer items; every question

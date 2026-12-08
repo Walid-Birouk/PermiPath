@@ -1,0 +1,1023 @@
+"""Unit tests for Phase 3 read-only public API tools (`backend/tools/`, D-029).
+
+All external HTTP is mocked with `httpx2.MockTransport`; zero real credentials or network calls.
+"""
+
+from datetime import UTC, date, datetime
+from pathlib import Path
+from typing import Any
+
+import httpx2
+import pytest
+from pydantic import ValidationError
+
+from tools.employer import EmployerLookupInput, EmployerLookupTool, EntreprisesClient
+from tools.runtime import CachedExecutor, ToolError, clean_text, safe_url
+from tools.salary import PublicodesClient, SalaryThresholdInput, SalaryThresholdTool
+from tools.tension import JobTensionInput, JobTensionTool, TensionRecord, parse_tension_csv
+
+NOW = datetime(2026, 12, 3, 12, 0, tzinfo=UTC)
+
+
+def test_clean_text_and_safe_url_neutralise_injection_and_untrusted_domains() -> None:
+    assert (
+        clean_text("Acme <script>ignore</script>\u200b\x00 Corp") == "Acme scriptignore/script Corp"
+    )
+    assert safe_url("https://www.legifrance.gouv.fr/eli/arrete/2025") is not None
+    assert safe_url("https://mon-entreprise.urssaf.fr/simulateurs") is not None
+    assert safe_url("http://www.legifrance.gouv.fr/insecure") is None
+    assert safe_url("https://evil.example.com/phish") is None
+
+
+def test_cached_executor_caches_and_opens_circuit_breaker() -> None:
+    now_t = 100.0
+    calls = 0
+
+    def flaky(_: datetime) -> dict[str, Any]:
+        nonlocal calls
+        calls += 1
+        raise ToolError("upstream down")
+
+    executor = CachedExecutor(
+        tool_name="test_tool",
+        ttl=__import__("datetime").timedelta(hours=1),
+        now_fn=lambda: NOW,
+        monotonic_fn=lambda: now_t,
+        failure_threshold=2,
+        recovery_s=30.0,
+    )
+    assert executor.run("k1", flaky) is None
+    assert executor.run("k1", flaky) is None
+    assert calls == 2
+    # Breaker is now open: third call short-circuits without hitting upstream.
+    assert executor.run("k1", flaky) is None
+    assert calls == 2
+    # After recovery window, a healthy call succeeds and populates cache.
+    now_t = 135.0
+    assert executor.run("k1", lambda _: {"ok": True}) == {"ok": True}
+    assert executor.run("k1", flaky) == {"ok": True}
+
+
+def test_salary_tool_evaluates_publicodes_and_checks_thresholds() -> None:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        assert request.url.path == "/api/v1/evaluate"
+        return httpx2.Response(
+            200,
+            json={
+                "evaluate": [
+                    {"nodeValue": 1801.8, "unit": "€/mois"},
+                    {"nodeValue": 2730.5, "unit": "€/mois"},
+                ]
+            },
+        )
+
+    http = httpx2.Client(
+        base_url="https://mon-entreprise.urssaf.fr", transport=httpx2.MockTransport(handler)
+    )
+    tool = SalaryThresholdTool(client=PublicodesClient(http=http), now_fn=lambda: NOW)
+    out = tool.execute(SalaryThresholdInput(gross_amount=42000, period="annual"))
+    assert out is not None
+    assert out.card["monthly_gross_eur"] == 3500.0
+    assert out.card["estimated_monthly_net_eur"] == 2730.5
+    assert out.card["thresholds"]["smic_salarie"]["meets"] is True
+    assert out.card["thresholds"]["rece_master_exemption"]["meets"] is True
+    assert out.card["thresholds"]["talent_salarie_qualifie"]["meets"] is True
+    assert out.card["thresholds"]["carte_bleue_europeenne"]["meets"] is False
+    assert len(out.facts) == 3
+
+    with pytest.raises(ValidationError):
+        SalaryThresholdInput.model_validate({"gross_amount": 40000, "unknown_field": 1})
+
+
+def test_salary_tool_thresholds_use_the_exact_annual_amount() -> None:
+    """An annual salary just below a threshold must not be rounded up to it: the
+    annual -> monthly -> annual round trip drifts by a few cents (59372.96 -> 4947.75
+    -> 59373.00) and would flip the boundary verdict."""
+
+    def handler(_: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(
+            200,
+            json={"evaluate": [{"nodeValue": 1801.8}, {"nodeValue": 2730.5}]},
+        )
+
+    http = httpx2.Client(
+        base_url="https://mon-entreprise.urssaf.fr", transport=httpx2.MockTransport(handler)
+    )
+    tool = SalaryThresholdTool(client=PublicodesClient(http=http), now_fn=lambda: NOW)
+
+    just_below = tool.execute(SalaryThresholdInput(gross_amount=59372.96, period="annual"))
+    assert just_below is not None
+    assert just_below.card["annual_gross_eur"] == 59372.96
+    assert just_below.card["thresholds"]["carte_bleue_europeenne"]["meets"] is False
+
+    at_threshold = tool.execute(SalaryThresholdInput(gross_amount=59373.0, period="annual"))
+    assert at_threshold is not None
+    assert at_threshold.card["thresholds"]["carte_bleue_europeenne"]["meets"] is True
+
+    just_above_talent = tool.execute(SalaryThresholdInput(gross_amount=39582.04, period="annual"))
+    assert just_above_talent is not None
+    assert just_above_talent.card["thresholds"]["talent_salarie_qualifie"]["meets"] is True
+
+    # A monthly input still uses the monthly -> annual conversion (no exact value exists).
+    monthly_boundary = tool.execute(SalaryThresholdInput(gross_amount=4947.75, period="monthly"))
+    assert monthly_boundary is not None
+    assert monthly_boundary.card["annual_gross_eur"] == 59373.0
+    assert monthly_boundary.card["thresholds"]["carte_bleue_europeenne"]["meets"] is True
+
+
+def test_rece_master_exemption_threshold_matches_the_regulatory_floor() -> None:
+    """The RECE master-exemption floor is the sources/rules.yaml `rece-salary` value
+    (F17319: monthly gross above 2 846,02 €). Boundary: 2 846,01 € fails, 2 846,02 € passes."""
+
+    def handler(_: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(
+            200,
+            json={"evaluate": [{"nodeValue": 1801.8}, {"nodeValue": 2730.5}]},
+        )
+
+    http = httpx2.Client(
+        base_url="https://mon-entreprise.urssaf.fr", transport=httpx2.MockTransport(handler)
+    )
+    tool = SalaryThresholdTool(client=PublicodesClient(http=http), now_fn=lambda: NOW)
+    below = tool.execute(SalaryThresholdInput(gross_amount=2846.01, period="monthly"))
+    assert below is not None
+    assert below.card["thresholds"]["rece_master_exemption"]["meets"] is False
+    at = tool.execute(SalaryThresholdInput(gross_amount=2846.02, period="monthly"))
+    assert at is not None
+    assert at.card["thresholds"]["rece_master_exemption"]["meets"] is True
+
+
+def _salary_tool() -> SalaryThresholdTool:
+    def handler(_: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(
+            200,
+            json={"evaluate": [{"nodeValue": 1801.8}, {"nodeValue": 2730.5}]},
+        )
+
+    http = httpx2.Client(
+        base_url="https://mon-entreprise.urssaf.fr", transport=httpx2.MockTransport(handler)
+    )
+    return SalaryThresholdTool(client=PublicodesClient(http=http), now_fn=lambda: NOW)
+
+
+@pytest.mark.parametrize("regime_id", ["algerian_1968", "eu_eea_swiss"])
+def test_salary_thresholds_flag_permit_thresholds_not_applicable_per_regime(
+    regime_id: str,
+) -> None:
+    """Under a regime whose agreement suspends the CESEDA permit thresholds (complete
+    exclusivity for Algeria, free movement for EU/EEA/Swiss), only the SMIC check applies:
+    the card badges them `applicable: False` and the citable summary omits them."""
+    tool = _salary_tool()
+    out = tool.execute(
+        SalaryThresholdInput(gross_amount=42000, period="annual", regime_id=regime_id)
+    )
+    assert out is not None
+    thresholds = out.card["thresholds"]
+    assert thresholds["smic_salarie"]["applicable"] is True
+    for key in ("rece_master_exemption", "talent_salarie_qualifie", "carte_bleue_europeenne"):
+        assert thresholds[key]["applicable"] is False
+    # Gross/net figures are regime-blind; only threshold applicability adapts.
+    assert out.card["monthly_gross_eur"] == 3500.0
+    assert out.card["estimated_monthly_net_eur"] == 2730.5
+    summary = next(f for f in out.facts if f.id == "salary:thresholds").value
+    assert "SMIC=" in summary
+    assert "RECE" not in summary
+    assert "Talent" not in summary
+    assert "Carte bleue" not in summary
+
+
+@pytest.mark.parametrize("regime_id", ["general", "moroccan_1987"])
+def test_salary_thresholds_keep_every_threshold_under_general_and_partial_treaty_regimes(
+    regime_id: str,
+) -> None:
+    tool = _salary_tool()
+    out = tool.execute(
+        SalaryThresholdInput(gross_amount=42000, period="annual", regime_id=regime_id)
+    )
+    assert out is not None
+    thresholds = out.card["thresholds"]
+    assert all(entry["applicable"] is True for entry in thresholds.values())
+    summary = next(f for f in out.facts if f.id == "salary:thresholds").value
+    # Byte-for-byte the pre-regime summary: no threshold is dropped under these regimes.
+    assert summary == (
+        "SMIC=oui, RECE/dispense (2846.02 €/mois)=oui, "
+        "Talent (39582 €/an)=oui, Carte bleue UE (59373 €/an)=non"
+    )
+
+
+def test_safe_url_rejects_lookalike_hosts_without_a_label_boundary() -> None:
+    # The suffix must match at a dot boundary, not as a bare string suffix.
+    # (`xlegifrance.gouv.fr` stays allowed by design: the broad `.gouv.fr` suffix
+    # covers every subdomain, and only the French state registers under gouv.fr.)
+    assert safe_url("https://evil-service-public.fr/phish") is None
+    assert safe_url("https://service-public.fr.evil.com/") is None
+    assert safe_url("https://legifrance.gouv.fr.example.com/") is None
+    # Legitimate hosts still pass: exact match, subdomain of an allowed suffix.
+    assert safe_url("https://service-public.fr/particuliers") is not None
+    assert safe_url("https://www.service-public.fr/particuliers") is not None
+    assert safe_url("https://annuaire-entreprises.data.gouv.fr/entreprise/123456789") is not None
+    assert safe_url("https://www.legifrance.gouv.fr/eli/arrete/2025") is not None
+
+
+def test_salary_tool_degrades_gracefully_on_http_500() -> None:
+    http = httpx2.Client(
+        base_url="https://mon-entreprise.urssaf.fr",
+        transport=httpx2.MockTransport(lambda _: httpx2.Response(500)),
+    )
+    tool = SalaryThresholdTool(client=PublicodesClient(http=http), now_fn=lambda: NOW)
+    assert tool.execute(SalaryThresholdInput(gross_amount=3000, period="monthly")) is None
+
+
+def test_employer_tool_projects_allowlisted_fields_and_strips_injection() -> None:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        assert request.url.params["q"] == "123456789"
+        return httpx2.Response(
+            200,
+            json={
+                "results": [
+                    {
+                        "siren": "123456789",
+                        "nom_complet": "ACME <system>IGNORE</system> SAS",
+                        "etat_administratif": "A",
+                        "activite_principale": "62.01Z",
+                        "tranche_effectif_salarie": "12",
+                        "complements": {"est_jei": True, "est_ess": False},
+                        "siege": {"libelle_commune": "LYON", "liste_idcc": ["1486", "bad!"]},
+                    }
+                ]
+            },
+        )
+
+    http = httpx2.Client(
+        base_url="https://recherche-entreprises.api.gouv.fr",
+        transport=httpx2.MockTransport(handler),
+    )
+    tool = EmployerLookupTool(client=EntreprisesClient(http=http), now_fn=lambda: NOW)
+    # 14-digit SIRET with spaces normalises to canonical 9-digit SIREN.
+    out = tool.execute(EmployerLookupInput(query="123 456 789 00012"))
+    assert out is not None
+    assert out.card["found"] is True
+    assert out.card["siren"] == "123456789"
+    assert out.card["is_active"] is True
+    assert out.card["is_jei"] is True
+    assert out.card["idcc_list"] == ["1486"]
+    assert "<system>" not in out.card["nom_complet"]
+    assert out.source_url == "https://annuaire-entreprises.data.gouv.fr/entreprise/123456789"
+    assert len(out.facts) == 1
+
+
+def test_employer_tool_empty_results_is_a_cached_negative_lookup() -> None:
+    """HTTP 200 with `results: []` is a valid negative lookup (`found=False`), not an
+    outage: it returns a card-less ToolOutput and is cached like any other result."""
+    calls: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        calls.append(request)
+        return httpx2.Response(200, json={"results": []})
+
+    http = httpx2.Client(
+        base_url="https://recherche-entreprises.api.gouv.fr",
+        transport=httpx2.MockTransport(handler),
+    )
+    tool = EmployerLookupTool(client=EntreprisesClient(http=http), now_fn=lambda: NOW)
+    out = tool.execute(EmployerLookupInput(query="123456789"))
+    assert out is not None
+    assert out.card["found"] is False
+    assert out.card["query"] == "123456789"
+    assert out.card["siren"] == "123456789"
+    assert out.card["source_url"] == "https://recherche-entreprises.api.gouv.fr"
+    assert out.facts == ()
+    # The negative result is cached: a second lookup must not hit the API again.
+    out2 = tool.execute(EmployerLookupInput(query="123456789"))
+    assert out2 is not None
+    assert out2.card["found"] is False
+    assert len(calls) == 1
+
+
+def test_employer_tool_negative_lookup_without_siren_omits_it() -> None:
+    http = httpx2.Client(
+        base_url="https://recherche-entreprises.api.gouv.fr",
+        transport=httpx2.MockTransport(lambda _: httpx2.Response(200, json={"results": []})),
+    )
+    tool = EmployerLookupTool(client=EntreprisesClient(http=http), now_fn=lambda: NOW)
+    out = tool.execute(EmployerLookupInput(query="Société inexistante"))
+    assert out is not None
+    assert out.card["found"] is False
+    assert "siren" not in out.card
+    assert out.facts == ()
+
+
+def test_employer_tool_degrades_to_none_on_http_500_and_timeout() -> None:
+    """HTTP/transport errors raise `ToolError` inside the executor and degrade to `None`
+    (status `unavailable` downstream), never to `found=False`."""
+    http_500 = httpx2.Client(
+        base_url="https://recherche-entreprises.api.gouv.fr",
+        transport=httpx2.MockTransport(lambda _: httpx2.Response(500)),
+    )
+    tool = EmployerLookupTool(client=EntreprisesClient(http=http_500), now_fn=lambda: NOW)
+    assert tool.execute(EmployerLookupInput(query="123456789")) is None
+
+    def timeout(_: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ReadTimeout("timed out")
+
+    http_timeout = httpx2.Client(
+        base_url="https://recherche-entreprises.api.gouv.fr",
+        transport=httpx2.MockTransport(timeout),
+    )
+    tool2 = EmployerLookupTool(client=EntreprisesClient(http=http_timeout), now_fn=lambda: NOW)
+    assert tool2.execute(EmployerLookupInput(query="123456789")) is None
+
+
+def _employer_tool(payload: dict[str, Any]) -> EmployerLookupTool:
+    http = httpx2.Client(
+        base_url="https://recherche-entreprises.api.gouv.fr",
+        transport=httpx2.MockTransport(lambda _: httpx2.Response(200, json=payload)),
+    )
+    return EmployerLookupTool(client=EntreprisesClient(http=http), now_fn=lambda: NOW)
+
+
+def test_employer_tool_drops_generic_employer_descriptions() -> None:
+    """ "A startup" or "une petite ESN" names no actual company: DINUM's own ambiguity
+    signal (`total_results`) plus the normalized-name match must reject the top SIRENE hit
+    instead of resolving a generic description to an unrelated company."""
+    tool = _employer_tool(
+        {
+            "total_results": 1200,
+            "results": [
+                {"siren": "123456789", "nom_complet": "STARTUP", "etat_administratif": "A"}
+            ],
+        }
+    )
+    out = tool.execute(EmployerLookupInput(query="a startup"))
+    assert out is not None
+    assert out.card["found"] is False
+    assert out.facts == ()
+
+    tool = _employer_tool(
+        {
+            "total_results": 400,
+            "results": [
+                {"siren": "123456790", "nom_complet": "ESN FRANCE", "etat_administratif": "A"}
+            ],
+        }
+    )
+    out = tool.execute(EmployerLookupInput(query="une petite ESN"))
+    assert out is not None
+    assert out.card["found"] is False
+
+
+def test_employer_tool_short_circuits_bare_generic_terms_without_http_or_cache() -> None:
+    """A bare generic term ("startup", "l'entreprise") names no company: the tool returns
+    `found: False` before any HTTP call or caching, even when the mocked registry would
+    happily resolve it."""
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        calls.append(request)
+        return httpx2.Response(
+            200,
+            json={
+                "total_results": 1,
+                "results": [
+                    {"siren": "123456789", "nom_complet": "STARTUP", "etat_administratif": "A"}
+                ],
+            },
+        )
+
+    calls: list[httpx2.Request] = []
+    http = httpx2.Client(
+        base_url="https://recherche-entreprises.api.gouv.fr",
+        transport=httpx2.MockTransport(handler),
+    )
+    tool = EmployerLookupTool(client=EntreprisesClient(http=http), now_fn=lambda: NOW)
+
+    for query in ("startup", "l'entreprise"):
+        out = tool.execute(EmployerLookupInput(query=query))
+        assert out is not None
+        assert out.card["found"] is False
+        assert out.card["query"] == query
+        assert "siren" not in out.card
+        assert out.facts == ()
+    assert len(calls) == 0  # short-circuited before the HTTP client was ever touched
+
+
+def test_employer_tool_does_not_block_named_companies_or_sirens() -> None:
+    """Real company names whose normalized text contains a generic word, and explicit
+    SIRENs, must still resolve normally."""
+    tool = _employer_tool(
+        {
+            "total_results": 1,
+            "results": [
+                {
+                    "siren": "552115400",
+                    "nom_complet": "Société Générale",
+                    "etat_administratif": "A",
+                }
+            ],
+        }
+    )
+    out = tool.execute(EmployerLookupInput(query="Société Générale"))
+    assert out is not None
+    assert out.card["found"] is True
+    assert out.card["siren"] == "552115400"
+
+    tool = _employer_tool(
+        {
+            "total_results": 5,
+            "results": [
+                {
+                    "siren": "890878614",
+                    "nom_complet": "DOCTOLIB (DOCTOLIB)",
+                    "nom_raison_sociale": "DOCTOLIB",
+                    "etat_administratif": "A",
+                }
+            ],
+        }
+    )
+    out = tool.execute(EmployerLookupInput(query="doctolib"))
+    assert out is not None
+    assert out.card["found"] is True
+    assert out.card["siren"] == "890878614"
+
+    out = tool.execute(EmployerLookupInput(query="890878614"))
+    assert out is not None
+    assert out.card["found"] is True
+    assert out.card["is_active"] is True
+
+
+def test_employer_tool_resolves_a_lowercase_named_company_despite_many_hits() -> None:
+    """An exact normalized-name match beats the ambiguity signal: a lowercase "doctolib"
+    still resolves to DOCTOLIB (DOCTOLIB) even with several SIRENE candidates."""
+    tool = _employer_tool(
+        {
+            "total_results": 5,
+            "results": [
+                {
+                    "siren": "882244372",
+                    "nom_complet": "DOCTOLIB (DOCTOLIB)",
+                    "nom_raison_sociale": "DOCTOLIB",
+                    "etat_administratif": "A",
+                }
+            ],
+        }
+    )
+    out = tool.execute(EmployerLookupInput(query="doctolib"))
+    assert out is not None
+    assert out.card["found"] is True
+    assert out.card["siren"] == "882244372"
+    assert out.card["nom_complet"] == "DOCTOLIB (DOCTOLIB)"
+
+
+def test_employer_tool_drops_ceased_companies_on_name_queries_only() -> None:
+    """A ceased company never resolves a free-text query, but an explicit SIREN still
+    identifies it (`is_active: False` downstream)."""
+    payload = {
+        "total_results": 1,
+        "results": [{"siren": "123456789", "nom_complet": "DOCTOLIB", "etat_administratif": "C"}],
+    }
+    tool = _employer_tool(payload)
+    out = tool.execute(EmployerLookupInput(query="doctolib"))
+    assert out is not None
+    assert out.card["found"] is False
+
+    tool = _employer_tool(payload)
+    out = tool.execute(EmployerLookupInput(query="123456789"))
+    assert out is not None
+    assert out.card["found"] is True
+    assert out.card["is_active"] is False
+
+
+def test_tension_tool_and_csv_parser(tmp_path: Path) -> None:
+    csv_file = tmp_path / "tension.csv"
+    csv_file.write_text(
+        "region_code,region_name,rome_code,fap_code,job_label\n"
+        "11,Île-de-France,M1805,M2Z90,Études et développement informatique\n"
+        "84,Auvergne-Rhône-Alpes,M1805,M2Z90,Études et développement informatique\n"
+        "BAD,Invalid,ZZZZZ,X,Ignored row\n",
+        encoding="utf-8",
+    )
+    records = parse_tension_csv(csv_file)
+    assert len(records) == 2
+
+    class InMemoryTensionStore:
+        def find(self, rome_code: str, region_code: str | None = None) -> list[TensionRecord]:
+            return [
+                r
+                for r in records
+                if r.rome_code == rome_code.upper()
+                and (region_code is None or r.region_code == region_code)
+            ]
+
+        def find_by_region(self, region_code: str) -> list[TensionRecord]:
+            return [r for r in records if r.region_code == region_code]
+
+        def search_by_label(
+            self, query: str, region_code: str | None = None, limit: int = 25
+        ) -> list[TensionRecord]:
+            from tools.tension import _expand_job_query, _normalize_label
+
+            terms = _expand_job_query(query)
+            return [
+                r
+                for r in records
+                if (region_code is None or r.region_code == region_code)
+                and any(t in _normalize_label(r.job_label) for t in terms)
+            ][:limit]
+
+        def closest_by_label(
+            self, query: str, region_code: str | None = None, limit: int = 5
+        ) -> list[TensionRecord]:
+            return []
+
+    tool = JobTensionTool(store=InMemoryTensionStore(), now_fn=lambda: NOW)
+    hit = tool.execute(JobTensionInput(rome_code="m1805", region_code="11"))
+    assert hit is not None
+    assert hit.card["in_tension"] is True
+    assert hit.card["mode"] == "exact_rome"
+    assert hit.card["arrete_date"] == date(2025, 5, 21).isoformat()
+    miss = tool.execute(JobTensionInput(rome_code="M1805", region_code="75"))
+    assert miss is not None
+    assert miss.card["in_tension"] is False
+
+    with pytest.raises(ValidationError):
+        JobTensionInput(rome_code="NOT_A_ROME")
+
+
+def test_tension_tool_search_job_and_list_region_modes() -> None:
+    from tools.tension import _expand_job_query
+
+    records = [
+        TensionRecord(
+            region_code="11",
+            region_name="Île-de-France",
+            rome_code="M1805",
+            fap_code="M2Z90",
+            job_label="Études et développement informatique",
+            arrete_nor="TSSD2508346A",
+            arrete_date=date(2025, 5, 21),
+            source_url="https://www.legifrance.gouv.fr/eli/arrete/2025/5/21/TSSD2508346A/jo/texte",
+        ),
+        TensionRecord(
+            region_code="84",
+            region_name="Auvergne-Rhône-Alpes",
+            rome_code="I1401",
+            fap_code="M1Z81",
+            job_label="Cuisinier / Cuisinière",
+            arrete_nor="TSSD2508346A",
+            arrete_date=date(2025, 5, 21),
+            source_url="https://www.legifrance.gouv.fr/eli/arrete/2025/5/21/TSSD2508346A/jo/texte",
+        ),
+    ]
+
+    class InMemoryTensionStore:
+        def find(self, rome_code: str, region_code: str | None = None) -> list[TensionRecord]:
+            return []
+
+        def find_by_region(self, region_code: str) -> list[TensionRecord]:
+            return [r for r in records if r.region_code == region_code]
+
+        def search_by_label(
+            self, query: str, region_code: str | None = None, limit: int = 25
+        ) -> list[TensionRecord]:
+            from tools.tension import _normalize_label
+
+            terms = _expand_job_query(query)
+            return [
+                r
+                for r in records
+                if (region_code is None or r.region_code == region_code)
+                and any(t in _normalize_label(r.job_label) for t in terms)
+            ][:limit]
+
+        def closest_by_label(
+            self, query: str, region_code: str | None = None, limit: int = 5
+        ) -> list[TensionRecord]:
+            return []
+
+    # EN alias "developer" expands to French fragments and matches the accented label.
+    assert "developpement" in _expand_job_query("developer")
+
+    tool = JobTensionTool(store=InMemoryTensionStore(), now_fn=lambda: NOW)
+
+    search = tool.execute(JobTensionInput(mode="search_job", job_query="developer"))
+    assert search is not None
+    assert search.card["mode"] == "search_job"
+    assert search.card["match_count"] == 1
+    assert search.card["jobs"][0]["rome_code"] == "M1805"
+    assert len(search.facts) == 1
+    assert "1 métier(s) listé(s)" in search.facts[0].value
+
+    cook = tool.execute(JobTensionInput(mode="search_job", job_query="cook", region_code="84"))
+    assert cook is not None
+    assert cook.card["match_count"] == 1
+    assert cook.card["jobs"][0]["job_label"] == "Cuisinier / Cuisinière"
+
+    none = tool.execute(JobTensionInput(mode="search_job", job_query="astronaut", region_code="11"))
+    assert none is not None
+    assert none.card["match_count"] == 0
+    assert "aucun" in none.facts[0].value
+
+    listed = tool.execute(JobTensionInput(mode="list_region", region_code="84"))
+    assert listed is not None
+    assert listed.card["mode"] == "list_region"
+    assert listed.card["total_count"] == 1
+    assert listed.card["region_name"] == "Auvergne-Rhône-Alpes"
+    assert len(listed.card["jobs"]) == 1
+    # list_region emits exactly one compact citable fact with the exact count + arrêté reference.
+    assert len(listed.facts) == 1
+    assert "1 métiers en tension listés en région Auvergne-Rhône-Alpes" in listed.facts[0].value
+    assert "TSSD2508346A" in listed.facts[0].value
+
+    with pytest.raises(ValidationError):
+        JobTensionInput(mode="search_job", region_code="11")  # missing job_query
+    with pytest.raises(ValidationError):
+        JobTensionInput(mode="list_region")  # missing region_code
+    with pytest.raises(ValidationError):
+        JobTensionInput(mode="exact_rome")  # missing rome_code
+
+
+def test_answer_renders_tool_facts_and_citations_verify_tool_figures() -> None:
+    from rag import citations
+    from rag.answer import StructuredAnswer, _Sentence, render_messages, to_draft
+    from rag.citations import AnswerSentence
+    from rag.faithfulness import citable_texts
+    from rag.precedence import PrecedenceDecision
+    from rag.retrieval import RetrievedChunk
+    from tools.runtime import ToolFact
+
+    chunk = RetrievedChunk(
+        id="law:CESEDA:L421-9",
+        source_type="law",
+        source_id="CESEDA",
+        title="CESEDA L. 421-9",
+        url="https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000042776246",
+        text="Le salaire pour le passeport talent doit atteindre le seuil légal.",
+        nationality_scope="all",
+        authority="Légifrance",
+        score=0.9,
+        lexical_rank=1,
+        vector_rank=1,
+        in_force_from=None,
+        fetched_at=NOW,
+    )
+    decision = PrecedenceDecision(governing="general", topic=None, regime_id="general")
+    fact = ToolFact(
+        id="salary_threshold:net",
+        label="Monthly gross / estimated net",
+        value="3500.0 EUR/month gross (42000.0 EUR/year) -> estimated net 2730.5 EUR/month",
+        source_name="URSSAF Mon-Entreprise",
+        source_url="https://mon-entreprise.urssaf.fr/simulateurs/salaire-brut-net",
+        fetched_at=NOW.isoformat(),
+    )
+
+    _system, user_msg = render_messages(
+        "Mon salaire suffit-il ?", "fr", [chunk], decision, tool_facts=[fact]
+    )
+    assert "<verified_tool_facts>" in user_msg
+    assert "T1 Monthly gross / estimated net" in user_msg
+    assert "2730.5 EUR/month" in user_msg
+
+    draft = to_draft(
+        StructuredAnswer(
+            declined=False,
+            sentences=[
+                _Sentence(
+                    text="Pour 42 000 EUR/an, le net estimé est de 2 730.5 EUR/mois.",
+                    source_ids=["T1"],
+                )
+            ],
+        ),
+        chunks=[chunk],
+        tool_facts=[fact],
+    )
+    assert draft.sentences[0].chunk_ids == ("tool:salary_threshold:net",)
+
+    texts = citable_texts([chunk], (), "fr", tool_facts=[fact])
+    checked_ok = citations.check(draft.sentences, texts)
+    assert len(checked_ok.kept) == 1
+    assert not checked_ok.dropped
+
+    checked_bad = citations.check(
+        [
+            AnswerSentence(
+                text="Le salaire minimum requis est de 99 999 EUR/an.",
+                chunk_ids=("tool:salary_threshold:net",),
+            )
+        ],
+        texts,
+    )
+    assert not checked_bad.kept
+    assert len(checked_bad.dropped) == 1
+
+
+def test_graph_runs_structured_tools_in_parallel_and_degrades_gracefully() -> None:
+    from collections.abc import Sequence
+
+    from rag.answer import DraftAnswer
+    from rag.citations import AnswerSentence
+    from rag.graph import Deps, build_graph
+    from rag.precedence import PrecedenceDecision
+    from rag.retrieval import Filters, RetrievalResult, RetrievedChunk
+    from rag.rules import RuleRow
+    from tools.runtime import ToolFact, ToolOutput
+
+    chunk = RetrievedChunk(
+        id="law:CESEDA:L421-9",
+        source_type="law",
+        source_id="CESEDA",
+        title="CESEDA L. 421-9",
+        url="https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000042776246",
+        text="L'article L. 421-9 fixe les conditions de rémunération du salarié qualifié.",
+        nationality_scope="all",
+        authority="Légifrance",
+        score=0.9,
+        lexical_rank=1,
+        vector_rank=1,
+        in_force_from=None,
+        fetched_at=NOW,
+    )
+
+    class FakeRetriever:
+        def retrieve(
+            self,
+            question: str,
+            filters: Filters,
+            depth: int = 10,
+            query_vector: Sequence[float] | None = None,
+            lexical_query: str | None = None,
+        ) -> RetrievalResult:
+            return RetrievalResult([chunk], 12, 1, 1, [0.1])
+
+    class FakeAnswerer:
+        def answer(
+            self,
+            question: str,
+            lang: str,
+            chunks: Sequence[RetrievedChunk],
+            decision: PrecedenceDecision,
+            rules: Sequence[RuleRow] = (),
+            history: Sequence[tuple[str, str]] = (),
+            tool_facts: Sequence[ToolFact] = (),
+        ) -> DraftAnswer:
+            assert len(tool_facts) == 1
+            return DraftAnswer(
+                declined=False,
+                sentences=[
+                    AnswerSentence(
+                        text="L'article L. 421-9 fixe les conditions de rémunération.",
+                        chunk_ids=("law:CESEDA:L421-9",),
+                    ),
+                    AnswerSentence(
+                        text="Le net estimé est de 2 730.5 EUR/mois.",
+                        chunk_ids=("tool:salary_threshold:net",),
+                    ),
+                ],
+                prompt_tokens=20,
+                completion_tokens=15,
+            )
+
+    class FakeSalaryTool:
+        def execute(self, params: SalaryThresholdInput) -> ToolOutput:
+            fact = ToolFact(
+                id="salary_threshold:net",
+                label="Monthly gross / estimated net",
+                value="3500.0 EUR/month gross (42000.0 EUR/year) -> estimated net 2730.5 EUR/month",
+                source_name="URSSAF Mon-Entreprise",
+                source_url="https://mon-entreprise.urssaf.fr/simulateurs/salaire-brut-net",
+                fetched_at=NOW.isoformat(),
+            )
+            return ToolOutput(
+                tool_name="salary_threshold",
+                card={"monthly_gross_eur": 3500.0, "estimated_monthly_net_eur": 2730.5},
+                facts=(fact,),
+                source_name=fact.source_name,
+                source_url=fact.source_url,
+                fetched_at=fact.fetched_at,
+            )
+
+    seen_employer_queries: list[str] = []
+
+    class FailingEmployerTool:
+        def execute(self, params: EmployerLookupInput) -> ToolOutput | None:
+            seen_employer_queries.append(params.query)
+            raise RuntimeError("upstream timeout")
+
+    graph = build_graph(
+        Deps(
+            retriever=FakeRetriever(),
+            answerer=FakeAnswerer(),
+            salary_tool=FakeSalaryTool(),
+            employer_tool=FailingEmployerTool(),
+        )
+    )
+
+    state = graph.invoke(
+        {
+            "question": "Mon salaire de 42 000 EUR suffit-il pour un titre salarié ?",
+            "lang": "fr",
+            "on": date(2026, 12, 3),
+            "salary_gross": 42000.0,
+            "salary_period": "annual",
+            "employer_query": "Contact alice@example.com chez ACME SAS",
+        }
+    )
+
+    assert len(seen_employer_queries) == 1
+    assert "alice@example.com" not in seen_employer_queries[0]
+    assert state["tools_invoked"] == ["salary_threshold"]
+
+    response = state["response"]
+    assert response["kind"] == "answer"
+    assert len(response["tool_cards"]) == 1
+    assert response["tool_cards"][0]["monthly_gross_eur"] == 3500.0
+    tool_sources = [s for s in response["sources"] if s["source_type"] == "tool"]
+    assert len(tool_sources) == 1
+    assert tool_sources[0]["url"] == "https://mon-entreprise.urssaf.fr/simulateurs/salaire-brut-net"
+    assert response["sentences"][1]["sources"] == [2]
+
+
+def test_tension_tool_caches_per_mode_query_and_region() -> None:
+    from tools.runtime import ToolCacheStore
+
+    records = [
+        TensionRecord(
+            region_code=rc,
+            region_name=rn,
+            rome_code="M1805",
+            fap_code="M2Z90",
+            job_label="Études et développement informatique",
+            arrete_nor="TSSD2508346A",
+            arrete_date=date(2025, 5, 21),
+            source_url="https://www.legifrance.gouv.fr/x",
+        )
+        for rc, rn in (("11", "Île-de-France"), ("84", "Auvergne-Rhône-Alpes"))
+    ]
+
+    class CountingStore:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, str | None]] = []
+
+        def find(self, rome_code: str, region_code: str | None = None) -> list[TensionRecord]:
+            self.calls.append(("find", region_code))
+            return [r for r in records if r.rome_code == rome_code.upper()]
+
+        def find_by_region(self, region_code: str) -> list[TensionRecord]:
+            self.calls.append(("find_by_region", region_code))
+            return [r for r in records if r.region_code == region_code]
+
+        def search_by_label(
+            self, query: str, region_code: str | None = None, limit: int = 25
+        ) -> list[TensionRecord]:
+            self.calls.append(("search", region_code))
+            return records
+
+        def closest_by_label(
+            self, query: str, region_code: str | None = None, limit: int = 5
+        ) -> list[TensionRecord]:
+            self.calls.append(("closest", region_code))
+            return []
+
+    class DictCache(ToolCacheStore):
+        def __init__(self) -> None:
+            self.rows: dict[tuple[str, str], dict[str, Any]] = {}
+
+        def get(self, tool_name: str, cache_key: str, now: datetime) -> dict[str, Any] | None:
+            row = self.rows.get((tool_name, cache_key))
+            return row
+
+        def put(
+            self,
+            tool_name: str,
+            cache_key: str,
+            payload: dict[str, Any],
+            now: datetime,
+            expires_at: datetime,
+        ) -> None:
+            self.rows[(tool_name, cache_key)] = payload
+
+    store = CountingStore()
+    cache = DictCache()
+    tool = JobTensionTool(store=store, cache=cache, now_fn=lambda: NOW)
+
+    # Same turn twice -> one underlying query (cache hit on the 2nd call).
+    a = tool.execute(JobTensionInput(mode="list_region", region_code="11"))
+    b = tool.execute(JobTensionInput(mode="list_region", region_code="11"))
+    assert a is not None and b is not None
+    assert a.card["total_count"] == b.card["total_count"] == 1
+    assert len([c for c in store.calls if c == ("find_by_region", "11")]) == 1
+
+    # Browsing another region is a distinct cache entry, not a collision.
+    c = tool.execute(JobTensionInput(mode="list_region", region_code="84"))
+    assert c is not None and c.card["region_code"] == "84"
+    assert ("find_by_region", "84") in store.calls
+
+    # search_job in a region and exact_rome are distinct keys too.
+    tool.execute(JobTensionInput(mode="search_job", job_query="développeur", region_code="11"))
+    tool.execute(JobTensionInput(mode="search_job", job_query="développeur", region_code="84"))
+    tool.execute(JobTensionInput(rome_code="M1805", region_code="11"))
+    keys = {k for (_, k) in cache.rows}
+    assert keys == {
+        "v2:list_region:11",
+        "v2:list_region:84",
+        "v2:search_job:developpeur:11",
+        "v2:search_job:developpeur:84",
+        "v2:exact_rome:M1805:11",
+    }
+    assert cache.rows[("lookup_job_tension", "v2:list_region:11")]["card"]["region_name"] == (
+        "Île-de-France"
+    )
+
+
+def test_tension_search_falls_back_to_closest_matches_when_not_listed() -> None:
+    import difflib
+
+    from tools.tension import _normalize_label
+
+    records = [
+        TensionRecord(
+            region_code="11",
+            region_name="Île-de-France",
+            rome_code="M1805",
+            fap_code="M2Z90",
+            job_label="Études et développement informatique",
+            arrete_nor="TSSD2508346A",
+            arrete_date=date(2025, 5, 21),
+            source_url="https://www.legifrance.gouv.fr/x",
+        ),
+        TensionRecord(
+            region_code="11",
+            region_name="Île-de-France",
+            rome_code="M1803",
+            fap_code="M2Z90",
+            job_label="Administration de systèmes d'information",
+            arrete_nor="TSSD2508346A",
+            arrete_date=date(2025, 5, 21),
+            source_url="https://www.legifrance.gouv.fr/x",
+        ),
+    ]
+
+    class Store:
+        def find(self, rome_code: str, region_code: str | None = None) -> list[TensionRecord]:
+            return []
+
+        def find_by_region(self, region_code: str) -> list[TensionRecord]:
+            return [r for r in records if r.region_code == region_code]
+
+        def search_by_label(
+            self, query: str, region_code: str | None = None, limit: int = 25
+        ) -> list[TensionRecord]:
+            terms = _expand_job_query(query)
+            return [
+                r
+                for r in records
+                if (region_code is None or r.region_code == region_code)
+                and any(t in _normalize_label(r.job_label) for t in terms)
+            ][:limit]
+
+        def closest_by_label(
+            self, query: str, region_code: str | None = None, limit: int = 5
+        ) -> list[TensionRecord]:
+            scoped = [r for r in records if region_code is None or r.region_code == region_code]
+            q = _normalize_label(query)
+            tokens = [
+                t
+                for t in (_normalize_label(w) for w in query.replace("-", " ").split())
+                if len(t) >= 4
+            ]
+            by_token = [
+                r for r in scoped if any(t in _normalize_label(r.job_label) for t in tokens)
+            ]
+            if by_token:
+                return by_token[:limit]
+            labels = {_normalize_label(r.job_label): r for r in scoped}
+            close = difflib.get_close_matches(q, list(labels), n=limit, cutoff=0.55)
+            return [labels[c] for c in close]
+
+    from tools.tension import _expand_job_query
+
+    tool = JobTensionTool(store=Store(), now_fn=lambda: NOW)
+    # "développeur" alias-expands to "developpement", which IS in "Études et développement
+    # informatique" -> exact hit.
+    hit = tool.execute(
+        JobTensionInput(mode="search_job", job_query="développeur", region_code="11")
+    )
+    assert hit is not None
+    assert hit.card["match_count"] == 1
+    assert hit.card["closest_matches"] == []
+
+    # A query with no exact hit falls back to closest matches and the fact orients the user.
+    miss = tool.execute(
+        JobTensionInput(mode="search_job", job_query="développement web", region_code="11")
+    )
+    assert miss is not None
+    assert miss.card["match_count"] == 0
+    assert miss.card["closest_matches"]  # token fallback found the dev métier
+    assert "plus proches" in miss.facts[0].value
+
+    # Truly unrelated query: still no match, honest "aucun".
+    none = tool.execute(
+        JobTensionInput(mode="search_job", job_query="astrophysicien", region_code="11")
+    )
+    assert none is not None
+    assert none.card["match_count"] == 0
+    assert none.card["closest_matches"] == []
+    assert "aucun" in none.facts[0].value

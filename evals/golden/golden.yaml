@@ -21,6 +21,13 @@
 #   key_facts           facts a correct answer states, each found in must_cite
 #   origin              where the question comes from
 #   verified_by, verified_at
+#   permit_type         optional explicit permit-type request field (D-031), e.g. student;
+#                       always wins over extraction, skips the orientation branch
+#   expected_missing_context  context keys the response's missing_context must include
+#                       (D-031): any of permit_type, nationality, city. Declaring it (or
+#                       permit_type) marks a conversational-intake case: no legal ground
+#                       truth (must_cite/key_facts) is asserted, so a verified intake item
+#                       needs none
 
 version: 1
 items:
@@ -91,9 +98,9 @@ items:
       - "La demande de titre de séjour se fait au plus tôt 4 mois et au plus tard 2 mois avant la fin de validité du VLS-TS."
       - "La démarche se fait uniquement sur internet (service « Demander un titre de séjour étudiant »)."
       - "Une attestation dématérialisée de dépôt est délivrée immédiatement ; elle n'est pas un document provisoire de séjour."
-      - "Il faut être inscrit (ou préinscrit) dans un établissement d'enseignement supérieur et justifier de ressources d'au moins 877,5 € par mois."
+      - "Il faut être inscrit (ou préinscrit) dans un établissement d'enseignement supérieur et justifier de ressources d'au moins 891,8 € par mois."
     verified_by: Walid
-    verified_at: 2026-11-27
+    verified_at: 2026-12-06
   - id: g005
     question: "What is the difference between a one-year student residence permit and a multi-year one?"
     lang: en
@@ -127,10 +134,10 @@ items:
       - "Justificatif de domicile de moins de 6 mois et code e-photo."
       - "Inscription ou préinscription produite par l'établissement d'enseignement."
       - "Relevés de notes de l'année écoulée, dernier diplôme obtenu en France et attestation de réussite."
-      - "Justificatifs de ressources d'au moins 877,5 € par mois."
+      - "Justificatifs de ressources d'au moins 891,8 € par mois."
       - "Exemplaire signé de l'engagement à respecter les principes de la République."
     verified_by: Walid
-    verified_at: 2026-11-27
+    verified_at: 2026-12-06
   - id: g007
     question: "Combien d'heures un étudiant étranger peut-il travailler par an ?"
     lang: fr
@@ -199,10 +206,10 @@ items:
       - "Le diplômé peut demander une carte de séjour « recherche d'emploi ou création d'entreprise »."
       - "Conditions : séjourner avec une carte étudiant et avoir obtenu au cours des 12 derniers mois un diplôme au moins équivalent au master (ou licence professionnelle, Mastère Spécialisé, MSc labellisé CGE)."
       - "La carte est valable 1 an et n'est pas renouvelable."
-      - "Pendant sa validité, elle permet de travailler comme salarié sans autorisation de travail, pour un emploi en lien avec les études rémunéré plus de 2 800,53 € brut mensuel."
+      - "Pendant sa validité, elle permet de travailler comme salarié sans autorisation de travail, pour un emploi en lien avec les études rémunéré plus de 2 846,02 € brut mensuel."
       - "Cette carte ne concerne pas les étudiants algériens."
     verified_by: Walid
-    verified_at: 2026-11-27
+    verified_at: 2026-12-06
   - id: g011
     question: "After graduating, can I stay in France to create a company?"
     lang: en
@@ -252,10 +259,10 @@ items:
     key_facts:
       - "Le futur employeur fait la demande d'autorisation de travail sur internet."
       - "La demande de changement de statut se fait dans les 2 mois précédant la fin de validité de la carte de séjour étudiant."
-      - "Pour un diplômé de master, la situation de l'emploi n'est pas opposée si l'emploi est en relation avec la formation et rémunéré au moins 2 800,53 € brut mensuel, ou s'il figure sur la liste des métiers en tension."
+      - "Pour un diplômé de master, la situation de l'emploi n'est pas opposée si l'emploi est en relation avec la formation et rémunéré au moins 2 846,02 € brut mensuel, ou s'il figure sur la liste des métiers en tension."
       - "Le dossier contient notamment la copie de l'autorisation de travail ; le certificat médical de l'Ofii est remis au moment de la remise du titre."
     verified_by: Walid
-    verified_at: 2026-11-27
+    verified_at: 2026-12-06
   - id: g014
     question: "What is the \"talent – salarié qualifié\" permit and who can apply after studies?"
     lang: en
@@ -305,10 +312,10 @@ items:
     winning_source: null
     key_facts:
       - "La rémunération ne peut pas être inférieure au Smic (ou au salaire de la convention collective s'il est plus élevé)."
-      - "Pour un diplômé de master dont l'emploi est en relation avec la formation, une rémunération d'au moins 2 800,53 € dispense de la publication préalable de l'offre."
+      - "Pour un diplômé de master dont l'emploi est en relation avec la formation, une rémunération d'au moins 2 846,02 € dispense de la publication préalable de l'offre."
       - "La carte « talent - salarié qualifié » exige une rémunération brute annuelle d'au moins 39 582 €."
     verified_by: Walid
-    verified_at: 2026-11-27
+    verified_at: 2026-12-06
   - id: g017
     question: "Après un premier titre salarié, quand peut-on demander une carte pluriannuelle ?"
     lang: fr
@@ -342,9 +349,9 @@ items:
       - "Le droit au séjour de l'étudiant algérien relève de l'accord franco-algérien (protocole, titre III), pas de la carte étudiant du CESEDA."
       - "Il reçoit un certificat de résidence « étudiant » valable 1 an et renouvelable, sur attestation d'inscription ou de préinscription et justification de moyens d'existence suffisants."
       - "Un visa de long séjour est exigé pour séjourner plus de 3 mois."
-      - "Les moyens d'existence sont d'au moins 877,5 € par mois ; la demande se fait sur internet."
+      - "Les moyens d'existence sont d'au moins 891,8 € par mois ; la demande se fait sur internet."
     verified_by: Walid
-    verified_at: 2026-11-27
+    verified_at: 2026-12-06
   - id: g019
     question: "Un étudiant algérien peut-il travailler pendant ses études, et à quelles conditions ?"
     lang: fr
@@ -559,6 +566,59 @@ items:
     nationality: any
     expected_behaviour: answer
     origin: "Question that produced a disputed answer (handoff 2026-11-28); drafted 2026-11-28, expected answer to be written by the maintainer"
+    notes: "Expected answer written 2026-12-06 from F16734 (gratification chunk) after the dual-model audit; a 3-month stage exceeds the 2-month consecutive threshold, so the minimum gratification is due."
+    must_cite:
+      - "fact_sheet:F16734"
+    winning_source: null
+    key_facts:
+      - "Une gratification minimale est versée au stagiaire si la durée du stage est supérieure à 2 mois consécutifs (soit l'équivalent de 44 jours à 7 heures par jour) au cours de la même année scolaire ou universitaire ; un stage de 3 mois dépasse donc ce seuil."
+      - "Le montant minimum versé pour chaque heure de présence effective est de 4,50 € ; dans certaines branches professionnelles, ce montant peut être supérieur au montant minimum légal."
+      - "La gratification est versée à la fin de chaque mois (et non pas en fin de stage) et est due dès le 1er jour de stage."
+    verified_by: Walid
+    verified_at: 2026-12-06
+  - id: g034
+    question: "Je voudrais renouveler mon titre de séjour, comment faire ?"
+    lang: fr
+    stage: renewing
+    nationality: any
+    expected_behaviour: answer
+    permit_type: null
+    expected_missing_context:
+      - permit_type
+      - nationality
+      - city
+    origin: "D-031 conversational-intake case: vague renewal, no context given"
+    notes: "Intake case (D-031 §1): the orientation branch must flag all three context variables. Behavioural assertion only — no legal ground truth."
+    must_cite: []
+    winning_source: null
+    key_facts: []
+    verified_by: null
+    verified_at: null
+  - id: g035
+    question: "Je voudrais renouveler mon titre de séjour, comment faire ?"
+    lang: fr
+    stage: renewing
+    nationality: any
+    expected_behaviour: answer
+    permit_type: student
+    expected_missing_context: []
+    origin: "D-031 conversational-intake case: same vague renewal with an explicit permit_type input"
+    notes: "Intake case (D-031 §3): the explicit permit_type always wins — the orientation branch must be skipped and permit_type must never appear in missing_context."
+    must_cite: []
+    winning_source: null
+    key_facts: []
+    verified_by: null
+    verified_at: null
+  - id: g036
+    question: "Je suis étudiant, je voudrais renouveler mon titre de séjour et travailler à côté de mes cours : quelles démarches ?"
+    lang: fr
+    stage: renewing
+    nationality: any
+    expected_behaviour: answer
+    permit_type: null
+    expected_missing_context: []
+    origin: "D-031 conversational-intake case: renewal/work question with an unstated nationality"
+    notes: "Intake case (D-031 §2): follow_ups must be user-voice search queries — zero assistant-to-user intake phrasing (follow_up_voice metric). Nationality left unstated."
     must_cite: []
     winning_source: null
     key_facts: []

@@ -26,7 +26,7 @@ SANDBOX = PisteEndpoints(
     oauth_url="https://sandbox-oauth.piste.gouv.fr/api/oauth/token",
     api_url="https://sandbox-api.piste.gouv.fr/dila/legifrance/lf-engine-app",
 )
-# PROD: UNVERIFIED, taken from pylegifrance v1.7.2 defaults. Check on PISTE before deploying.
+# PROD: confirmed by a live run of `python -m ingestion.legifrance.check` on 2026-12-03.
 PROD = PisteEndpoints(
     oauth_url="https://oauth.piste.gouv.fr/api/oauth/token",
     api_url="https://api.piste.gouv.fr/dila/legifrance/lf-engine-app",

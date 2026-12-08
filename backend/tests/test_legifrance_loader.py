@@ -61,7 +61,7 @@ def test_recorded_article_gives_one_chunk_keyed_by_cid() -> None:
     (draft,) = article_drafts(article, ON, SourceMeta(journey_stages=("arriving",)))
     assert draft.id == f"law:{L422_1_CID}:0"
     assert draft.title == "CESEDA, article L422-1"
-    assert draft.url.endswith(f"/codes/article_lc/{L422_1_ID}/2026-11-26")
+    assert draft.url.endswith(f"/codes/article_lc/{L422_1_ID}")
     assert draft.in_force_from == date(2021, 5, 1)
     assert draft.in_force_to is None
     first_line, body = draft.text.split("\n\n", 1)
@@ -85,3 +85,13 @@ def test_long_article_is_split_and_keeps_its_id() -> None:
     assert {d.source_id for d in drafts} == {"LEGIARTI000000000003"}
     assert [d.chunk_index for d in drafts] == list(range(len(drafts)))
     assert all(len(d.text) <= MAX_CHUNK_CHARS + 100 for d in drafts)
+
+
+def test_oversized_section_is_skipped_not_truncated() -> None:
+    skipped = resolve(_toc(), [STUDENT_SECTION], [], max_section_articles=2)
+    assert skipped.article_ids == ()
+    assert skipped.unresolved_sections == ()
+    assert skipped.skipped_oversized_sections == (STUDENT_SECTION,)
+    ok = resolve(_toc(), [STUDENT_SECTION], [], max_section_articles=3)
+    assert ok.skipped_oversized_sections == ()
+    assert len(ok.article_ids) == 3

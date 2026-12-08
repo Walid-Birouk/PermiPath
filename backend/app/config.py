@@ -1,6 +1,7 @@
 """Application settings, loaded from environment variables (see `.env.example`)."""
 
 import json
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal
@@ -22,6 +23,10 @@ class Settings(BaseSettings):
     )
     mistral_api_key: SecretStr | None = None
     deepseek_api_key: SecretStr | None = None
+    extractor_model: str = "mistral-small-2506"
+    """EU-hosted Mistral model for the silent intent extractor (D-026); cheap and fast by design."""
+    context_model: str = "mistral-small-2506"
+    """Mistral model for ingestion-time contextual retrieval prefixes."""
     piste_client_id: str | None = None
     piste_client_secret: SecretStr | None = None
     daily_question_limit: int = Field(default=20, ge=1)
@@ -41,10 +46,12 @@ class Settings(BaseSettings):
     warm_start: bool = False
     """Build the agent and the request guard at server start instead of on the first `/ask`
     (D-024). Production: true. Requires `MISTRAL_API_KEY`: startup fails without it."""
-    # Mistral list prices, USD per million tokens (docs.mistral.ai/inference/pricing and the
-    # model cards, read 2026-11-27). Counted 1:1 as EUR by the spend cap (D-020).
-    price_chat_input_per_m: float = Field(default=0.15, ge=0)
-    price_chat_output_per_m: float = Field(default=0.6, ge=0)
+    # Mistral list prices (USD per million tokens, verified against
+    # https://docs.mistral.ai/inference/pricing), counted 1:1 as EUR by the spend cap (D-020).
+    # Chat defaults target `zai-glm-5-3` ($1.40/M input, $4.40/M output) and
+    # `mistral-embed` ($0.10/M input). Override via env vars if your invoice differs.
+    price_chat_input_per_m: float = Field(default=1.4, ge=0)
+    price_chat_output_per_m: float = Field(default=4.4, ge=0)
     price_embed_input_per_m: float = Field(default=0.1, ge=0)
     tracing_mode: Literal["off", "full", "metadata"] = "off"
     """Langfuse tracing (D-021): `full` in development and evals, `metadata` (no text) in
@@ -54,6 +61,55 @@ class Settings(BaseSettings):
     langfuse_base_url: str = "https://cloud.langfuse.com"
     """EU region by default."""
     langfuse_environment: str = "development"
+    enabled_topics: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    """Optional `OUT_OF_SCOPE` guardrail topics unlocked once their official sources are indexed
+    (e.g. `["naturalisation", "family_reunification", "other_permit"]`; D-029). Empty by default
+    (student-to-employee journey); production unlocks all three via render.yaml (D-032)."""
+    fallback_answer_model: Literal["deepseek"] | None = None
+    """Optional fallback answerer on the direct DeepSeek API (separate budget from Mistral),
+    used when the primary Mistral answerer raises — provider-outage resilience (D-033). Requires
+    DEEPSEEK_API_KEY. Off by default; local compose sets it, production does not."""
+    brand_api_keys: Annotated[dict[str, SecretStr], NoDecode] = Field(default_factory=dict)
+    """Per-brand API keys for B2B access to brand-scoped routes (Phase 3, D-030), parsed from
+    `BRAND_API_KEYS=brand1:key1,brand2:key2`. Empty (local dev): brand-scoped routes run with
+    `brand_id="dev"`. Brand ids are slugs; keys are secrets compared in constant time."""
+
+    @field_validator("brand_api_keys", mode="before")
+    @classmethod
+    def _parse_brand_api_keys(cls, value: object) -> object:
+        if isinstance(value, str):
+            items: list[str] = []
+            for pair in value.split(","):
+                cleaned = pair.strip()
+                if not cleaned:
+                    continue
+                brand, separator, key = cleaned.partition(":")
+                if not separator or not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", brand) or not key:
+                    raise ValueError(
+                        f"invalid BRAND_API_KEYS entry {cleaned!r}; expected 'brand:key'"
+                    )
+                items.append(f"{brand}:{key.strip()}")
+            value = items
+        if isinstance(value, list):
+            keys: dict[str, str] = {}
+            for pair in value:
+                brand, _, key = str(pair).partition(":")
+                if key:
+                    keys[brand] = key
+            return keys
+        return value
+
+    @field_validator("enabled_topics", mode="before")
+    @classmethod
+    def _parse_enabled_topics(cls, value: object) -> object:
+        if isinstance(value, str):
+            text = value.strip()
+            items = json.loads(text) if text.startswith("[") else text.split(",")
+        else:
+            items = value
+        if isinstance(items, list):
+            return [str(t).strip().strip("'\"") for t in items if str(t).strip()]
+        return value
 
     @field_validator("cors_origins", mode="before")
     @classmethod

@@ -35,6 +35,7 @@ _NOTES = frozenset({"ASavoir", "Attention", "ANoter", "Rappel", "Exemple"})
 _WHITESPACE = re.compile(r"\s+")
 _ARTICLE_URL = re.compile(r"/codes/article_lc/(LEGIARTI\d+)")
 _SECTION_URL = re.compile(r"/codes/section_lc/(LEGITEXT\d+)/(LEGISCTA\d+)")
+_SECTION_ID_URL = re.compile(r"/codes/id/(LEGISCTA\d+)")
 _JORF_URL = re.compile(r"(JORFTEXT\d+)")
 _MODIFIED = re.compile(r"modified\s+(\d{4}-\d{2}-\d{2})")
 
@@ -167,6 +168,10 @@ def _reference(element: ET.Element) -> LegalReference:
         return LegalReference("article", url, title, legi_id=match.group(1))
     if match := _SECTION_URL.search(url):
         return LegalReference("section", url, title, legi_id=match.group(2), text_id=match.group(1))
+    if match := _SECTION_ID_URL.search(url):
+        # `/codes/id/LEGISCTA...` carries the section cid but not the code's LEGITEXT id;
+        # the pipeline matches it to a declared code by title (mirroring bare articles).
+        return LegalReference("section", url, title, legi_id=match.group(1))
     if match := _JORF_URL.search(url):
         return LegalReference("jorf_text", url, title, legi_id=match.group(1))
     return LegalReference("other", url, title)
