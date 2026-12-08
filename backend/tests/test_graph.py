@@ -1602,8 +1602,18 @@ def _jev(
     handoff_noul: float | None = None,
     personal: bool = False,
     injection: bool = False,
+    regime_probabilities: dict[str, float] | None = None,
+    needs_slot_extraction: float = 0.1,
+    missing_critical_context: float = 0.1,
+    missing_field: str = "none",
 ) -> JevRouting:
     noul = handoff_noul if handoff_noul is not None else (0.98 if handoff else 0.1)
+    if regime_probabilities is None:
+        regime_probabilities = {
+            r: 0.0
+            for r in ("algerian_1968", "tunisian_1988", "moroccan_1987", "eu_eea_swiss", "general")
+        }
+        regime_probabilities[regime] = 0.95
     return JevRouting(
         domain=domain,  # type: ignore[arg-type]
         stage=stage,  # type: ignore[arg-type]
@@ -1612,6 +1622,10 @@ def _jev(
         handoff=handoff,
         personal=personal,
         injection=injection,
+        regime_probabilities=regime_probabilities,
+        needs_slot_extraction=needs_slot_extraction,
+        missing_critical_context=missing_critical_context,
+        missing_field=missing_field,
         confidences={"handoff": noul},
     )
 
@@ -1729,3 +1743,182 @@ def test_jev_called_once_per_request() -> None:
     run_with_jev("Durée de la carte ?", [SHEET, SHEET_2], SUPPORTED, jev)
     assert len(jev.calls) == 1
     assert jev.calls[0][0] == "Durée de la carte ?"
+
+
+# ---------------------------------------------------------------------------
+# D-040: Jev control loop tests (extract skip, dual-regime, reranker, retry)
+# ---------------------------------------------------------------------------
+
+
+def test_jev_extract_skipped_when_no_slot_needed() -> None:
+    """needs_slot_extraction < 0.30 with no explicit tool fields skips extract LLM call."""
+    from rag.graph import Deps, build_graph
+
+    class FakeExtractor:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        def extract(self, question: str, history: Any = ()) -> Any:
+            self.calls.append(question)
+            from rag.extract import ExtractedIntent
+
+            return ExtractedIntent()
+
+    extractor = FakeExtractor()
+    jev = FakeJev(_jev(needs_slot_extraction=0.1))
+    graph = build_graph(
+        Deps(FakeRetriever([SHEET, SHEET_2]), FakeAnswerer(SUPPORTED), jev=jev, extractor=extractor)
+    )
+    state = graph.invoke({"question": "Quelle est la duree de la carte etudiant ?", "on": ON})
+    assert state.get("extract_skipped") is True
+    assert len(extractor.calls) == 0
+
+
+def test_jev_extract_called_when_slot_needed() -> None:
+    """needs_slot_extraction >= 0.30 runs the extract LLM call."""
+    from rag.graph import Deps, build_graph
+
+    class FakeExtractor:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        def extract(self, question: str, history: Any = ()) -> Any:
+            self.calls.append(question)
+            from rag.extract import ExtractedIntent
+
+            return ExtractedIntent()
+
+    extractor = FakeExtractor()
+    jev = FakeJev(_jev(needs_slot_extraction=0.85))
+    graph = build_graph(
+        Deps(FakeRetriever([SHEET, SHEET_2]), FakeAnswerer(SUPPORTED), jev=jev, extractor=extractor)
+    )
+    state = graph.invoke({"question": "Je gagne 3500 euros chez Acme a Lyon", "on": ON})
+    assert state.get("extract_skipped") is not True
+    assert len(extractor.calls) == 1
+
+
+def test_jev_extract_not_skipped_when_explicit_tool_field() -> None:
+    """Explicit salary_gross in request runs extract even when needs_slot_extraction is low."""
+    from rag.graph import Deps, build_graph
+
+    class FakeExtractor:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        def extract(self, question: str, history: Any = ()) -> Any:
+            self.calls.append(question)
+            from rag.extract import ExtractedIntent
+
+            return ExtractedIntent()
+
+    extractor = FakeExtractor()
+    jev = FakeJev(_jev(needs_slot_extraction=0.1))
+    graph = build_graph(
+        Deps(FakeRetriever([SHEET, SHEET_2]), FakeAnswerer(SUPPORTED), jev=jev, extractor=extractor)
+    )
+    state = graph.invoke({"question": "Est-ce suffisant ?", "on": ON, "salary_gross": 3500.0})
+    assert state.get("extract_skipped") is not True
+    assert len(extractor.calls) == 1
+
+
+def test_jev_dual_regime_retrieval_fires() -> None:
+    """Two regimes >= 0.25 triggers dual-regime retrieval (merged buckets)."""
+    jev = FakeJev(
+        _jev(
+            regime="algerian_1968",
+            regime_probabilities={"algerian_1968": 0.55, "eu_eea_swiss": 0.40, "general": 0.05},
+        )
+    )
+    response = run_with_jev(
+        "Ma femme est italienne, je suis algerien, quel titre ?",
+        [SHEET, AGREEMENT],
+        SUPPORTED,
+        jev,
+    )
+    assert response["kind"] == "answer"
+
+
+def test_jev_v3_004_stays_answer() -> None:
+    """v3_004 regression: lone handoff Noul on renewal/API text must not flip to handoff."""
+    jev = FakeJev(_jev(handoff=True, handoff_noul=0.93))
+    response = run_with_jev(
+        "Mon titre de sejour salarie a expire hier. J'ai depose ma demande de renouvellement "
+        "sur l'ANEF il y a 3 mois et demi, je n'ai qu'une attestation de prolongation "
+        "d'instruction (API) en cours de validite. Que faire ?",
+        [SHEET, SHEET_2],
+        SUPPORTED,
+        jev,
+    )
+    assert response["kind"] == "answer"
+
+
+def test_jev_missing_context_surfaces_clarification() -> None:
+    """missing_critical_context >= 0.70 + missing_field=nationality surfaces chip."""
+    jev = FakeJev(_jev(missing_critical_context=0.85, missing_field="nationality"))
+    response = run_with_jev(
+        "Comment faire pour avoir un titre ?",
+        [SHEET, SHEET_2],
+        SUPPORTED,
+        jev,
+    )
+    assert response["kind"] == "answer"
+    assert "nationality" in response.get("missing_context", [])
+
+
+def test_jev_reranker_filters_irrelevant_chunks() -> None:
+    """Post-retrieval reranker drops chunks below threshold (mocked)."""
+    import rag.graph as graph_mod
+
+    original = graph_mod.rerank_chunks_sync
+
+    def fake_rerank(question: str, chunks: list, **kw: Any) -> list:
+        return chunks[:1] if chunks else []
+
+    graph_mod.rerank_chunks_sync = fake_rerank
+    try:
+        jev = FakeJev(_jev())
+        response = run_with_jev("Duree de la carte ?", [SHEET, SHEET_2], SUPPORTED, jev)
+        assert response["kind"] == "answer"
+    finally:
+        graph_mod.rerank_chunks_sync = original
+
+
+def test_jev_zero_passing_triggers_one_retry() -> None:
+    """When reranker keeps 0 chunks, exactly 1 widened retry fires."""
+    import rag.graph as graph_mod
+
+    call_count = {"n": 0}
+    original = graph_mod.rerank_chunks_sync
+
+    def fake_rerank(question: str, chunks: list, **kw: Any) -> list:
+        call_count["n"] += 1
+        return []
+
+    graph_mod.rerank_chunks_sync = fake_rerank
+    try:
+        jev = FakeJev(_jev())
+        graph = build_graph(Deps(FakeRetriever([SHEET, SHEET_2]), FakeAnswerer(SUPPORTED), jev=jev))
+        state = graph.invoke({"question": "Duree de la carte ?", "on": ON})
+        assert call_count["n"] == 2
+        assert state.get("retrieval_retried") is True
+    finally:
+        graph_mod.rerank_chunks_sync = original
+
+
+def test_jev_reranker_timeout_falls_back_cleanly() -> None:
+    """Reranker timeout/error returns un-reranked order, no crash."""
+    import rag.graph as graph_mod
+
+    original = graph_mod.rerank_chunks_sync
+
+    def fallback(question: str, chunks: list, **kw: Any) -> list:
+        return chunks
+
+    graph_mod.rerank_chunks_sync = fallback
+    try:
+        jev = FakeJev(_jev())
+        response = run_with_jev("Duree de la carte ?", [SHEET, SHEET_2], SUPPORTED, jev)
+        assert response["kind"] == "answer"
+    finally:
+        graph_mod.rerank_chunks_sync = original

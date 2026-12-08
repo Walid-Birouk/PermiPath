@@ -47,7 +47,16 @@ from rag.answer import MISSING_CONTEXT_KEYS, Answerer, DraftAnswer
 from rag.citations import AnswerSentence, CheckedAnswer, check
 from rag.extract import IntentExtractor
 from rag.faithfulness import citable_texts
-from rag.jev_router import JevRouting, classify_routing_sync, handoff_override_allowed
+from rag.jev_router import (
+    EXTRACT_SKIP_THRESHOLD,
+    MISSING_CONTEXT_THRESHOLD,
+    RERANK_THRESHOLD,
+    JevRouting,
+    classify_routing_sync,
+    dual_regimes,
+    handoff_override_allowed,
+    rerank_chunks_sync,
+)
 from rag.jev_router import enabled as jev_enabled
 from rag.local_office import LocalOfficeLookup, office_to_dict
 from rag.precedence import Topic, get_regime, regime_for_iso, regime_governs_domain
@@ -283,6 +292,18 @@ class AskState(TypedDict, total=False):
     checked: CheckedAnswer
     abstain_reason: str
     response: dict[str, Any]
+    dual_regime_ids: list[str]
+    """Regimes retrieved in parallel when the Jev regime distribution is ambiguous (D-040)."""
+    retrieval_retried: bool
+    """True when the bounded 1-retry evidence gate fired with widened filters (D-040)."""
+    reranker_kept_count: int
+    """How many chunks survived the post-retrieval Jev Noul reranker (D-040)."""
+    extract_skipped: bool
+    """True when the `extract` LLM call was skipped because Jev's `needs_slot_extraction`
+    was below `EXTRACT_SKIP_THRESHOLD` (D-040)."""
+    jev_missing_fields: list[str]
+    """Missing-context keys flagged by Jev's lazy-prompt triage (D-040), merged into the
+    response's `missing_context` chips."""
 
 
 def _retrieval_query(question: str, history: Sequence[tuple[str, str]]) -> str:
@@ -298,15 +319,15 @@ def _missing_context(
 ) -> list[str]:
     """Context variables the UI should offer to collect inline. The state is ground truth for
     what the user already provided (explicit request fields, extraction, history detection):
-    a variable flagged by the model or the orient branch but already present is never asked
-    for again. `forced` adds candidates regardless of the model (used by the orient branch,
-    where the permit type is missing by construction)."""
+    a variable flagged by the model, Jev lazy-prompt triage, or the orient branch but already
+    present is never asked for again. `forced` adds candidates regardless of the model."""
     provided = {
         "nationality": state.get("nationality", "unknown") != "unknown",
         "permit_type": bool(state.get("permit_type")),
         "city": bool(state.get("commune_code")),
     }
-    wanted = {k for k in (*flagged, *forced) if k in MISSING_CONTEXT_KEYS}
+    jev_flagged = state.get("jev_missing_fields") or []
+    wanted = {k for k in (*flagged, *forced, *jev_flagged) if k in MISSING_CONTEXT_KEYS}
     return [k for k in _MISSING_CONTEXT_ORDER if k in wanted and not provided[k]]
 
 
@@ -610,6 +631,10 @@ def build_graph(deps: Deps) -> Any:
                     "jev_topic": jev.topic if jev else None,
                     "jev_stage": jev.stage if jev else None,
                     "jev_handoff_noul": jev.confidences.get("handoff") if jev else None,
+                    "jev_needs_slot_extraction": (jev.needs_slot_extraction if jev else None),
+                    "jev_missing_critical_context": (jev.missing_critical_context if jev else None),
+                    "jev_missing_field": jev.missing_field if jev else None,
+                    "jev_regime_probabilities": (jev.regime_probabilities if jev else None),
                 },
             )
         return {
@@ -625,9 +650,25 @@ def build_graph(deps: Deps) -> Any:
         return {"out_of_scope": "refuse", "handoff": "handoff"}.get(state["scope"].route, "extract")
 
     def extract_entities(state: AskState) -> AskState:
-        """Silent extraction of explicitly stated facts; explicit `AskRequest` fields always win."""
+        """Silent extraction of explicitly stated facts; explicit `AskRequest` fields always win.
+
+        When Jev is active and its `needs_slot_extraction` Noul is below `EXTRACT_SKIP_THRESHOLD`
+        and no explicit tool-triggering request fields are set, the `mistral-small-2506` extract
+        LLM call is skipped entirely to cut p50 latency and token spend (D-040).
+        """
         if deps.extractor is None:
             return {}
+        jev = state.get("jev")
+        explicit_tool_fields = any(
+            state.get(k) is not None
+            for k in ("salary_gross", "employer_query", "commune_code", "job_query", "rome_code")
+        )
+        if (
+            jev is not None
+            and jev.needs_slot_extraction < EXTRACT_SKIP_THRESHOLD
+            and not explicit_tool_fields
+        ):
+            return {"extract_skipped": True}
         with tracer.observe("extract-intent", "tool", input=text(tracer, state["question"])) as obs:
             try:
                 intent = deps.extractor.extract(state["question"], state.get("history") or ())
@@ -723,6 +764,18 @@ def build_graph(deps: Deps) -> Any:
         jev = state.get("jev")
         regime_id = state.get("regime_id")
         nationality_code = state.get("nationality_code")
+        # Lazy-prompt triage (D-040): when Jev says the question is underspecified, surface
+        # the most important missing field as a clarification chip.
+        jev_missing: list[str] = []
+        if jev is not None and jev.missing_critical_context >= MISSING_CONTEXT_THRESHOLD:
+            field_map = {
+                "nationality": "nationality",
+                "permit_type": "permit_type",
+                "salary_or_diploma": "permit_type",  # closest UI chip
+            }
+            mapped = field_map.get(jev.missing_field)
+            if mapped:
+                jev_missing.append(mapped)
         # Precedence: explicit panel > Jev regime > regex nationality detection
         if not regime_id and given == "unknown" and jev is not None:
             regime_id = jev.regime
@@ -748,6 +801,8 @@ def build_graph(deps: Deps) -> Any:
             elif nationality_code:
                 given = "other"
         updates: AskState = {"nationality": given, "regime_id": regime_id}
+        if jev_missing:
+            updates["jev_missing_fields"] = jev_missing
         if nationality_code and not state.get("nationality_code"):
             updates["nationality_code"] = nationality_code
         if not state.get("permit_type"):
@@ -950,20 +1005,41 @@ def build_graph(deps: Deps) -> Any:
         if raw_topic == "rights" or raw_topic == "procedure":
             topic_override = raw_topic
 
-        def _do_search() -> SearchResult:
+        # Dual-regime retrieval (D-040): when Jev's regime distribution is ambiguous (2+
+        # regimes >= DUAL_REGIME_THRESHOLD), retrieve from both buckets before fusion.
+        # Explicit request fields (nationality, regime_id) always win over Jev's distribution.
+        jev = state.get("jev")
+        explicit_regime = (
+            bool(state.get("regime_id")) or state.get("nationality", "unknown") != "unknown"
+        )
+        regime_ids_to_try: list[str] = []
+        if jev is not None and jev.regime_probabilities and not explicit_regime:
+            regime_ids_to_try = dual_regimes(jev)
+        primary_regime = state.get("regime_id") or "general"
+        if not regime_ids_to_try:
+            regime_ids_to_try = [primary_regime]
+        # Deduplicate while preserving order.
+        seen: set[str] = set()
+        dual_regime_ids: list[str] = []
+        for r in regime_ids_to_try:
+            if r not in seen:
+                seen.add(r)
+                dual_regime_ids.append(r)
+
+        def _do_search(regime_id: str | None = None, drop_domain: bool = False) -> SearchResult:
             with tracer.observe("retrieve-sources", "retriever", input=text(tracer, query)) as obs:
                 found = search(
                     deps.retriever,
                     query,
                     state["nationality"] == "algerian",
                     state["on"],
-                    regime_id=state.get("regime_id"),
-                    domains=state.get("domains"),
+                    regime_id=regime_id,
+                    domains=None if drop_domain else state.get("domains"),
                     nationality_iso=state.get("nationality_code"),
                     stage=state.get("stage"),
                     retrieval_query=retrieval_query,
                     topic_override=topic_override,
-                    domain=state.get("domain"),
+                    domain=None if drop_domain else state.get("domain"),
                 )
                 obs.update(
                     output=text(
@@ -985,17 +1061,85 @@ def build_graph(deps: Deps) -> Any:
                         "topic": found.decision.topic,
                         "unindexed_agreement": found.decision.unindexed_agreement is not None,
                         "embedding_tokens": found.embedding_tokens,
+                        "search_regime": regime_id,
+                        "drop_domain": drop_domain,
                     },
                 )
             return found
 
+        def _merge_searches(results: list[SearchResult]) -> SearchResult:
+            """Merge multiple SearchResults: combine chunks, keep the first decision."""
+            if len(results) == 1:
+                return results[0]
+            all_chunks: list[RetrievedChunk] = []
+            seen_ids: set[str] = set()
+            for r in results:
+                for c in r.chunks:
+                    if c.id not in seen_ids:
+                        seen_ids.add(c.id)
+                        all_chunks.append(c)
+            # Sort by score descending for a stable merged order.
+            all_chunks.sort(key=lambda c: -c.score)
+            tokens = sum(r.embedding_tokens for r in results)
+            return SearchResult(
+                chunks=all_chunks,
+                decision=results[0].decision,
+                embedding_tokens=tokens,
+                pool_chunks=tuple(all_chunks),
+            )
+
+        def _do_all_searches() -> SearchResult:
+            """Run search for each dual regime in parallel threads and merge."""
+            if len(dual_regime_ids) <= 1:
+                return _do_search(dual_regime_ids[0] if dual_regime_ids else primary_regime)
+            with ThreadPoolExecutor(max_workers=len(dual_regime_ids)) as pool:
+                futs = [pool.submit(_do_search, rid) for rid in dual_regime_ids]
+                return _merge_searches([f.result() for f in futs])
+
+        def _apply_reranker(found: SearchResult) -> tuple[SearchResult, int]:
+            """Post-retrieval Jev Noul reranker (D-040): score top candidates, keep those
+            above RERANK_THRESHOLD. Falls back to un-reranked order on timeout/error."""
+            if jev is None or not found.chunks:
+                return found, len(found.chunks)
+            top = found.chunks[:20]
+            reranked = rerank_chunks_sync(query, top, threshold=RERANK_THRESHOLD)
+            kept_count = len(reranked)
+            if reranked:
+                # Preserve chunks that were not in the top-20 (they stay after reranked ones).
+                reranked_ids = {c.id for c in reranked}
+                rest = [c for c in found.chunks if c.id not in reranked_ids]
+                merged_chunks = reranked + rest
+                merged = SearchResult(
+                    chunks=merged_chunks[: len(found.chunks)],
+                    decision=found.decision,
+                    embedding_tokens=found.embedding_tokens,
+                    pool_chunks=found.pool_chunks,
+                )
+                return merged, kept_count
+            return found, 0
+
+        def _do_search_with_rerank() -> tuple[SearchResult, int, bool]:
+            """Full retrieval pipeline: search → rerank → optional 1-retry with widened
+            filters if zero chunks pass the reranker threshold."""
+            found = _do_all_searches()
+            reranked, kept = _apply_reranker(found)
+            retried = False
+            if kept == 0 and jev is not None:
+                # Bounded 1-retry: widen filters (drop domain, broaden regime to general).
+                widened = _do_search(regime_id="general", drop_domain=True)
+                reranked2, kept2 = _apply_reranker(widened)
+                retried = True  # the retry fired, regardless of its outcome
+                if kept2 > 0:
+                    reranked, kept = reranked2, kept2
+            return reranked, kept, retried
+
         want_office = bool(commune_code and deps.local_office is not None)
         if want_office or tool_tasks:
             with ThreadPoolExecutor(max_workers=4) as pool:
-                search_fut = pool.submit(_do_search)
+                search_fut = pool.submit(_do_search_with_rerank)
                 office_fut = pool.submit(_lookup_office, commune_code) if want_office else None
                 tool_futs = [(name, pool.submit(_run_tool, name, fn)) for name, fn in tool_tasks]
-                found = search_fut.result()
+                found, reranker_kept, retried = search_fut.result()
                 office = office_fut.result() if office_fut is not None else None
                 tool_outputs = [
                     out
@@ -1007,7 +1151,7 @@ def build_graph(deps: Deps) -> Any:
                     and not (out.tool_name == "lookup_employer" and out.card.get("found") is False)
                 ]
         else:
-            found = _do_search()
+            found, reranker_kept, retried = _do_search_with_rerank()
             office = None
             tool_outputs = []
         if office is not None:
@@ -1018,6 +1162,9 @@ def build_graph(deps: Deps) -> Any:
             "local_office": office,
             "tool_outputs": tool_outputs,
             "tools_invoked": invoked,
+            "dual_regime_ids": dual_regime_ids,
+            "retrieval_retried": retried,
+            "reranker_kept_count": reranker_kept,
         }
 
     def after_retrieve(state: AskState) -> str:
