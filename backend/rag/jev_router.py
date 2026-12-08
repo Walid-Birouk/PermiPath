@@ -105,29 +105,29 @@ _QUESTIONS: dict[str, Choice | Noul] = {
         ),
         criteria={
             "arriving": (
-                "Just arrived in France or preparing to arrive: VLS-TS validation, visa "
-                "questions, first residence permit application (any category, incl. student "
-                "registration at university)."
+                "First arrival in France: VLS-TS validation, visa questions, first residence "
+                "permit application (student, employee, family, visitor, or Passeport Talent)."
             ),
             "renewing": (
-                "Renewing or extending an existing residence permit or visa, changing status, "
-                "changing employer, university or field of study, extending stay."
+                "Renewing any existing residence permit or visa, extending stay, changing "
+                "employer, university, or personal situation."
             ),
             "working": (
-                "Working or wanting to work in France: work authorisation, student working "
-                "hours, internship (stage), declaring employment to the prefecture, freelance."
+                "Currently working or wanting to work in France: salarié, student working "
+                "hours, internship (stage), freelance / entrepreneur, work rights while "
+                "holding a residence permit, declaring employment to the prefecture."
             ),
             "finishing": (
-                "Finished studies, looking for a job-search or business-creation permit (RECE), "
-                "transition after graduation."
+                "Finishing studies, graduating, applying for the RECE job-search or "
+                "business-creation permit."
             ),
             "job_offer": (
-                "Has a job offer or promise of hire, changing status to employee (e.g. from "
-                "student to salarié), talent permit, salarié qualifié, posted worker."
+                "Has a job offer, promise of hire, or CDI/CDD; hiring from abroad, changing "
+                "status to salarié or Passeport Talent."
             ),
             "settling": (
-                "Long-term residence, multi-year permit (pluriannuelle), 10-year residence "
-                "certificate, longue durée-UE."
+                "Long-term residence: multi-year permit (pluriannuelle), 10-year residence "
+                "card (carte de résident), longue durée-UE."
             ),
             "none": "The question is not about a personal journey stage.",
         },

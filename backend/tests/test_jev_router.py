@@ -6,7 +6,7 @@ All TypeSafe API calls are mocked — no network access, no API key needed.
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -192,3 +192,36 @@ class TestClassifyRouting:
     def test_no_out_of_scope_question(self) -> None:
         """out_of_scope is NOT asked — scope.py owns that."""
         assert "out_of_scope" not in _QUESTIONS
+
+    def test_domain_criteria_are_not_student_only(self) -> None:
+        """domain['immigration'] covers the full residence/visa perimeter (family, VPF,
+        visitor, talent, EU free movement); domain['other'] is strictly non-residence."""
+        domain_q = _QUESTIONS["domain"]
+        criteria = cast("dict[str, str]", domain_q.criteria)
+        immigration = criteria["immigration"].lower()
+        for term in (
+            "regroupement familial",
+            "vie privée et familiale",
+            "visitor",
+            "talent",
+            "eu/eea",
+        ):
+            assert term in immigration
+        other = criteria["other"].lower()
+        for term in ("asylum", "banking", "housing", "healthcare", "taxes"):
+            assert term in other
+        # residence/visa queries must never be described as 'other'
+        for term in ("residence permit", "visa", "family reunification", "tourist"):
+            assert term not in other
+
+    def test_stage_criteria_cover_any_residence_or_work_journey(self) -> None:
+        """stage instructions frame a general residence/work journey, not students only."""
+        stage_q = _QUESTIONS["stage"]
+        assert "residence or work journey" in str(stage_q.instructions)
+        criteria = cast("dict[str, str]", stage_q.criteria)
+        arriving = criteria["arriving"].lower()
+        for term in ("student", "employee", "family", "visitor", "talent"):
+            assert term in arriving
+        working = criteria["working"].lower()
+        for term in ("salarié", "freelance", "work rights"):
+            assert term in working
