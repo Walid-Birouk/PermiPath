@@ -1933,3 +1933,52 @@ def test_jev_reranker_timeout_falls_back_cleanly() -> None:
         assert response["kind"] == "answer"
     finally:
         graph_mod.rerank_chunks_sync = original
+
+
+# ---------------------------------------------------------------------------
+# D-040 soft-routing: inferred regime unions with "general", explicit stays strict
+# ---------------------------------------------------------------------------
+
+
+def test_inferred_regime_unions_with_general() -> None:
+    """Inferred eu_eea_swiss (no explicit panel) retrieves from BOTH eu_eea_swiss and
+    general buckets — soft union, not a hard pre-filter."""
+    jev = FakeJev(_jev(regime="eu_eea_swiss"))
+    graph = build_graph(Deps(FakeRetriever([SHEET, SHEET_2]), FakeAnswerer(SUPPORTED), jev=jev))
+    state = graph.invoke({"question": "Je suis europeen, quelle carte ?", "on": ON})
+    dual = state.get("dual_regime_ids") or []
+    assert "eu_eea_swiss" in dual
+    assert "general" in dual  # soft union: inferred regime + general
+
+
+def test_explicit_panel_regime_stays_strict() -> None:
+    """Explicit nationality='algerian' in the request panel is a HARD filter: no forced
+    union with general."""
+    jev = FakeJev(_jev(regime="general"))
+    graph = build_graph(Deps(FakeRetriever([SHEET, AGREEMENT]), FakeAnswerer(SUPPORTED), jev=jev))
+    state = graph.invoke(
+        {"question": "Ma femme est algerienne, quel titre ?", "on": ON, "nationality": "algerian"}
+    )
+    dual = state.get("dual_regime_ids") or []
+    assert dual == ["algerian_1968"]  # explicit only, no "general" appended
+
+
+def test_treaty_query_still_ranks_governing_first() -> None:
+    """Genuine treaty query (algerian_1968 inferred): precedence.py still ranks the
+    governing treaty source first even with the soft union pool."""
+    jev = FakeJev(_jev(regime="algerian_1968"))
+    draft = DraftAnswer(
+        False, [AnswerSentence("Le certificat dure 3 saisons.", ("treaty:accord:article-x",))]
+    )
+    graph = build_graph(Deps(FakeRetriever([SHEET, AGREEMENT]), FakeAnswerer(draft), jev=jev))
+    state = graph.invoke(
+        {"question": "Ma femme est algerienne, je suis francais, quel titre ?", "on": ON}
+    )
+    # The decision from precedence should still mark agreement as governing.
+    found = state.get("search")
+    assert found is not None
+    # Treaty chunk should be in the retrieved pool (soft union keeps it).
+    chunk_ids = [c.id for c in found.chunks]
+    assert "treaty:accord:article-x" in chunk_ids
+    # And the decision should still say agreement governs (precedence.py untouched).
+    assert found.decision.governing == "agreement"
