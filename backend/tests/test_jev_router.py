@@ -16,6 +16,7 @@ from rag.jev_router import (
     HANDOFF_THRESHOLD,
     classify_routing,
     enabled,
+    handoff_override_allowed,
 )
 
 
@@ -121,6 +122,42 @@ class TestClassifyRouting:
                 classify_routing("Quels sont les motifs de refus pour ma carte de séjour ?")
             )
         assert result.handoff is False
+
+    def test_handoff_override_blocked_for_routine_renewal_v3_004(self) -> None:
+        """v3_004-style renewal/API text at noul 0.93 must NOT override in_scope."""
+        question = (
+            "Mon titre de séjour salarié a expiré hier. J'ai déposé ma demande de "
+            "renouvellement sur l'ANEF il y a 3 mois et demi, je n'ai qu'une attestation "
+            "de prolongation d'instruction (API) en cours de validité. Ont-ils le droit ? "
+            "Et que faire si la préfecture ne répond toujours pas ?"
+        )
+        assert handoff_override_allowed(question, 0.93, None) is False
+
+    def test_handoff_override_blocked_below_threshold_with_renewal_context(self) -> None:
+        """Same renewal text at noul 0.80: below the 0.85 gate → False."""
+        question = (
+            "Ma demande de renouvellement est en cours, j'ai une attestation de "
+            "prolongation d'instruction (API). Mon titre a expiré hier."
+        )
+        assert handoff_override_allowed(question, 0.80, None) is False
+
+    def test_handoff_override_allowed_for_explicit_oqtf(self) -> None:
+        """Explicit OQTF at noul 0.90 → urgent marker present → True."""
+        assert handoff_override_allowed("J'ai reçu une OQTF, que faire ?", 0.90, None) is True
+
+    def test_handoff_override_allowed_when_scope_flagged_refusal_appeal(self) -> None:
+        """scope_reason='refusal_appeal' always allows (false-positive filter), even at 0.10."""
+        assert (
+            handoff_override_allowed("Quels sont les recours possibles ?", 0.10, "refusal_appeal")
+            is True
+        )
+
+    def test_handoff_override_allowed_for_plain_text(self) -> None:
+        """No renewal context, noul 0.90 → True."""
+        assert (
+            handoff_override_allowed("Quelle est la durée de la carte salarié ?", 0.90, None)
+            is True
+        )
 
     def test_third_party_regime_eu_spouse(self) -> None:
         """S2-1: Italian citizen + Algerian wife → eu_eea_swiss."""
