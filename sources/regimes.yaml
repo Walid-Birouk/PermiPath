@@ -11,6 +11,11 @@
 #                     CESEDA applies on all other points (e.g. Tunisia 1988, Morocco 1987).
 #   eu_free_movement  EU/EEA/Swiss free movement rules govern; non-EU CESEDA permits do not apply.
 #
+# `governed_domains`: content domains the regime governs (empty = all domains). When the
+# runtime-inferred question `domain` is outside the list, the regime does not govern and
+# precedence falls back to `general` (e.g. civil_status / naturalisation is not governed
+# by the bilateral residence agreements, which cover immigration and labor only).
+#
 # `unindexed_bilateral_agreements` (D-033): ISO alpha-2 codes of countries known to have a
 # Franco-bilateral residence/work agreement that is NOT indexed in PermiPath's sources
 # (outside the indexed DZ/TN/MA regimes and EU/EEA/CH). Values are concise factual labels;
@@ -33,6 +38,7 @@ regimes:
     label: "Accord franco-algérien du 27 décembre 1968"
     nationality_scope: algerian
     exclusivity: complete
+    governed_domains: [immigration, labor]
     iso_codes: [DZ]
     treaty_source_ids:
       - accord-franco-algerien-1968
@@ -48,6 +54,7 @@ regimes:
     label: "Accord franco-tunisien du 17 mars 1988"
     nationality_scope: tunisian
     exclusivity: partial
+    governed_domains: [immigration, labor]
     iso_codes: [TN]
     treaty_source_ids:
       - accord-franco-tunisien-1988
@@ -59,6 +66,7 @@ regimes:
     label: "Accord franco-marocain du 9 octobre 1987"
     nationality_scope: moroccan
     exclusivity: partial
+    governed_domains: [immigration, labor]
     iso_codes: [MA]
     treaty_source_ids:
       - accord-franco-marocain-1987
@@ -70,6 +78,7 @@ regimes:
     label: "Libre circulation UE / EEE / Suisse"
     nationality_scope: eu_eea
     exclusivity: eu_free_movement
+    governed_domains: [immigration, labor]
     iso_codes:
       [
         "AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "DE",

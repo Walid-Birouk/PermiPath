@@ -48,7 +48,7 @@ from rag.citations import AnswerSentence, CheckedAnswer, check
 from rag.extract import IntentExtractor
 from rag.faithfulness import citable_texts
 from rag.local_office import LocalOfficeLookup, office_to_dict
-from rag.precedence import Topic, get_regime, regime_for_iso
+from rag.precedence import Topic, get_regime, regime_for_iso, regime_governs_domain
 from rag.retrieval import RetrievedChunk
 from rag.rules import RuleRow, RulesLookup, scoped_lookup
 from rag.search import Retriever, SearchResult, search
@@ -133,7 +133,7 @@ _STAGE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "settling",
         re.compile(
-            r"naturalis|\b10 ans\b|\bdix ans\b|longue dur[ée]e|carte de r[ée]sident|10-year",
+            r"\b10 ans\b|\bdix ans\b|longue dur[ée]e|carte de r[ée]sident|10-year",
             re.IGNORECASE,
         ),
     ),
@@ -194,6 +194,22 @@ def _detect_permit_type(*texts: str) -> str | None:
     return None
 
 
+_CIVIL_STATUS_DOMAIN_RE = re.compile(
+    r"naturalisation|nationalit[ée] fran[çc]aise|acquisition de la nationalit[ée]",
+    re.IGNORECASE,
+)
+
+
+def _detect_domain(*texts: str) -> str | None:
+    """Deterministic domain fallback: civil_status markers only. The bilateral/EU regimes
+    govern immigration and labor, so civil_status is the only domain that changes which
+    regime governs (and it must not trigger the `settling` stage boost on residence cards)."""
+    blob = " ".join(t for t in texts if t)
+    if _CIVIL_STATUS_DOMAIN_RE.search(blob):
+        return "civil_status"
+    return None
+
+
 _NEXT_QUESTION_CLARIFY: dict[Literal["fr", "en"], str] = {
     "fr": (
         "Pouvez-vous préciser ce que vous cherchez exactement (type de poste, salaire, "
@@ -228,6 +244,9 @@ class AskState(TypedDict, total=False):
     nationality_code: str | None
     regime_id: str
     domains: tuple[str, ...] | None
+    domain: str | None
+    """Content domain of the question (LLM-extracted, with a civil_status regex fallback);
+    gates treaty regimes via `regime.governed_domains` in `precedence.decide`."""
     commune_code: str | None
     salary_gross: float | None
     salary_period: Literal["monthly", "annual"]
@@ -618,6 +637,8 @@ def build_graph(deps: Deps) -> Any:
             updates["search_query_fr"] = intent.search_query_fr.strip()
         if intent.intent_topic is not None:
             updates["intent_topic"] = intent.intent_topic
+        if not state.get("domain") and intent.domain:
+            updates["domain"] = intent.domain
         if not state.get("stage") and intent.journey_stage:
             updates["stage"] = intent.journey_stage
         question_norm = _normalize_label(state["question"])
@@ -677,6 +698,12 @@ def build_graph(deps: Deps) -> Any:
             stage_fallback = _detect_stage(state["question"], prev_q)
             if stage_fallback is not None:
                 updates["stage"] = stage_fallback
+        if not state.get("domain"):
+            history = state.get("history") or ()
+            prev_q = history[-1][0] if history else ""
+            domain_fallback = _detect_domain(state["question"], prev_q)
+            if domain_fallback is not None:
+                updates["domain"] = domain_fallback
         return updates
 
     def after_clarify(state: AskState) -> str:
@@ -753,7 +780,13 @@ def build_graph(deps: Deps) -> Any:
         # Regime-aware scoping (D-032): the rules table holds tunisian / moroccan / eu_eea
         # rows alongside the algerian and general ones. `scoped_lookup` falls back to the
         # legacy two-argument call for a tool (or test fake) that ignores the scope.
-        scope = get_regime(state.get("regime_id") or "general").nationality_scope
+        regime = get_regime(state.get("regime_id") or "general")
+        if not regime_governs_domain(regime, state.get("domain")):
+            # The question's domain is outside the regime's governed_domains (e.g.
+            # civil_status under a bilateral residence agreement): the rules table is
+            # scoped as under the general regime.
+            regime = get_regime("general")
+        scope = regime.nationality_scope
         with tracer.observe("lookup-rules", "tool", input=text(tracer, query)) as obs:
             rows = scoped_lookup(
                 deps.rules,
@@ -864,6 +897,7 @@ def build_graph(deps: Deps) -> Any:
                     stage=state.get("stage"),
                     retrieval_query=retrieval_query,
                     topic_override=topic_override,
+                    domain=state.get("domain"),
                 )
                 obs.update(
                     output=text(

@@ -203,6 +203,7 @@ def search(
     stage: str | None = None,
     retrieval_query: str | None = None,
     topic_override: precedence.Topic | None = None,
+    domain: str | None = None,
 ) -> SearchResult:
     """Hybrid retrieval under data-driven precedence. `nationality_iso` (the user's
     country, ISO alpha-2) attaches the unindexed-bilateral-agreement caveat to the
@@ -211,13 +212,16 @@ def search(
     standalone French query resolving follow-ups from history) while `precedence.decide`
     keeps running on `question` and the vector ranking embeds both texts when they differ;
     `topic_override` (the LLM-extracted `intent_topic`) replaces the regex topic fallback
-    in `precedence.decide`; `stage` softly boosts chunks tagged with that journey stage."""
+    in `precedence.decide`; `stage` softly boosts chunks tagged with that journey stage;
+    `domain` (the inferred question domain) gates treaty regimes whose `governed_domains`
+    do not contain it back to `general`."""
     decision = precedence.decide(
         question,
         algerian,
         regime_id=regime_id,
         nationality_iso=nationality_iso,
         topic_override=topic_override,
+        domain=domain,
     )
     # When `retrieval_query` differs from `question`, `HybridRetriever` uses it for the
     # French lexical ranking and batches a dual-vector embed (splitting vector weight 0.5/0.5).

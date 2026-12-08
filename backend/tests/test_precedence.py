@@ -872,3 +872,81 @@ def test_search_resists_single_sheet_flooding_at_depth_ten() -> None:
     assert sum(ref == "fact_sheet:F2728" for ref in refs) == MAX_PER_SOURCE
     for st, sid in secondary_specs:
         assert f"{st}:{sid}" in refs
+
+
+# -------------------------------------------------------------------------------------------
+# governed_domains: declarative legal-framework map (Batch 3)
+# -------------------------------------------------------------------------------------------
+
+NATURALISATION_Q = "Je suis algérien, j'ai un titre de 10 ans, je veux demander la naturalisation"
+
+
+def test_governed_domains_are_loaded_from_regimes_yaml() -> None:
+    regimes = load_regimes()
+    assert regimes["general"].governed_domains == ()
+    for rid in ("algerian_1968", "tunisian_1988", "moroccan_1987", "eu_eea_swiss"):
+        assert regimes[rid].governed_domains == ("immigration", "labor")
+
+
+def test_decide_falls_back_to_general_when_domain_is_outside_governed_domains() -> None:
+    decision = decide(
+        NATURALISATION_Q, regime_id="algerian_1968", nationality_iso="DZ", domain="civil_status"
+    )
+    assert decision == PrecedenceDecision("general", None, "general", "all")
+
+
+@pytest.mark.parametrize(
+    "regime_id", ["algerian_1968", "tunisian_1988", "moroccan_1987", "eu_eea_swiss"]
+)
+def test_decide_domain_gate_applies_to_every_treaty_or_eu_regime(regime_id: str) -> None:
+    gated = decide(NATURALISATION_Q, regime_id=regime_id, domain="civil_status")
+    assert (gated.governing, gated.topic, gated.regime_id, gated.nationality_scope) == (
+        "general",
+        None,
+        "general",
+        "all",
+    )
+
+
+@pytest.mark.parametrize("domain", [None, "immigration", "labor"])
+def test_decide_keeps_treaty_precedence_for_governed_or_absent_domains(
+    domain: str | None,
+) -> None:
+    question = "Un étudiant algérien peut-il travailler pendant ses études ?"
+    baseline = decide(question, regime_id="algerian_1968", nationality_iso="DZ")
+    gated = decide(question, regime_id="algerian_1968", nationality_iso="DZ", domain=domain)
+    assert gated == baseline
+    assert gated.governing == "agreement" and gated.regime_id == "algerian_1968"
+
+
+def test_domain_gated_decision_does_not_promote_regime_sheets_over_civil_status_sources() -> None:
+    chunks = [
+        C("f2213", "fact_sheet"),  # civil_status sheet, scope all
+        C("code-civil-21-17", "law"),  # Code civil, scope all
+        C("f2257", "fact_sheet", "algerian"),
+    ]
+    gated = decide(NATURALISATION_Q, regime_id="algerian_1968", domain="civil_status")
+    # General decision: topic None -> priority 0 for every chunk, retrieval order kept,
+    # so F2257 no longer outranks F2213 / Code civil 21-17.
+    assert [c.name for c in order(chunks, gated)] == ["f2213", "code-civil-21-17", "f2257"]
+    ungated = decide(NATURALISATION_Q, regime_id="algerian_1968")
+    assert [c.name for c in order(chunks, ungated)] == ["f2257", "f2213", "code-civil-21-17"]
+
+
+def test_search_forwards_domain_to_decide() -> None:
+    pool = [
+        _scoped_chunk("F2213", "fact_sheet", "all", "civil_status"),
+        _scoped_chunk("F2257", "fact_sheet", "algerian", "immigration"),
+    ]
+    retriever = _SearchRetriever(pool)
+    result = search(
+        retriever,
+        NATURALISATION_Q,
+        algerian=True,
+        on=date(2026, 12, 8),
+        regime_id="algerian_1968",
+        domain="civil_status",
+    )
+    assert result.decision == PrecedenceDecision("general", None, "general", "all")
+    # Under the general regime the algerian-scoped F2257 is not even fetched.
+    assert [c.source_id for c in result.chunks] == ["F2213"]

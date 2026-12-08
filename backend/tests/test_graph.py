@@ -1494,3 +1494,81 @@ def test_eligibility_passes_the_inferred_stage_to_the_rules_tool() -> None:
     )
     graph.invoke({"question": "Une startup veut m'embaucher en CDI.", "on": ON})
     assert rules.stages == ["job_offer"]
+
+
+def test_civil_status_domain_gates_the_algerian_regime_to_general() -> None:
+    from rag.extract import ExtractedIntent
+
+    extractor = FakeExtractor(ExtractedIntent(nationality_iso="DZ", domain="civil_status"))
+    answerer = FakeAnswerer(SUPPORTED)
+    graph = build_graph(
+        Deps(
+            FakeRetriever([SHEET, SHEET_2, AGREEMENT]),
+            answerer,
+            enabled_topics=frozenset({"naturalisation"}),
+            extractor=extractor,
+        )
+    )
+    state = graph.invoke(
+        {
+            "question": "Je suis algérien, j'ai un titre de 10 ans, je veux demander "
+            "la naturalisation",
+            "on": ON,
+            "nationality": "unknown",
+        }
+    )
+    response = state["response"]
+    assert state["domain"] == "civil_status"
+    assert answerer.seen[0].regime_id == "general"
+    assert answerer.seen[0].governing == "general"
+    assert response["governing"] == "general"
+    assert response["regime_id"] == "general"
+    assert texts.notice("agreement_governs", "fr") not in response["notices"]
+    # Under the general regime the algerian-scoped treaty chunk is not even retrieved.
+    assert "treaty:accord:article-x" not in answerer.seen_chunks[0]
+
+
+def test_deterministic_civil_status_fallback_gates_regime_and_skips_settling_stage() -> None:
+    answerer = FakeAnswerer(SUPPORTED)
+    graph = build_graph(
+        Deps(
+            FakeRetriever([SHEET, AGREEMENT]),
+            answerer,
+            enabled_topics=frozenset({"naturalisation"}),
+        )
+    )
+    state = graph.invoke(
+        {"question": "Je suis algérien, je veux demander la naturalisation française", "on": ON}
+    )
+    # No extractor: the deterministic fallback infers civil_status...
+    assert state["domain"] == "civil_status"
+    # ...and "naturalis" no longer triggers the settling stage fallback (no STAGE_BOOST
+    # on residence-card chunks for naturalisation questions).
+    assert state.get("stage") is None
+    assert answerer.seen[0].regime_id == "general"
+    assert answerer.seen[0].governing == "general"
+
+
+def test_immigration_domain_keeps_the_algerian_agreement_governing() -> None:
+    from rag.extract import ExtractedIntent
+
+    extractor = FakeExtractor(ExtractedIntent(nationality_iso="DZ", domain="immigration"))
+    answerer = FakeAnswerer(
+        DraftAnswer(
+            False, [AnswerSentence("Le certificat dure 3 saisons.", ("treaty:accord:article-x",))]
+        )
+    )
+    graph = build_graph(Deps(FakeRetriever([SHEET, AGREEMENT]), answerer, extractor=extractor))
+    state = graph.invoke(
+        {
+            "question": "Un étudiant algérien peut-il travailler pendant ses études ?",
+            "on": ON,
+            "nationality": "unknown",
+        }
+    )
+    assert state["domain"] == "immigration"
+    assert answerer.seen[0].governing == "agreement"
+    assert answerer.seen[0].regime_id == "algerian_1968"
+    assert answerer.seen_chunks[0][0] == "treaty:accord:article-x"
+    assert state["response"]["governing"] == "agreement"
+    assert texts.notice("agreement_governs", "fr") in state["response"]["notices"]

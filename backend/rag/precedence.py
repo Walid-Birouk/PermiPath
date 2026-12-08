@@ -89,6 +89,10 @@ class RegimeSpec(BaseModel):
     non_applicable_permits: tuple[str, ...] = ()
     notice_key: str | None = None
     residual_clause_source_id: str | None = None
+    governed_domains: tuple[str, ...] = ()
+    """Content domains the regime governs (`immigration`, `labor`, `civil_status`, ...).
+    Empty = all domains. When the runtime-inferred question `domain` is outside this list,
+    the regime does not govern and precedence falls back to `general` (Batch 3)."""
 
 
 class RegimesConfig(BaseModel):
@@ -137,6 +141,13 @@ def regime_for_iso(iso_code: str) -> RegimeSpec | None:
         if code in regime.iso_codes:
             return regime
     return None
+
+
+def regime_governs_domain(regime: RegimeSpec, domain: str | None) -> bool:
+    """False when `domain` is set and the regime declares a non-empty `governed_domains`
+    list that does not contain it (empty list = the regime governs all domains)."""
+
+    return domain is None or not regime.governed_domains or domain in regime.governed_domains
 
 
 def unindexed_agreement_for_iso(iso: str | None) -> str | None:
@@ -202,14 +213,22 @@ def decide(
     regime_id: str | None = None,
     nationality_iso: str | None = None,
     topic_override: Topic | None = None,
+    domain: str | None = None,
 ) -> PrecedenceDecision:
     """`topic_override` (the LLM-extracted `intent_topic`) replaces the regex `topic_of`
     fallback; a complete-exclusivity `non_applicable_permits` question still forces
-    `"rights"` so an absent CESEDA permit is answered from the agreement."""
+    `"rights"` so an absent CESEDA permit is answered from the agreement.
+
+    `domain` (the runtime-inferred question domain) gates the regime: when the regime
+    declares a non-empty `governed_domains` list that does not contain `domain`, the
+    regime does not govern and precedence falls back to `general` (e.g. a naturalisation
+    question under the Algerian agreement, which governs only immigration/labor)."""
     resolved_id = (
         regime_id if regime_id is not None else ("algerian_1968" if algerian else "general")
     )
     regime = get_regime(resolved_id)
+    if not regime_governs_domain(regime, domain):
+        return PrecedenceDecision("general", None, "general", "all")
     if regime.exclusivity == "general":
         # Outside the indexed regimes, an unindexed bilateral agreement never changes which
         # sources govern; it only adds the caveat carried on the decision (D-033).
