@@ -85,3 +85,13 @@ def test_long_article_is_split_and_keeps_its_id() -> None:
     assert {d.source_id for d in drafts} == {"LEGIARTI000000000003"}
     assert [d.chunk_index for d in drafts] == list(range(len(drafts)))
     assert all(len(d.text) <= MAX_CHUNK_CHARS + 100 for d in drafts)
+
+
+def test_oversized_section_is_skipped_not_truncated() -> None:
+    skipped = resolve(_toc(), [STUDENT_SECTION], [], max_section_articles=2)
+    assert skipped.article_ids == ()
+    assert skipped.unresolved_sections == ()
+    assert skipped.skipped_oversized_sections == (STUDENT_SECTION,)
+    ok = resolve(_toc(), [STUDENT_SECTION], [], max_section_articles=3)
+    assert ok.skipped_oversized_sections == ()
+    assert len(ok.article_ids) == 3

@@ -59,7 +59,7 @@ def split_ref(ref: str) -> tuple[str, str]:
 class GoldenItem(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    id: str = Field(pattern=r"^(g|v2_)\d{3}$")
+    id: str = Field(pattern=r"^(g|v2_|v3_)\d{3}$")
     question: str = Field(min_length=10)
     lang: Literal["fr", "en"]
     stage: JourneyStage | None = None

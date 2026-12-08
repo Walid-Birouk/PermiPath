@@ -242,6 +242,17 @@ def match(question: str) -> Match:
     )
 
 
+STAGE_LOCKED_TOPICS = frozenset({"deadline", "work_limit"})
+"""Procedural topics bound to one journey stage: when the stage is known (explicit request or
+inferred), a row of one of these topics is selected only when its own stage matches. This keeps
+the student-permit 2-working-day pre-hiring verification (`working`) from bleeding into a
+first-time change of status (`job_offer`) or a renewal."""
+
+CROSS_STAGE_TOPICS = frozenset({"fee", "salary_threshold", "duration"})
+"""Permit-intrinsic topics valid across stages (a fee applies at first issue and at renewal):
+their rows are never dropped by the stage, only softly ranked after stage-matching rows."""
+
+
 @dataclass(frozen=True)
 class RuleRow:
     id: str
@@ -258,6 +269,8 @@ class RuleRow:
     url: str
     source_checked_at: datetime | None
     verified_at: date | None
+    stage: str = ""
+    """Journey stage the row belongs to (`rules.yaml` `stage`); empty for legacy rows."""
 
     @property
     def ref(self) -> str:
@@ -321,6 +334,7 @@ def select_rows(
     question: str = "",
     *,
     nationality_scope: str | None = None,
+    stage: str | None = None,
 ) -> list[RuleRow]:
     scope = resolve_scope(algerian, nationality_scope)
     scoped = _scoped_rows(rows, scope)
@@ -334,6 +348,11 @@ def select_rows(
         """Regime-specific rows are ranked ahead of general ones (partial exclusivity)."""
         return 1 if row.nationality_scope == scope else 0
 
+    def soft_stage_rank(row: RuleRow) -> int:
+        """Cross-stage rows of the same permit rank ahead when their stage matches; rows of
+        stage-locked topics are filtered, not ranked (see below)."""
+        return 1 if (stage is None or not row.stage or row.stage == stage) else 0
+
     on_topic = [r for r in scoped if r.topic in found.topics]
     selected = [r for r in on_topic if tier(r)] if found.permits else on_topic
     if not selected and specific:
@@ -342,10 +361,24 @@ def select_rows(
         selected = [r for r in scoped if r.permit in generic]
     if not selected:
         selected = [r for r in on_topic if r.topic in CROSS_PERMIT_TOPICS]
+    if stage:
+        # Stage-locked procedural topics fire only on their own stage; cross-stage topics
+        # (fee, salary_threshold, duration) are kept and softly ranked instead.
+        selected = [
+            r
+            for r in selected
+            if r.topic not in STAGE_LOCKED_TOPICS or not r.stage or r.stage == stage
+        ]
     asked = terms(question)
     ranked = sorted(
         selected,
-        key=lambda r: (-scope_rank(r), -tier(r), -len(asked & _row_terms(r)), r.id),
+        key=lambda r: (
+            -scope_rank(r),
+            -(soft_stage_rank(r) if r.topic in CROSS_STAGE_TOPICS else 1),
+            -tier(r),
+            -len(asked & _row_terms(r)),
+            r.id,
+        ),
     )
     return ranked[:MAX_ROWS]
 
@@ -362,7 +395,12 @@ class RulesLookup(Protocol):
     """What the graph and the eligibility endpoint need from a rules tool."""
 
     def lookup(
-        self, question: str, algerian: bool, *, nationality_scope: str | None = None
+        self,
+        question: str,
+        algerian: bool,
+        *,
+        nationality_scope: str | None = None,
+        stage: str | None = None,
     ) -> list[RuleRow]: ...
 
 
@@ -371,10 +409,15 @@ def scoped_lookup(
     question: str,
     algerian: bool,
     nationality_scope: str | None = None,
+    stage: str | None = None,
 ) -> list[RuleRow]:
-    """Regime-aware lookup with a legacy fallback: a tool that does not accept
-    `nationality_scope` (an older deployment, a two-argument test fake) is called without
-    the keyword, so it still returns its rows."""
+    """Regime- and stage-aware lookup with a legacy fallback: a tool that does not accept
+    `nationality_scope` or `stage` (an older deployment, a two-argument test fake) is called
+    without the unsupported keyword, so it still returns its rows."""
+    try:
+        return rules.lookup(question, algerian, nationality_scope=nationality_scope, stage=stage)
+    except TypeError:
+        pass
     try:
         return rules.lookup(question, algerian, nationality_scope=nationality_scope)
     except TypeError:
@@ -392,6 +435,7 @@ class RulesTool:
         algerian: bool = False,
         *,
         nationality_scope: str | None = None,
+        stage: str | None = None,
     ) -> list[RuleRow]:
         found = match(question)
         if not found.topics and not found.permits:
@@ -403,7 +447,9 @@ class RulesTool:
         query = query.where(Rule.nationality_scope.in_(_allowed_scopes(scope)))
         with Session(self.engine) as session:
             rows = [_row(r) for r in session.execute(query).scalars()]
-        return select_rows(rows, found, algerian, question, nationality_scope=nationality_scope)
+        return select_rows(
+            rows, found, algerian, question, nationality_scope=nationality_scope, stage=stage
+        )
 
 
 def _row(rule: Rule) -> RuleRow:
@@ -422,4 +468,5 @@ def _row(rule: Rule) -> RuleRow:
         url=rule.url,
         source_checked_at=rule.source_checked_at,
         verified_at=rule.verified_at,
+        stage=rule.stage or "",
     )

@@ -127,3 +127,10 @@ def test_intent_topic_slot_validates_literals_and_stays_in_prompt() -> None:
     system, _ = render_extract_messages("Et les délais ?")
     assert "intent_topic" in system
     assert '"rights"' in system and '"procedure"' in system
+
+
+def test_extracted_intent_accepts_only_canonical_journey_stages() -> None:
+    intent = ExtractedIntent.model_validate({"journey_stage": "job_offer"})
+    assert intent.journey_stage == "job_offer"
+    with pytest.raises(ValidationError):
+        ExtractedIntent.model_validate({"journey_stage": "party"})
