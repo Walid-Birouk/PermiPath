@@ -72,6 +72,13 @@ skipped to cut p50 latency and token spend."""
 MISSING_CONTEXT_THRESHOLD = 0.70
 """`missing_critical_context` Noul at or above this routes vague queries to clarification."""
 
+JEV_TOPIC_MIN_CONFIDENCE = 0.90
+"""When the extract LLM call was skipped (`EXTRACT_SKIP_THRESHOLD`) and Jev's `topic` Choice
+is at least this confident, its verdict is used as the retrieval `topic_override` instead of
+the regex fallback — `topic` also drives `governing` for treaty regimes in
+`precedence.decide`, so a confident Jev topic keeps governing-source ranking correct even
+without the extractor (golden_v3 tuning on branch jev-golden-v3-tuning)."""
+
 # Post-retrieval reranker.
 RERANK_THRESHOLD = 1.2
 """Score threshold for `rerank_chunks`: chunks whose 4-level relevance `Score` (0..3) is
