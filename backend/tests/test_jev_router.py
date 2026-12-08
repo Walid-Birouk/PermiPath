@@ -425,7 +425,9 @@ class TestRerankChunks:
 
         chunks = [FakeChunk("a", "carte de sejour duree"), FakeChunk("b", "recette de cuisine")]
 
-        async def _mock_score(state: dict, questions: dict, **kw: object) -> object:
+        async def _mock_score(
+            state: dict[str, Any], questions: dict[str, Any], **kw: object
+        ) -> object:
             text = state.get("chunk_text", "")
             resp = MagicMock()
             resp.nouls = {"relevance": MagicMock(noul=0.9 if "sejour" in text else 0.1)}
@@ -520,7 +522,9 @@ class TestEventLoopSafety:
             id = "a"
             text = "text"
 
-        async def _mock_score(state: dict, questions: dict, **kw: object) -> object:
+        async def _mock_score(
+            state: dict[str, Any], questions: dict[str, Any], **kw: object
+        ) -> object:
             resp = MagicMock()
             resp.nouls = {"relevance": MagicMock(noul=0.9)}
             return resp
