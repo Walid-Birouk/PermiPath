@@ -24,6 +24,8 @@ services:
         sync: false
       - key: MISTRAL_API_KEY
         sync: false
+      - key: TYPESAFE_API_KEY # TypeSafe (Jev System One) router/reranker control loop (D-040)
+        sync: false
       - key: LANGFUSE_PUBLIC_KEY
         sync: false
       - key: LANGFUSE_SECRET_KEY

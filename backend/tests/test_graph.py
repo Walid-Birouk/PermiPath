@@ -18,6 +18,17 @@ from rag.precedence import PrecedenceDecision
 from rag.retrieval import Filters, RetrievalResult, RetrievedChunk
 from rag.rules import RuleRow
 
+
+@pytest.fixture(autouse=True)
+def _disable_jev(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Unit tests must not call the live Jev API: disable the router unless a test injects
+    an explicit FakeJev via Deps.jev (those tests set their own env)."""
+    monkeypatch.setenv("JEV_ROUTER_DISABLED", "1")
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+
+
 ON = date(2026, 11, 27)
 
 

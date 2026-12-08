@@ -80,16 +80,28 @@ def _patch_client(mock_resp: MagicMock) -> Any:
 def _api_key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TYPESAFE_API_KEY", "test-key")
     monkeypatch.delenv("JEV_ROUTER_DISABLED", raising=False)
+    # Clear the Settings lru_cache so .env values don't leak into unit tests.
+    from app.config import get_settings
+
+    get_settings.cache_clear()
 
 
 class TestEnabled:
     def test_enabled_with_api_key(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("TYPESAFE_API_KEY", "key")
         monkeypatch.delenv("JEV_ROUTER_DISABLED", raising=False)
+        from app.config import get_settings
+
+        get_settings.cache_clear()
         assert enabled() is True
 
     def test_disabled_without_api_key(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # Both OS env and Settings must be clear for Jev to be disabled.
         monkeypatch.delenv("TYPESAFE_API_KEY", raising=False)
+        monkeypatch.setenv("JEV_ROUTER_DISABLED", "1")
+        from app.config import get_settings
+
+        get_settings.cache_clear()
         assert enabled() is False
 
     def test_disabled_via_env_flag(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -202,6 +214,10 @@ class TestClassifyRouting:
 
     def test_raises_when_not_enabled(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv("TYPESAFE_API_KEY", raising=False)
+        monkeypatch.setenv("JEV_ROUTER_DISABLED", "1")
+        from app.config import get_settings
+
+        get_settings.cache_clear()
         with pytest.raises(RuntimeError, match="not enabled"):
             asyncio.run(classify_routing("test"))
 
@@ -454,6 +470,10 @@ class TestRerankChunks:
         from rag.jev_router import rerank_chunks
 
         monkeypatch.delenv("TYPESAFE_API_KEY", raising=False)
+        monkeypatch.setenv("JEV_ROUTER_DISABLED", "1")
+        from app.config import get_settings
+
+        get_settings.cache_clear()
 
         class FakeChunk:
             id = "a"

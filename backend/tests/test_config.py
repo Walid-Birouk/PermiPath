@@ -97,3 +97,32 @@ def test_enabled_topics_accepts_csv_or_json(
 ) -> None:
     monkeypatch.setenv("ENABLED_TOPICS", raw)
     assert Settings(_env_file=None, database_url="postgresql://u:p@h/d").enabled_topics == expected
+
+
+def test_typesafe_api_key_and_jev_disabled_loaded_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """D-040: TYPESAFE_API_KEY and JEV_ROUTER_DISABLED are loaded into Settings from env vars
+    (and `.env` via pydantic-settings), so the Jev router activates without manual export."""
+    monkeypatch.setenv("TYPESAFE_API_KEY", "sk-test-123")
+    monkeypatch.setenv("JEV_ROUTER_DISABLED", "false")
+    settings = Settings(_env_file=None, database_url="postgresql://u:p@h/d")
+    assert settings.typesafe_api_key is not None
+    assert settings.typesafe_api_key.get_secret_value() == "sk-test-123"
+    assert settings.jev_router_disabled is False
+
+    monkeypatch.setenv("JEV_ROUTER_DISABLED", "true")
+    settings2 = Settings(_env_file=None, database_url="postgresql://u:p@h/d")
+    assert settings2.jev_router_disabled is True
+
+
+def test_jev_enabled_reads_settings_when_no_os_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """D-040: when TYPESAFE_API_KEY is only in Settings (from `.env`), `enabled()` is True."""
+    monkeypatch.delenv("TYPESAFE_API_KEY", raising=False)
+    monkeypatch.delenv("JEV_ROUTER_DISABLED", raising=False)
+    monkeypatch.setenv("TYPESAFE_API_KEY", "from-dotenv")
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+    from rag.jev_router import enabled
+
+    assert enabled() is True
+    get_settings.cache_clear()
