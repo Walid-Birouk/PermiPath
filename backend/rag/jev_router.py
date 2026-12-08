@@ -153,11 +153,45 @@ class JevRouting:
     confidences: dict[str, float] = field(default_factory=dict)
 
 
-def enabled() -> bool:
-    """True when the Jev router should be called (API key set, not explicitly disabled)."""
-    if os.environ.get("JEV_ROUTER_DISABLED", "").lower() in ("1", "true", "yes"):
+def _api_key() -> str | None:
+    """Resolve the TypeSafe API key: OS env first (tests monkeypatch it), then `.env`."""
+    env_key = os.environ.get("TYPESAFE_API_KEY")
+    if env_key:
+        return env_key
+    try:
+        from app.config import get_settings
+
+        settings = get_settings()
+        if settings.typesafe_api_key is not None:
+            return settings.typesafe_api_key.get_secret_value()
+    except Exception:
+        pass
+    return None
+
+
+def _is_disabled() -> bool:
+    """JEV_ROUTER_DISABLED from OS env (tests) or `.env` via Settings."""
+    env_val = os.environ.get("JEV_ROUTER_DISABLED", "")
+    if env_val:
+        return env_val.lower() in ("1", "true", "yes")
+    try:
+        from app.config import get_settings
+
+        return get_settings().jev_router_disabled
+    except Exception:
         return False
-    return bool(os.environ.get("TYPESAFE_API_KEY"))
+
+
+def enabled() -> bool:
+    """True when the Jev router should be called (API key set, not explicitly disabled).
+
+    Resolution order: OS env vars first (so `monkeypatch.delenv("TYPESAFE_API_KEY")` and
+    `JEV_ROUTER_DISABLED=1` still disable Jev cleanly in unit tests), then `.env` via
+    `Settings` (D-040: no manual shell export needed).
+    """
+    if _is_disabled():
+        return False
+    return _api_key() is not None
 
 
 # ---------------------------------------------------------------------------
@@ -368,7 +402,7 @@ async def classify_routing(
         state["previous_question"] = previous_question
 
     async def _call() -> JevRouting:
-        async with AsyncTypeSafeClient() as client:
+        async with AsyncTypeSafeClient(api_key=_api_key()) as client:
             response = await client.system_one(
                 state=state,
                 questions=_QUESTIONS,
@@ -476,7 +510,7 @@ async def rerank_chunks(
         return chunks
 
     async def _call() -> list[Any]:
-        async with AsyncTypeSafeClient() as client:
+        async with AsyncTypeSafeClient(api_key=_api_key()) as client:
             # Score all chunks concurrently with asyncio.gather: one system_one call per
             # chunk, all in parallel within the timeout budget.
             async def _score_one(chunk: Any) -> tuple[Any, float]:

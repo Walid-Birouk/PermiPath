@@ -23,6 +23,13 @@ class Settings(BaseSettings):
     )
     mistral_api_key: SecretStr | None = None
     deepseek_api_key: SecretStr | None = None
+    typesafe_api_key: SecretStr | None = None
+    """TypeSafe (Jev System One) API key. When set, `rag.jev_router.enabled()` is True and the
+    router, reranker and dual-regime retrieval activate (D-040). Loaded from `.env` via
+    pydantic-settings — no manual shell export needed."""
+    jev_router_disabled: bool = False
+    """Set `JEV_ROUTER_DISABLED=1` to force-disable the Jev router even when a key is present
+    (unit tests, debugging)."""
     extractor_model: str = "mistral-small-2506"
     """EU-hosted Mistral model for the silent intent extractor (D-026); cheap and fast by design."""
     context_model: str = "mistral-small-2506"
