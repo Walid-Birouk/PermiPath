@@ -156,3 +156,10 @@ docker compose up -d --build
 - Writing and verifying golden answers in `evals/`
 - Final wording of disclaimers and handoff texts
 - Anything touching deployment credentials or DNS
+
+## Subagent Delegation Policy
+- Keep planning, architecture, and final review in the main session (Mistral Large 4).
+- Delegate codebase exploration, file reads, and read-only audits to the `auditor` subagent
+  (`~/.vibe/agents/auditor.toml`, DeepSeek V4.1 Flash).
+- Delegate multi-file code edits and test runs to the `editor` subagent
+  (`~/.vibe/agents/editor.toml`, GLM 5.3 Flash) once the plan is ready.
