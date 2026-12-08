@@ -52,9 +52,9 @@ export const NATIONALITY_ISO: Partial<Record<Nationality, string>> = {
 export function isTreatyNationality(nat: Nationality): boolean {
   return nat in NATIONALITY_ISO;
 }
-export type ModelId = "zai-glm-5-3" | "deepseek-v4-1-flash-1017";
+export type ModelId = "deepseek" | "zai-glm-5-3" | "deepseek-v4-1-flash-1017";
 /** Selector order for the model switcher. */
-export const MODEL_IDS = ["zai-glm-5-3", "deepseek-v4-1-flash-1017"] as const;
+export const MODEL_IDS = ["deepseek", "zai-glm-5-3", "deepseek-v4-1-flash-1017"] as const;
 export type JourneyStage =
   | "arriving"
   | "renewing"
@@ -210,6 +210,7 @@ export interface Copy {
   modelHint: string;
   modelOptions: Record<ModelId, string>;
   modelShortOptions: Record<ModelId, string>;
+  modelRegions: Record<ModelId, "EU" | "CN">;
   modelDescriptions: Record<ModelId, string>;
   modelWhy: string;
   modelWhyTitle: string;
@@ -303,18 +304,26 @@ export const COPY: Record<Lang, Copy> = {
     },
     modelLabel: "Modèle",
     modelHint:
-      "Tous les modèles sont hébergés sur l’API Mistral UE. DeepSeek Flash est ~5× moins cher.",
+      "DeepSeek répond via l’API DeepSeek hébergée en Chine (CN) ; les modèles Mistral via l’API Mistral UE.",
     modelOptions: {
-      "zai-glm-5-3": "GLM 5.3 (défaut · UE)",
+      deepseek: "DeepSeek Flash (défaut · CN)",
+      "zai-glm-5-3": "GLM 5.3 (UE)",
       "deepseek-v4-1-flash-1017": "DeepSeek Flash (UE · éco)",
     },
     modelShortOptions: {
+      deepseek: "DeepSeek",
       "zai-glm-5-3": "GLM 5.3",
       "deepseek-v4-1-flash-1017": "DeepSeek Flash",
     },
+    modelRegions: {
+      deepseek: "CN",
+      "zai-glm-5-3": "EU",
+      "deepseek-v4-1-flash-1017": "EU",
+    },
     modelDescriptions: {
-      "zai-glm-5-3": "Par défaut · précision maximale · UE",
-      "deepseek-v4-1-flash-1017": "Rapide · ~5× moins cher · UE",
+      deepseek: "Par défaut · API DeepSeek directe (CN)",
+      "zai-glm-5-3": "Précision maximale · API Mistral UE",
+      "deepseek-v4-1-flash-1017": "Rapide · ~5× moins cher · API Mistral UE",
     },
     modelWhy: "Pourquoi",
     modelWhyTitle: "Voir le benchmark des modèles sur /metrics",
@@ -551,18 +560,26 @@ export const COPY: Record<Lang, Copy> = {
     },
     modelLabel: "Model",
     modelHint:
-      "Both models run on Mistral's EU API. DeepSeek Flash is ~5× cheaper per question.",
+      "DeepSeek runs on the DeepSeek API hosted in China (CN); Mistral models run on the Mistral EU API.",
     modelOptions: {
-      "zai-glm-5-3": "GLM 5.3 (default · EU)",
+      deepseek: "DeepSeek Flash (default · CN)",
+      "zai-glm-5-3": "GLM 5.3 (EU)",
       "deepseek-v4-1-flash-1017": "DeepSeek Flash (EU · eco)",
     },
     modelShortOptions: {
+      deepseek: "DeepSeek",
       "zai-glm-5-3": "GLM 5.3",
       "deepseek-v4-1-flash-1017": "DeepSeek Flash",
     },
+    modelRegions: {
+      deepseek: "CN",
+      "zai-glm-5-3": "EU",
+      "deepseek-v4-1-flash-1017": "EU",
+    },
     modelDescriptions: {
-      "zai-glm-5-3": "Default · highest accuracy · EU",
-      "deepseek-v4-1-flash-1017": "Fast · ~5× cheaper · EU",
+      deepseek: "Default · direct DeepSeek API (CN)",
+      "zai-glm-5-3": "Highest accuracy · Mistral EU API",
+      "deepseek-v4-1-flash-1017": "Fast · ~5× cheaper · Mistral EU API",
     },
     modelWhy: "Why",
     modelWhyTitle: "View model benchmark on /metrics",

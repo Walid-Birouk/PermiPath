@@ -15,6 +15,7 @@ from app.changelog import router as changelog_router
 from app.config import get_settings
 from app.eligibility import router as eligibility_router
 from app.locations import router as locations_router
+from app.models import router as models_router
 from app.tracing import shutdown_default_tracing
 from app.usage import router as usage_router
 
@@ -87,6 +88,7 @@ def create_app() -> FastAPI:
         return HealthResponse(status="ok")
 
     application.include_router(ask_router)
+    application.include_router(models_router)
     application.include_router(locations_router)
     application.include_router(usage_router)
     application.include_router(changelog_router)

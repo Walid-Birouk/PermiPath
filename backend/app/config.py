@@ -23,6 +23,11 @@ class Settings(BaseSettings):
     )
     mistral_api_key: SecretStr | None = None
     deepseek_api_key: SecretStr | None = None
+    deepseek_model: str = "deepseek-flash"
+    """Active direct-API DeepSeek model, checked against the live
+    `GET https://api.deepseek.com/models` listing (2026-12-08: `deepseek-flash`,
+    DeepSeek-V4.1-Flash): the retired `deepseek-chat` / `deepseek-reasoner` aliases must
+    never be used."""
     typesafe_api_key: SecretStr | None = None
     """TypeSafe (Jev System One) API key. When set, `rag.jev_router.enabled()` is True and the
     router, reranker and dual-regime retrieval activate (D-040). Loaded from `.env` via

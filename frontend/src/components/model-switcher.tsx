@@ -108,6 +108,15 @@ function ArrowUpRightIcon() {
   );
 }
 
+/** Minimalist region pill: uppercase EU/CN tag showing where the model is hosted. */
+function RegionPill({ region }: { region: "EU" | "CN" }) {
+  return (
+    <span className="inline-flex shrink-0 items-center rounded-full border border-black/[0.08] px-1.5 py-px text-[10px] font-medium uppercase tracking-wide text-zinc-500 dark:border-white/[0.12] dark:text-zinc-400">
+      {region}
+    </span>
+  );
+}
+
 /**
  * Compact model picker for the header: a borderless ghost trigger opening a
  * downward popover listbox, plus a "Why these models?" footer linking to the
@@ -207,13 +216,15 @@ export function ModelSwitcher({
             <span className="font-medium tracking-[-0.01em] text-foreground">
               PermiPath
             </span>
-            <span className="text-zinc-500 dark:text-zinc-400">
+            <span className="inline-flex items-center gap-1.5 text-zinc-500 dark:text-zinc-400">
               {t.modelShortOptions[model]}
+              <RegionPill region={t.modelRegions[model]} />
             </span>
           </>
         ) : (
-          <span className="font-medium text-foreground">
+          <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
             {t.modelShortOptions[model]}
+            <RegionPill region={t.modelRegions[model]} />
           </span>
         )}
         <ChevronDownIcon />
@@ -244,8 +255,11 @@ export function ModelSwitcher({
                   ].join(" ")}
                 >
                   <span className="flex-1">
-                    <span className="block text-sm font-medium text-foreground">
-                      {t.modelShortOptions[id]}
+                    <span className="flex items-center gap-1.5">
+                      <span className="text-sm font-medium text-foreground">
+                        {t.modelShortOptions[id]}
+                      </span>
+                      <RegionPill region={t.modelRegions[id]} />
                     </span>
                     <span className="mt-0.5 block text-xs text-zinc-500 dark:text-zinc-400">
                       {t.modelDescriptions[id]}

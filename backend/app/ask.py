@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import Engine
 
 from app.limits import DatabaseGuard, Guard, Prices
+from app.models import DEEPSEEK_MODEL_ID, default_model_id
 from app.tracing import Tracing
 from ingestion.manifest import JourneyStage
 from rag.answer import ANSWER_MODEL
@@ -27,7 +28,9 @@ from rag.answer import ANSWER_MODEL
 log = logging.getLogger(__name__)
 router = APIRouter()
 
-AllowedModel = Literal["zai-glm-5-3", "deepseek-v4-1-flash-1017"]
+AllowedModel = Literal["deepseek", "zai-glm-5-3", "deepseek-v4-1-flash-1017"]
+"""Allowlisted answer models: `deepseek` (direct DeepSeek API, China-hosted, default when
+`DEEPSEEK_API_KEY` is set) and the two Mistral-API-hosted EU models (see `app.models`)."""
 AllowedPermitType = Literal[
     "student", "employee", "pluriannual", "visitor", "private_family", "receipt", "other"
 ]
@@ -100,7 +103,8 @@ class AskRequest(BaseModel):
         ),
     ] = None
     model: AllowedModel | None = None
-    """Optional allowlisted EU-hosted Mistral API model; defaults to `ANSWER_MODEL`."""
+    """Optional answer model (see `GET /models`): `deepseek` (direct API, CN) or a
+    Mistral-API-hosted EU model. Defaults to the catalog default (`app.models`)."""
     permit_type: AllowedPermitType | None = None
     """Residence permit type the user holds or asks about; wins over LLM extraction and
     routes vague renewal questions straight to the full answer instead of the orientation."""
@@ -224,6 +228,23 @@ def summarise(state: dict[str, Any]) -> tuple[Any, dict[str, Any]]:
     return output, metadata
 
 
+def default_answerer() -> Any:
+    """The default answerer: the direct DeepSeek API (China-hosted) when `DEEPSEEK_API_KEY`
+    is set, else `MistralAnswerer` on the EU-hosted `ANSWER_MODEL`. Raises for a missing key
+    only when the selected provider actually needs it."""
+    from app.config import get_settings
+    from rag.answer import DeepSeekAnswerer, MistralAnswerer
+
+    settings = get_settings()
+    if settings.deepseek_api_key is not None:
+        return DeepSeekAnswerer(
+            settings.deepseek_api_key.get_secret_value(), model=settings.deepseek_model
+        )
+    if settings.mistral_api_key is None:
+        raise RuntimeError("DEEPSEEK_API_KEY and MISTRAL_API_KEY are both unset")
+    return MistralAnswerer(settings.mistral_api_key.get_secret_value(), model=ANSWER_MODEL)
+
+
 def make_agent(
     rules: Literal["verified", "all", "none"] = "verified",
     tracing: Tracing | None = None,
@@ -235,7 +256,8 @@ def make_agent(
     """The agent graph wired to the database, Mistral and (optionally) Langfuse. `rules`: rows
     of the rules table the agent may use (`all` includes unverified rows, for evals). `engine`:
     the database engine to use (a new one when absent). `answerer`: optional override of the
-    default `MistralAnswerer` (for evaluation comparisons). `enabled_topics`: optional override
+    default answerer (`default_answerer`: DeepSeek when `DEEPSEEK_API_KEY` is set, else
+    Mistral) — for evaluation comparisons. `enabled_topics`: optional override
     of the settings' unlocked `OUT_OF_SCOPE` topics (evals). The returned state carries
     `trace_id` when the question was traced."""
     from app.config import get_settings
@@ -243,7 +265,6 @@ def make_agent(
     from app.tracing import OFF
     from db.session import make_engine
     from ingestion.annuaire.client import AnnuaireClient
-    from rag.answer import MistralAnswerer
     from rag.embeddings import MistralEmbedder
     from rag.extract import MistralIntentExtractor
     from rag.graph import Deps, build_graph
@@ -259,6 +280,9 @@ def make_agent(
     tracing = tracing or OFF
     settings = get_settings()
     if settings.mistral_api_key is None:
+        # The hybrid retriever's embedder and the intent extractor always run on the
+        # Mistral EU API, so the key is required for the graph regardless of which
+        # answerer is selected (`default_answerer` may still pick DeepSeek).
         raise RuntimeError("MISTRAL_API_KEY is not set")
     key = settings.mistral_api_key.get_secret_value()
     engine = engine or make_engine(settings.database_url)
@@ -275,7 +299,7 @@ def make_agent(
     graph = build_graph(
         Deps(
             retriever,
-            answerer or MistralAnswerer(key),
+            answerer or default_answerer(),
             tool,
             tracing.tracer,
             local_office=office_tool,
@@ -325,17 +349,31 @@ def api_engine() -> Engine:
 @cache
 def _default_agent(
     rules: Literal["verified", "all", "none"] = "verified",
-    model: str = ANSWER_MODEL,
+    model: str | None = None,
 ) -> Agent:
-    """The API's agent; traced as `TRACING_MODE` says (`metadata` in production)."""
+    """The API's agent; traced as `TRACING_MODE` says (`metadata` in production). `model`:
+    a catalog id (`app.models`) — `deepseek` builds a `DeepSeekAnswerer` agent, a Mistral id
+    builds `MistralAnswerer(model=id)`; absent means the default answerer (DeepSeek when
+    `DEEPSEEK_API_KEY` is set, else `ANSWER_MODEL`). A key is required only for the
+    provider actually selected."""
     from app.config import get_settings
     from app.tracing import default_tracing
-    from rag.answer import MistralAnswerer
+    from rag.answer import DeepSeekAnswerer, MistralAnswerer
 
     settings = get_settings()
-    if settings.mistral_api_key is None:
-        raise RuntimeError("MISTRAL_API_KEY is not set")
-    answerer = MistralAnswerer(settings.mistral_api_key.get_secret_value(), model=model)
+    answerer: Any
+    if model == DEEPSEEK_MODEL_ID:
+        if settings.deepseek_api_key is None:
+            raise RuntimeError("DEEPSEEK_API_KEY is not set")
+        answerer = DeepSeekAnswerer(
+            settings.deepseek_api_key.get_secret_value(), model=settings.deepseek_model
+        )
+    elif model is None:
+        answerer = default_answerer()
+    else:
+        if settings.mistral_api_key is None:
+            raise RuntimeError("MISTRAL_API_KEY is not set")
+        answerer = MistralAnswerer(settings.mistral_api_key.get_secret_value(), model=model)
     return make_agent(rules, default_tracing(), engine=api_engine(), answerer=answerer)
 
 
@@ -501,7 +539,7 @@ def ask(
         )
     if retry_after := breaker.retry_after():
         raise HTTPException(503, "upstream_unavailable", headers={"Retry-After": str(retry_after)})
-    if request.model is not None and request.model != ANSWER_MODEL:
+    if request.model is not None and request.model != default_model_id():
         factory = model_agent_factory or get_model_agent_factory()
         selected_agent = factory(request.model)
     else:
