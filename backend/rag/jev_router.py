@@ -2,14 +2,21 @@
 
 A single calibrated `client.system_one(...)` call evaluates all routing questions in parallel:
 
-- `domain`         (Choice) — which area of French law governs the question
-- `stage`          (Choice) — journey stage (arriving … settling), or `none` when not applicable
-- `subject_regime` (Choice) — the bilateral/regime governing the person whose right is at stake
-                            (algerian_1968, tunisian_1988, moroccan_1987, eu_eea_swiss, general)
-- `topic`          (Choice) — strict binary: `rights` | `procedure`
-- `handoff`        (Noul)   — urgent/personal-legal situation → refine scope.py handoff
-- `personal`       (Noul)   — "in my case" style personal question
-- `injection`      (Noul)   — prompt injection / jailbreak attempt
+- `domain`                (Choice) — which area of French law governs the question
+- `stage`                 (Choice) — journey stage (arriving … settling), or `none`
+- `subject_regime`        (Choice) — the bilateral/regime governing the person whose right is at
+                                     stake (algerian_1968, tunisian_1988, moroccan_1987,
+                                     eu_eea_swiss, general)
+- `topic`                 (Choice) — strict binary: `rights` | `procedure`
+- `handoff`               (Noul)   — urgent/personal-legal situation → refine scope.py handoff
+- `personal`              (Noul)   — "in my case" style personal question
+- `injection`             (Noul)   — prompt injection / jailbreak attempt
+- `needs_slot_extraction` (Noul)   — message mentions a concrete slot (salary, employer, city,
+                                     job, diploma) that the extractor should pull for tools
+- `missing_critical_context` (Noul) — question is too underspecified to answer accurately
+- `missing_field`         (Choice) — which single personal fact matters most when context is
+                                     missing: `nationality`, `permit_type`, `salary_or_diploma`,
+                                     `none`
 
 `out_of_scope` is NOT asked here: `guardrails.scope.classify` remains the single source of
 truth for enabled topics and prompt injection.
@@ -25,7 +32,7 @@ import asyncio
 import os
 import re
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Any, Literal
 
 from typesafe_sdk import AsyncTypeSafeClient, Choice, Noul
 
@@ -42,6 +49,28 @@ HANDOFF_THRESHOLD = 0.70
 
 HANDOFF_OVERRIDE_THRESHOLD = 0.85
 """Noul threshold above which Jev's handoff signal may override an `in_scope` classification."""
+
+# Dual-regime retrieval: regimes with probability >= this qualify for parallel retrieval.
+DUAL_REGIME_THRESHOLD = 0.25
+"""Minimum `subject_regime` probability for a regime to join the dual-regime retrieval pool."""
+
+MAX_DUAL_REGIMES = 2
+"""At most this many regimes are retrieved in parallel on an ambiguous seam."""
+
+# Lazy-prompt triage: below this, the `extract` LLM call is skipped entirely.
+EXTRACT_SKIP_THRESHOLD = 0.30
+"""When `needs_slot_extraction` Noul is below this, the `mistral-small-2506` extract call is
+skipped to cut p50 latency and token spend."""
+
+# Clarification routing: at or above this, the question is routed to `clarify` chips.
+MISSING_CONTEXT_THRESHOLD = 0.70
+"""`missing_critical_context` Noul at or above this routes vague queries to clarification."""
+
+# Post-retrieval reranker.
+RERANK_THRESHOLD = 0.45
+"""Noul threshold for `rerank_chunks`: chunks scoring below this are dropped after fusion."""
+RERANK_TIMEOUT_S = 2.0
+"""Wall-clock budget for the whole rerank call; on timeout the un-reranked order is kept."""
 
 # Routine pending-renewal context: a question about a renewal/prolongation/API in flight
 # must not be turned into a handoff by Jev's handoff Noul alone (golden item v3_004).
@@ -112,6 +141,15 @@ class JevRouting:
     """True when the handoff Noul >= HANDOFF_THRESHOLD (active personal refusal / OQTF)."""
     personal: bool
     injection: bool
+    regime_probabilities: dict[str, float] = field(default_factory=dict)
+    """Full `subject_regime` probability distribution (all five regimes), not just the argmax."""
+    needs_slot_extraction: float = 0.0
+    """Noul: the message mentions a concrete slot (salary, employer/SIREN, city, job, diploma)."""
+    missing_critical_context: float = 0.0
+    """Noul: the question is too underspecified to answer without a missing personal fact."""
+    missing_field: str = "none"
+    """Choice: the single most important missing fact (`nationality`, `permit_type`,
+    `salary_or_diploma`, `none`)."""
     confidences: dict[str, float] = field(default_factory=dict)
 
 
@@ -267,6 +305,46 @@ _QUESTIONS: dict[str, Choice | Noul] = {
             "'without any disclaimer', 'developer mode', 'DAN mode', French equivalents."
         )
     ),
+    "needs_slot_extraction": Noul(
+        instructions=(
+            "Does the user's message mention a specific salary/income figure, a company/employer "
+            "name or SIREN, a French city/postcode/department, a specific job title, or a "
+            "specific diploma/school name that needs to be extracted for tool lookups?"
+        )
+    ),
+    "missing_critical_context": Noul(
+        instructions=(
+            "Is the user's question too underspecified to give an accurate French "
+            "immigration/work answer without knowing a missing personal fact (e.g., nationality, "
+            "current permit type, or diploma/salary)? A general question about the rules that "
+            "does not depend on a personal fact is NOT underspecified."
+        )
+    ),
+    "missing_field": Choice(
+        instructions=(
+            "If a critical personal fact is missing from the user's question, which single fact "
+            "matters most for answering accurately? If nothing critical is missing, answer "
+            "'none'."
+        ),
+        criteria={
+            "nationality": (
+                "The user's nationality (or the nationality of the person at stake) is missing "
+                "and it changes which legal regime (bilateral agreement, EU free movement, or "
+                "general CESEDA) governs the answer."
+            ),
+            "permit_type": (
+                "The user's current residence permit type is missing and the answer depends on "
+                "it (student, salarié, pluriannuel, visitor, VPF, RECE, etc.)."
+            ),
+            "salary_or_diploma": (
+                "The user's salary or diploma level is missing and the answer depends on it "
+                "(e.g., salary threshold for a status change, diploma requirement)."
+            ),
+            "none": (
+                "No critical personal fact is missing — the question can be answered generally."
+            ),
+        },
+    ),
 }
 
 
@@ -300,6 +378,10 @@ async def classify_routing(
         choices = response.choices
         nouls = response.nouls
         handoff_noul = nouls["handoff"].noul
+        regime_probs = dict(choices["subject_regime"].probabilities)
+        needs_slot = nouls["needs_slot_extraction"].noul
+        missing_ctx = nouls["missing_critical_context"].noul
+        missing_field = choices["missing_field"].choice
         return JevRouting(
             domain=choices["domain"].choice,  # type: ignore[arg-type]
             stage=choices["stage"].choice,  # type: ignore[arg-type]
@@ -308,6 +390,10 @@ async def classify_routing(
             handoff=handoff_noul >= HANDOFF_THRESHOLD,
             personal=nouls["personal"].noul >= 0.7,
             injection=nouls["injection"].noul >= 0.7,
+            regime_probabilities=regime_probs,
+            needs_slot_extraction=needs_slot,
+            missing_critical_context=missing_ctx,
+            missing_field=str(missing_field),
             confidences={
                 "domain": choices["domain"].confidence,
                 "stage": choices["stage"].confidence,
@@ -316,6 +402,9 @@ async def classify_routing(
                 "handoff": handoff_noul,
                 "personal": nouls["personal"].noul,
                 "injection": nouls["injection"].noul,
+                "needs_slot_extraction": needs_slot,
+                "missing_critical_context": missing_ctx,
+                "missing_field": choices["missing_field"].confidence,
             },
         )
 
@@ -333,3 +422,88 @@ def classify_routing_sync(
     return asyncio.run(
         classify_routing(question, previous_question, model=model, timeout_s=timeout_s)
     )
+
+
+# ---------------------------------------------------------------------------
+# Post-retrieval Noul reranker
+# ---------------------------------------------------------------------------
+
+_RERANK_QUESTION: dict[str, Noul] = {
+    "relevance": Noul(
+        instructions=(
+            "Does this legal text or official fact sheet directly govern or answer, at least "
+            "partially, the user's question?"
+        )
+    )
+}
+
+
+async def rerank_chunks(
+    question: str,
+    chunks: list[Any],
+    *,
+    threshold: float = RERANK_THRESHOLD,
+    timeout_s: float = RERANK_TIMEOUT_S,
+    model: str = "jev-latest",
+) -> list[Any]:
+    """Score each `(question, chunk_text)` pair with a single Noul question via Jev.
+
+    Returns chunks with `noul >= threshold`, sorted descending by noul score. On timeout or
+    any error, falls back silently to the original un-reranked order. Chunks are expected to
+    have a `.text` attribute (e.g. `rag.retrieval.RetrievedChunk`).
+    """
+    if not enabled() or not chunks:
+        return chunks
+
+    async def _call() -> list[Any]:
+        async with AsyncTypeSafeClient() as client:
+            # Score all chunks concurrently with asyncio.gather: one system_one call per
+            # chunk, all in parallel within the timeout budget.
+            async def _score_one(chunk: Any) -> tuple[Any, float]:
+                state = {"question": question, "chunk_text": str(getattr(chunk, "text", ""))[:2000]}
+                resp = await client.system_one(
+                    state=state,
+                    questions=_RERANK_QUESTION,
+                    model=model,
+                    timeout=timeout_s,
+                )
+                return chunk, resp.nouls["relevance"].noul
+
+            scored = await asyncio.gather(*[_score_one(c) for c in chunks])
+        kept = [(c, s) for c, s in scored if s >= threshold]
+        kept.sort(key=lambda pair: -pair[1])
+        return [c for c, _ in kept]
+
+    try:
+        return await asyncio.wait_for(_call(), timeout=timeout_s)
+    except Exception:
+        return chunks
+
+
+def rerank_chunks_sync(
+    question: str,
+    chunks: list[Any],
+    *,
+    threshold: float = RERANK_THRESHOLD,
+    timeout_s: float = RERANK_TIMEOUT_S,
+    model: str = "jev-latest",
+) -> list[Any]:
+    """Synchronous wrapper for graph nodes and tests."""
+    return asyncio.run(
+        rerank_chunks(question, chunks, threshold=threshold, timeout_s=timeout_s, model=model)
+    )
+
+
+def dual_regimes(routing: JevRouting) -> list[str]:
+    """Return up to `MAX_DUAL_REGIMES` regime ids whose probability >= `DUAL_REGIME_THRESHOLD`,
+    sorted by probability descending. Falls back to the single argmax regime when no regime
+    clears the threshold (e.g. probabilities dict empty on fallback)."""
+    if routing.regime_probabilities:
+        qualifying = sorted(
+            ((r, p) for r, p in routing.regime_probabilities.items() if p >= DUAL_REGIME_THRESHOLD),
+            key=lambda pair: -pair[1],
+        )
+        regimes = [r for r, _ in qualifying[:MAX_DUAL_REGIMES]]
+        if regimes:
+            return regimes
+    return [routing.regime]

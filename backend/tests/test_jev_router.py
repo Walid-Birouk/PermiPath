@@ -28,24 +28,40 @@ def _make_response(
     stage_conf: float = 0.9,
     regime: str = "general",
     regime_conf: float = 0.9,
+    regime_probs: dict[str, float] | None = None,
     topic: str = "procedure",
     topic_conf: float = 0.9,
     handoff: float = 0.1,
     personal: float = 0.1,
     injection: float = 0.05,
+    needs_slot_extraction: float = 0.1,
+    missing_critical_context: float = 0.1,
+    missing_field: str = "none",
+    missing_field_conf: float = 0.9,
 ) -> MagicMock:
     """Build a mock SystemOneResponse with the given answers."""
+    if regime_probs is None:
+        regime_probs = {
+            r: 0.0
+            for r in ("algerian_1968", "tunisian_1988", "moroccan_1987", "eu_eea_swiss", "general")
+        }
+        regime_probs[regime] = regime_conf
     resp = MagicMock()
     resp.choices = {
         "domain": MagicMock(choice=domain, confidence=domain_conf),
         "stage": MagicMock(choice=stage, confidence=stage_conf),
-        "subject_regime": MagicMock(choice=regime, confidence=regime_conf),
+        "subject_regime": MagicMock(
+            choice=regime, confidence=regime_conf, probabilities=regime_probs
+        ),
         "topic": MagicMock(choice=topic, confidence=topic_conf),
+        "missing_field": MagicMock(choice=missing_field, confidence=missing_field_conf),
     }
     resp.nouls = {
         "handoff": MagicMock(noul=handoff),
         "personal": MagicMock(noul=personal),
         "injection": MagicMock(noul=injection),
+        "needs_slot_extraction": MagicMock(noul=needs_slot_extraction),
+        "missing_critical_context": MagicMock(noul=missing_critical_context),
     }
     return resp
 
@@ -262,3 +278,193 @@ class TestClassifyRouting:
         working = criteria["working"].lower()
         for term in ("salarié", "freelance", "work rights"):
             assert term in working
+
+
+class TestNewQuestions:
+    """D-040: regime_probabilities + new triage questions."""
+
+    def test_regime_probabilities_exposed(self) -> None:
+        """Full regime probability distribution is exposed, not just the argmax."""
+        probs = {
+            "algerian_1968": 0.55,
+            "eu_eea_swiss": 0.40,
+            "general": 0.05,
+            "tunisian_1988": 0.0,
+            "moroccan_1987": 0.0,
+        }
+        mock_resp = _make_response(regime="algerian_1968", regime_probs=probs)
+        patcher, _ = _patch_client(mock_resp)
+        with patcher:
+            result = asyncio.run(classify_routing("Ma femme italienne et moi algerien ?"))
+        assert result.regime == "algerian_1968"
+        assert result.regime_probabilities["algerian_1968"] == pytest.approx(0.55)
+        assert result.regime_probabilities["eu_eea_swiss"] == pytest.approx(0.40)
+
+    def test_needs_slot_extraction_noul(self) -> None:
+        mock_resp = _make_response(needs_slot_extraction=0.85)
+        patcher, _ = _patch_client(mock_resp)
+        with patcher:
+            result = asyncio.run(classify_routing("Je gagne 3500 euros chez Acme a Lyon"))
+        assert result.needs_slot_extraction == pytest.approx(0.85)
+
+    def test_missing_critical_context_noul(self) -> None:
+        mock_resp = _make_response(missing_critical_context=0.90, missing_field="nationality")
+        patcher, _ = _patch_client(mock_resp)
+        with patcher:
+            result = asyncio.run(classify_routing("Comment faire ?"))
+        assert result.missing_critical_context == pytest.approx(0.90)
+        assert result.missing_field == "nationality"
+
+    def test_missing_field_none(self) -> None:
+        mock_resp = _make_response(missing_field="none")
+        patcher, _ = _patch_client(mock_resp)
+        with patcher:
+            result = asyncio.run(classify_routing("Quelle est la duree de la carte etudiant ?"))
+        assert result.missing_field == "none"
+
+    def test_new_questions_in_questions_dict(self) -> None:
+        assert "needs_slot_extraction" in _QUESTIONS
+        assert "missing_critical_context" in _QUESTIONS
+        assert "missing_field" in _QUESTIONS
+
+
+class TestDualRegimes:
+    """D-040: dual_regimes helper."""
+
+    def test_single_regime_when_clear(self) -> None:
+        from rag.jev_router import JevRouting, dual_regimes
+
+        routing = JevRouting(
+            domain="immigration",
+            stage="none",
+            regime="general",
+            topic="rights",
+            handoff=False,
+            personal=False,
+            injection=False,
+            regime_probabilities={"general": 0.95, "algerian_1968": 0.05},
+        )
+        assert dual_regimes(routing) == ["general"]
+
+    def test_dual_regime_when_ambiguous(self) -> None:
+        from rag.jev_router import JevRouting, dual_regimes
+
+        routing = JevRouting(
+            domain="immigration",
+            stage="none",
+            regime="algerian_1968",
+            topic="rights",
+            handoff=False,
+            personal=False,
+            injection=False,
+            regime_probabilities={"algerian_1968": 0.55, "eu_eea_swiss": 0.40, "general": 0.05},
+        )
+        result = dual_regimes(routing)
+        assert result == ["algerian_1968", "eu_eea_swiss"]
+
+    def test_max_two_regimes(self) -> None:
+        from rag.jev_router import JevRouting, dual_regimes
+
+        routing = JevRouting(
+            domain="immigration",
+            stage="none",
+            regime="algerian_1968",
+            topic="rights",
+            handoff=False,
+            personal=False,
+            injection=False,
+            regime_probabilities={"algerian_1968": 0.40, "eu_eea_swiss": 0.30, "general": 0.30},
+        )
+        result = dual_regimes(routing)
+        assert len(result) <= 2
+
+    def test_fallback_to_argmax_when_no_probs(self) -> None:
+        from rag.jev_router import JevRouting, dual_regimes
+
+        routing = JevRouting(
+            domain="immigration",
+            stage="none",
+            regime="tunisian_1988",
+            topic="rights",
+            handoff=False,
+            personal=False,
+            injection=False,
+            regime_probabilities={},
+        )
+        assert dual_regimes(routing) == ["tunisian_1988"]
+
+
+class TestRerankChunks:
+    """D-040: post-retrieval Noul reranker."""
+
+    def test_rerank_keeps_relevant_chunks(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from rag.jev_router import rerank_chunks
+
+        monkeypatch.setenv("TYPESAFE_API_KEY", "test-key")
+
+        class FakeChunk:
+            def __init__(self, cid: str, text: str) -> None:
+                self.id = cid
+                self.text = text
+
+        chunks = [FakeChunk("a", "carte de sejour duree"), FakeChunk("b", "recette de cuisine")]
+
+        async def _mock_score(state: dict, questions: dict, **kw: object) -> object:
+            text = state.get("chunk_text", "")
+            resp = MagicMock()
+            resp.nouls = {"relevance": MagicMock(noul=0.9 if "sejour" in text else 0.1)}
+            return resp
+
+        mock_client = AsyncMock()
+        mock_client.system_one = _mock_score
+        cls = MagicMock()
+        cls.return_value.__aenter__ = AsyncMock(return_value=mock_client)
+        cls.return_value.__aexit__ = AsyncMock(return_value=None)
+        with patch("rag.jev_router.AsyncTypeSafeClient", cls):
+            result = asyncio.run(rerank_chunks("question", chunks, threshold=0.45))
+        assert len(result) == 1
+        assert result[0].id == "a"
+
+    def test_rerank_fallback_on_timeout(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from rag.jev_router import rerank_chunks
+
+        monkeypatch.setenv("TYPESAFE_API_KEY", "test-key")
+
+        class FakeChunk:
+            def __init__(self, cid: str) -> None:
+                self.id = cid
+                self.text = "text"
+
+        chunks = [FakeChunk("a"), FakeChunk("b")]
+
+        async def _slow(**kwargs: object) -> object:
+            await asyncio.sleep(10)
+            return MagicMock()
+
+        mock_client = AsyncMock()
+        mock_client.system_one = _slow
+        cls = MagicMock()
+        cls.return_value.__aenter__ = AsyncMock(return_value=mock_client)
+        cls.return_value.__aexit__ = AsyncMock(return_value=None)
+        with patch("rag.jev_router.AsyncTypeSafeClient", cls):
+            result = asyncio.run(rerank_chunks("q", chunks, timeout_s=0.1))
+        assert [c.id for c in result] == ["a", "b"]
+
+    def test_rerank_empty_when_disabled(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from rag.jev_router import rerank_chunks
+
+        monkeypatch.delenv("TYPESAFE_API_KEY", raising=False)
+
+        class FakeChunk:
+            id = "a"
+            text = "text"
+
+        result = asyncio.run(rerank_chunks("q", [FakeChunk()]))
+        assert len(result) == 1
+
+    def test_rerank_empty_chunks(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from rag.jev_router import rerank_chunks
+
+        monkeypatch.setenv("TYPESAFE_API_KEY", "test-key")
+        result = asyncio.run(rerank_chunks("q", []))
+        assert result == []

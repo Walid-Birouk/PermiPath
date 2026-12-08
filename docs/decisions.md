@@ -1226,3 +1226,27 @@ while preserving `right_source_wins 11/12` and `golden` v1 `7/7` (`recall@10 0.8
 (`0.028 -> 0.022`), while exposing a single-sheet `depth=10` flooding edge case on
 `v2_024` addressed immediately in the follow-up `rag.search` pool change.
 
+
+## D-040 - Jev System One control loop: dual-regime retrieval, Noul reranker, 1-retry evidence gate, lazy-prompt triage (2026-12-08)
+
+**Context.** D-039 closed retrieval quality gaps with contextual BM25, but the Jev router (step-8) was still a basic upfront classifier: it discarded the `subject_regime` distribution after taking `.choice`, always ran the `mistral-small-2506` extract call, and had no post-retrieval verification. Ambiguous regime seams (e.g. Algerian + EU spouse) hard-committed to one bucket; vague real-world queries silently assumed a default profile; irrelevant chunks survived RRF fusion.
+
+**Decision.**
+
+1. **Single-call expansion (`backend/rag/jev_router.py`).** `classify_routing` still makes ONE parallel `client.system_one(...)` call but now exposes the full `subject_regime` probability distribution (`regime_probabilities: dict[str, float]`) and adds three triage questions: `needs_slot_extraction` (Noul), `missing_critical_context` (Noul), `missing_field` (Choice: nationality | permit_type | salary_or_diploma | none).
+
+2. **Conditional extract skip (`backend/rag/graph.py`).** When Jev is active and `needs_slot_extraction < 0.30` (`EXTRACT_SKIP_THRESHOLD`) with no explicit tool-triggering request fields, the `mistral-small-2506` extract LLM call is skipped entirely — cutting p50 latency and token spend on general-rule questions.
+
+3. **Dual-regime retrieval (`backend/rag/graph.py`, `dual_regimes()`).** Regimes with probability >= 0.25 (`DUAL_REGIME_THRESHOLD`, max 2) are retrieved in parallel and merged before fusion/reranking. Explicit request fields (nationality, regime_id) always win over Jev's distribution.
+
+4. **Lazy-prompt clarify routing.** `missing_critical_context >= 0.70` (`MISSING_CONTEXT_THRESHOLD`) + `missing_field` feeds the `clarify` node's `missing_context` chips so vague queries surface the right clarification instead of assuming a default profile.
+
+5. **Post-retrieval Noul reranker (`rerank_chunks` in `jev_router.py`).** After RRF fusion, the top 20 candidates are scored concurrently via `asyncio.gather` with a single Noul question ("Does this legal text directly govern or answer the user's question?"). Chunks with `noul >= 0.45` (`RERANK_THRESHOLD`) are kept, sorted descending. Timeout/error falls back silently to un-reranked RRF order.
+
+6. **Bounded 1-retry evidence gate (`backend/rag/graph.py`).** If zero chunks pass the reranker threshold, exactly one retry fires with widened filters (drop `domain` filter, broaden `regime` to `general`), then reranks once more before allowing `abstain`. `retrieval_retried: bool` and `reranker_kept_count: int` are recorded in graph state/telemetry.
+
+**Thresholds.** `DUAL_REGIME_THRESHOLD = 0.25`, `EXTRACT_SKIP_THRESHOLD = 0.30`, `MISSING_CONTEXT_THRESHOLD = 0.70`, `RERANK_THRESHOLD = 0.45`, `RERANK_TIMEOUT_S = 2.0`.
+
+**Fallback contract.** Everything stays behind `jev_router.enabled()` (requires `TYPESAFE_API_KEY`, respect `JEV_ROUTER_DISABLED`). All Jev calls use strict timeouts (2s default); on any error/timeout the caller falls back silently to the deterministic path. All 1037 offline tests pass without `TYPESAFE_API_KEY`. The v3_004 handoff-override guardrail (lone `handoff` Noul must not flip an in-scope renewal/API query) is preserved and tested.
+
+**Consequences.** See `evals/results/current/` benchmark diff vs `2026-12-08-v3-agent-judge.json` on branch `step-9-jev-control-loop`.
