@@ -1877,62 +1877,44 @@ def test_jev_missing_context_surfaces_clarification() -> None:
     assert "nationality" in response.get("missing_context", [])
 
 
-def test_jev_reranker_filters_irrelevant_chunks() -> None:
+def test_jev_reranker_filters_irrelevant_chunks(monkeypatch: pytest.MonkeyPatch) -> None:
     """Post-retrieval reranker drops chunks below threshold (mocked)."""
-    import rag.graph as graph_mod
 
-    original = graph_mod.rerank_chunks_sync
-
-    def fake_rerank(question: str, chunks: list, **kw: Any) -> list:
+    def fake_rerank(question: str, chunks: list[Any], **kw: Any) -> list[Any]:
         return chunks[:1] if chunks else []
 
-    graph_mod.rerank_chunks_sync = fake_rerank
-    try:
-        jev = FakeJev(_jev())
-        response = run_with_jev("Duree de la carte ?", [SHEET, SHEET_2], SUPPORTED, jev)
-        assert response["kind"] == "answer"
-    finally:
-        graph_mod.rerank_chunks_sync = original
+    monkeypatch.setattr("rag.graph.rerank_chunks_sync", fake_rerank)
+    jev = FakeJev(_jev())
+    response = run_with_jev("Duree de la carte ?", [SHEET, SHEET_2], SUPPORTED, jev)
+    assert response["kind"] == "answer"
 
 
-def test_jev_zero_passing_triggers_one_retry() -> None:
+def test_jev_zero_passing_triggers_one_retry(monkeypatch: pytest.MonkeyPatch) -> None:
     """When reranker keeps 0 chunks, exactly 1 widened retry fires."""
-    import rag.graph as graph_mod
-
     call_count = {"n": 0}
-    original = graph_mod.rerank_chunks_sync
 
-    def fake_rerank(question: str, chunks: list, **kw: Any) -> list:
+    def fake_rerank(question: str, chunks: list[Any], **kw: Any) -> list[Any]:
         call_count["n"] += 1
         return []
 
-    graph_mod.rerank_chunks_sync = fake_rerank
-    try:
-        jev = FakeJev(_jev())
-        graph = build_graph(Deps(FakeRetriever([SHEET, SHEET_2]), FakeAnswerer(SUPPORTED), jev=jev))
-        state = graph.invoke({"question": "Duree de la carte ?", "on": ON})
-        assert call_count["n"] == 2
-        assert state.get("retrieval_retried") is True
-    finally:
-        graph_mod.rerank_chunks_sync = original
+    monkeypatch.setattr("rag.graph.rerank_chunks_sync", fake_rerank)
+    jev = FakeJev(_jev())
+    graph = build_graph(Deps(FakeRetriever([SHEET, SHEET_2]), FakeAnswerer(SUPPORTED), jev=jev))
+    state = graph.invoke({"question": "Duree de la carte ?", "on": ON})
+    assert call_count["n"] == 2
+    assert state.get("retrieval_retried") is True
 
 
-def test_jev_reranker_timeout_falls_back_cleanly() -> None:
+def test_jev_reranker_timeout_falls_back_cleanly(monkeypatch: pytest.MonkeyPatch) -> None:
     """Reranker timeout/error returns un-reranked order, no crash."""
-    import rag.graph as graph_mod
 
-    original = graph_mod.rerank_chunks_sync
-
-    def fallback(question: str, chunks: list, **kw: Any) -> list:
+    def fallback(question: str, chunks: list[Any], **kw: Any) -> list[Any]:
         return chunks
 
-    graph_mod.rerank_chunks_sync = fallback
-    try:
-        jev = FakeJev(_jev())
-        response = run_with_jev("Duree de la carte ?", [SHEET, SHEET_2], SUPPORTED, jev)
-        assert response["kind"] == "answer"
-    finally:
-        graph_mod.rerank_chunks_sync = original
+    monkeypatch.setattr("rag.graph.rerank_chunks_sync", fallback)
+    jev = FakeJev(_jev())
+    response = run_with_jev("Duree de la carte ?", [SHEET, SHEET_2], SUPPORTED, jev)
+    assert response["kind"] == "answer"
 
 
 # ---------------------------------------------------------------------------
