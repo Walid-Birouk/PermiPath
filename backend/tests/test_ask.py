@@ -18,8 +18,8 @@ QUESTION = "Quelle est la durée de la carte étudiant fictive pour Zorglub ?"
 def _disable_jev(monkeypatch: pytest.MonkeyPatch) -> None:
     """Endpoint tests must not call the live Jev API (offline, deterministic): disable the
     router the same way `test_graph.py` does — `TYPESAFE_API_KEY` is present in local `.env`,
-    so without this the default JevLookup fires real TypeSafe calls (and the live reranker
-    would prune the fake chunks non-deterministically)."""
+    so without this the default JevLookup fires real TypeSafe calls (and an opted-in live
+    reranker would prune the fake chunks non-deterministically)."""
     monkeypatch.setenv("JEV_ROUTER_DISABLED", "1")
     from app.config import get_settings
 

@@ -58,6 +58,7 @@ from rag.jev_router import (
     rerank_chunks_sync,
 )
 from rag.jev_router import enabled as jev_enabled
+from rag.jev_router import rerank_opted_in as jev_rerank_opted_in
 from rag.local_office import LocalOfficeLookup, office_to_dict
 from rag.precedence import Topic, get_regime, order, regime_for_iso, regime_governs_domain
 from rag.retrieval import RetrievedChunk
@@ -344,7 +345,9 @@ class AskState(TypedDict, total=False):
     retrieval_retried: bool
     """True when the bounded 1-retry evidence gate fired with widened filters (D-040)."""
     reranker_kept_count: int
-    """How many chunks survived the post-retrieval Jev Score reranker (D-040)."""
+    """How many chunks survived the post-retrieval Jev Score reranker (D-040, opt-in via
+    `JEV_RERANK_ENABLED`). Equals the full chunk count when the reranker is off (default,
+    D-040 addendum)."""
     extract_skipped: bool
     """True when the `extract` LLM call was skipped because Jev's `needs_slot_extraction`
     was below `EXTRACT_SKIP_THRESHOLD` (D-040)."""
@@ -1092,9 +1095,10 @@ def build_graph(deps: Deps) -> Any:
         # label can erase valid general CESEDA evidence before reranking, but the fan-out
         # is capped at 2 non-general regimes + "general" (never 4 parallel searches):
         # the deterministic detect_regime() hit is prioritised FIRST, then Jev's top
-        # non-general regimes in probability order. The Jev Score reranker then prunes
-        # irrelevant chunks and `precedence.py` still enforces treaty superiority /
-        # governing_source_cited_first on the merged pool.
+        # non-general regimes in probability order. `precedence.py` still enforces treaty
+        # superiority / governing_source_cited_first on the merged pool; the Jev Score
+        # reranker is OFF by default (D-040 addendum, `JEV_RERANK_ENABLED` opt-in) and,
+        # when on, prunes irrelevant chunks on top of that order.
         jev = state.get("jev")
         explicit_regime = bool(state.get("explicit_regime_set"))
         primary_regime = state.get("regime_id") or "general"
@@ -1203,10 +1207,12 @@ def build_graph(deps: Deps) -> Any:
                 return _merge_searches([f.result() for f in futs])
 
         def _apply_reranker(found: SearchResult) -> tuple[SearchResult, int]:
-            """Post-retrieval Jev Score reranker (D-040): score top candidates on the 4-level
-            rubric, keep those above RERANK_THRESHOLD. Falls back to un-reranked order on
-            timeout/error."""
-            if jev is None or not found.chunks:
+            """Post-retrieval Jev Score reranker (D-040, OPT-IN via `JEV_RERANK_ENABLED`,
+            default OFF — D-040 addendum): score top candidates on the 4-level rubric, keep
+            those above RERANK_THRESHOLD. Falls back to un-reranked order on timeout/error.
+            When the flag is off the hybrid BM25 + vector + `precedence.order` result is
+            returned untouched and `kept` is the full chunk count (no retry fires)."""
+            if jev is None or not jev_rerank_opted_in() or not found.chunks:
                 return found, len(found.chunks)
             top = found.chunks[:20]
             reranked = rerank_chunks_sync(query, top, threshold=RERANK_THRESHOLD)
@@ -1227,12 +1233,13 @@ def build_graph(deps: Deps) -> Any:
             return found, 0
 
         def _do_search_with_rerank() -> tuple[SearchResult, int, bool]:
-            """Full retrieval pipeline: search → rerank → optional 1-retry with widened
-            filters if zero chunks pass the reranker threshold."""
+            """Full retrieval pipeline: search → optional rerank (off by default,
+            `JEV_RERANK_ENABLED`) → optional 1-retry with widened filters if the reranker
+            is on and zero chunks pass its threshold."""
             found = _do_all_searches()
             reranked, kept = _apply_reranker(found)
             retried = False
-            if kept == 0 and jev is not None:
+            if kept == 0 and jev is not None and jev_rerank_opted_in():
                 # Bounded 1-retry: widen filters (drop domain, broaden regime to general).
                 widened = _do_search(regime_id="general", drop_domain=True)
                 reranked2, kept2 = _apply_reranker(widened)

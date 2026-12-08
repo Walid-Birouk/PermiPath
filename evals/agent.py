@@ -436,6 +436,7 @@ def main(argv: list[str] | None = None) -> int:
         prompt_sha256,
     )
     from rag.jev_router import enabled as jev_router_enabled
+    from rag.jev_router import rerank_enabled as jev_rerank_enabled
 
     parser = argparse.ArgumentParser(prog="python -m evals.agent")
     parser.add_argument("--set", default="golden")
@@ -718,6 +719,7 @@ def main(argv: list[str] | None = None) -> int:
             "in_force_on": str(today),
             "rules": args.rules,
             "jev_router_disabled": not jev_router_enabled(),
+            "jev_rerank_enabled": jev_rerank_enabled(),
             **(
                 {
                     "judge_provider": judge.provider,

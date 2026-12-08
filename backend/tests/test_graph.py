@@ -2085,13 +2085,37 @@ def test_jev_missing_context_surfaces_clarification() -> None:
     assert "nationality" in response.get("missing_context", [])
 
 
+def test_jev_reranker_off_by_default_bypasses_untouched(monkeypatch: pytest.MonkeyPatch) -> None:
+    """D-040 addendum: with JEV_RERANK_ENABLED unset the reranker never runs — hybrid
+    BM25 + vector + precedence.order stays untouched, all chunks reach the answerer in
+    order, kept == full count and no widened retry fires."""
+    calls: list[int] = []
+
+    def fake_rerank(question: str, chunks: list[Any], **kw: Any) -> list[Any]:
+        calls.append(len(chunks))
+        return chunks[:1] if chunks else []
+
+    monkeypatch.setattr("rag.graph.rerank_chunks_sync", fake_rerank)
+    monkeypatch.delenv("JEV_RERANK_ENABLED", raising=False)
+    jev = FakeJev(_jev())
+    answerer = FakeAnswerer(SUPPORTED)
+    graph = build_graph(Deps(FakeRetriever([SHEET, SHEET_2]), answerer, jev=jev))
+    state = graph.invoke({"question": "Duree de la carte ?", "on": ON})
+    assert calls == []  # reranker bypassed entirely
+    assert state.get("retrieval_retried") is not True
+    assert state.get("reranker_kept_count") == len(state["search"].chunks) == 2
+    # Both chunks reach the answerer, precedence order untouched.
+    assert answerer.seen_chunks[0] == ["fact_sheet:F1:0", "fact_sheet:F2:0"]
+
+
 def test_jev_reranker_filters_irrelevant_chunks(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Post-retrieval reranker drops chunks below threshold (mocked): a below-threshold
-    chunk inside the top-20 is dropped, NOT re-appended after the kept ones."""
+    """Post-retrieval reranker drops chunks below threshold (mocked, opt-in flag on): a
+    below-threshold chunk inside the top-20 is dropped, NOT re-appended after the kept ones."""
 
     def fake_rerank(question: str, chunks: list[Any], **kw: Any) -> list[Any]:
         return chunks[:1] if chunks else []
 
+    monkeypatch.setenv("JEV_RERANK_ENABLED", "1")
     monkeypatch.setattr("rag.graph.rerank_chunks_sync", fake_rerank)
     jev = FakeJev(_jev())
     response = run_with_jev("Duree de la carte ?", [SHEET, SHEET_2], SUPPORTED, jev)
@@ -2101,13 +2125,14 @@ def test_jev_reranker_filters_irrelevant_chunks(monkeypatch: pytest.MonkeyPatch)
 
 
 def test_jev_zero_passing_triggers_one_retry(monkeypatch: pytest.MonkeyPatch) -> None:
-    """When reranker keeps 0 chunks, exactly 1 widened retry fires."""
+    """When the opted-in reranker keeps 0 chunks, exactly 1 widened retry fires."""
     call_count = {"n": 0}
 
     def fake_rerank(question: str, chunks: list[Any], **kw: Any) -> list[Any]:
         call_count["n"] += 1
         return []
 
+    monkeypatch.setenv("JEV_RERANK_ENABLED", "1")
     monkeypatch.setattr("rag.graph.rerank_chunks_sync", fake_rerank)
     jev = FakeJev(_jev())
     graph = build_graph(Deps(FakeRetriever([SHEET, SHEET_2]), FakeAnswerer(SUPPORTED), jev=jev))
@@ -2117,11 +2142,12 @@ def test_jev_zero_passing_triggers_one_retry(monkeypatch: pytest.MonkeyPatch) ->
 
 
 def test_jev_reranker_timeout_falls_back_cleanly(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Reranker timeout/error returns un-reranked order, no crash."""
+    """Opted-in reranker timeout/error returns un-reranked order, no crash."""
 
     def fallback(question: str, chunks: list[Any], **kw: Any) -> list[Any]:
         return chunks
 
+    monkeypatch.setenv("JEV_RERANK_ENABLED", "1")
     monkeypatch.setattr("rag.graph.rerank_chunks_sync", fallback)
     jev = FakeJev(_jev())
     response = run_with_jev("Duree de la carte ?", [SHEET, SHEET_2], SUPPORTED, jev)
@@ -2185,7 +2211,9 @@ def test_treaty_query_still_ranks_governing_first(monkeypatch: pytest.MonkeyPatc
     # General CESEDA chunk with a higher raw score than the treaty chunk.
     ceseda = replace(SHEET, score=0.9)
     jev = FakeJev(_jev(regime="algerian_1968"))
-    # Identity reranker: both chunks pass, so ordering (not pruning) is under test.
+    # Identity reranker (opt-in flag on): both chunks pass, so ordering (not pruning) is
+    # under test — order comes from precedence.order, re-applied after merge and rerank.
+    monkeypatch.setenv("JEV_RERANK_ENABLED", "1")
     monkeypatch.setattr("rag.graph.rerank_chunks_sync", lambda question, chunks, **kw: list(chunks))
     draft = DraftAnswer(
         False, [AnswerSentence("Le certificat dure 3 saisons.", ("treaty:accord:article-x",))]

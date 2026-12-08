@@ -49,12 +49,19 @@ RETRIEVAL_MILESTONES: tuple[Milestone, ...] = (
 
 AGENT_MILESTONES: tuple[Milestone, ...] = (
     Milestone(
-        id="v2-agent-current",
+        id="v3-agent-jev-triage-only",
         step="Production",
+        label_fr="Agent bout en bout, deepseek-flash + triage Jev (reranker off) · golden_v3 56 q.",
+        label_en="End-to-end agent, deepseek-flash + Jev triage (reranker off) · golden_v3 56",
+        report="current/2026-12-08-v3-ablation-jev-triage-only.json",
+        production=True,
+    ),
+    Milestone(
+        id="v2-agent-current",
+        step="Reference",
         label_fr="Agent bout en bout (answer.md · golden_v2 50 questions)",
         label_en="End-to-end agent (answer.md · golden_v2 50 items)",
         report="current/2026-12-06-v2-agent-judge.json",
-        production=True,
     ),
     Milestone(
         id="v1-agent-current",
@@ -185,6 +192,7 @@ def _corpus(results_dir: Path, retrieval: list[dict[str, Any]]) -> dict[str, Any
     rules = load_rules_file()
     v1 = load_golden_set(set_path("golden"))
     v2 = load_golden_set(set_path("golden_v2"))
+    v3 = load_golden_set(set_path("golden_v3"))
     chunks = next((run["chunks"] for run in retrieval if run["chunks"] is not None), None)
     if chunks is None:
         chunks = _fallback_chunks(results_dir)
@@ -195,6 +203,7 @@ def _corpus(results_dir: Path, retrieval: list[dict[str, Any]]) -> dict[str, Any
         ),
         "v1_verified_items": sum(1 for i in v1.items if i.verified),
         "v2_verified_items": sum(1 for i in v2.items if i.verified),
+        "v3_verified_items": sum(1 for i in v3.items if i.verified),
     }
 
 
@@ -209,7 +218,7 @@ def build_snapshot(
     agent = [load_agent(m, results_dir) for m in _existing(agent_milestones, results_dir)]
     return {
         "schema": EXPORT_SCHEMA,
-        "golden_set": {"name": "golden_v2", "version": 2, "verified_items": 50},
+        "golden_set": {"name": "golden_v3", "version": 3, "verified_items": 56},
         "corpus": _corpus(results_dir, retrieval),
         "retrieval": retrieval,
         "agent": agent,

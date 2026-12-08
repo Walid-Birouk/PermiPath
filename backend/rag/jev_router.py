@@ -24,6 +24,13 @@ truth for enabled topics and prompt injection.
 Feature flag: `enabled()` returns True only when `TYPESAFE_API_KEY` is set and
 `JEV_ROUTER_DISABLED` is not truthy. All calls use a 2 s timeout; on any error the caller
 falls back silently to the deterministic path.
+
+The post-retrieval `Score` reranker (`rerank_chunks`) is a separate opt-in: it runs only
+when `rerank_enabled()` is True, i.e. the router is enabled AND `JEV_RERANK_ENABLED` is
+truthy (default: off — D-040 addendum, the 2026-12-08 golden_v3 A/B ablation showed the
+reranker costs governing-source-first and figure recall while upfront triage keeps its
+wins). Upfront triage (route, `handoff_override`, extract-skip, dual-regime, clarify)
+stays active whenever `enabled()` is True.
 """
 
 from __future__ import annotations
@@ -150,6 +157,31 @@ def enabled() -> bool:
     if _is_disabled():
         return False
     return _api_key() is not None
+
+
+def rerank_opted_in() -> bool:
+    """The `JEV_RERANK_ENABLED` flag alone (OS env first, then `.env` via `Settings`).
+
+    Default False: the post-retrieval `Score` reranker is OFF unless explicitly opted in
+    (D-040 addendum). Kept separate from `enabled()` so the graph can gate on the flag
+    alone — a `JevRouting` in state already proves the router ran.
+    """
+    env_val = os.environ.get("JEV_RERANK_ENABLED", "")
+    if env_val:
+        return env_val.lower() in ("1", "true", "yes")
+    try:
+        from app.config import get_settings
+
+        return get_settings().jev_rerank_enabled
+    except Exception:
+        return False
+
+
+def rerank_enabled() -> bool:
+    """True only when the router is enabled AND the `Score` reranker is opted in
+    (`JEV_RERANK_ENABLED=1`). Default False — upfront triage stays on, reranking does not
+    (D-040 addendum)."""
+    return enabled() and rerank_opted_in()
 
 
 # ---------------------------------------------------------------------------
@@ -458,7 +490,9 @@ def classify_routing_sync(
 
 
 # ---------------------------------------------------------------------------
-# Post-retrieval Score reranker
+# Post-retrieval Score reranker — OPT-IN via JEV_RERANK_ENABLED (default off,
+# D-040 addendum: the 2026-12-08 golden_v3 A/B ablation showed -0.143
+# governing-source-first and -0.082 figure recall vs. Jev OFF)
 # ---------------------------------------------------------------------------
 
 _RERANK_QUESTION: dict[str, Score] = {
@@ -490,8 +524,11 @@ async def rerank_chunks(
     Returns chunks with `score >= threshold`, sorted descending by score. On timeout or
     any error, falls back silently to the original un-reranked order. Chunks are expected to
     have a `.text` attribute (e.g. `rag.retrieval.RetrievedChunk`).
+
+    Opt-in only: when `rerank_enabled()` is False (default — `JEV_RERANK_ENABLED` unset, D-040
+    addendum) the chunks are returned unchanged, without any Jev call.
     """
-    if not enabled() or not chunks:
+    if not rerank_enabled() or not chunks:
         return chunks
 
     async def _call() -> list[Any]:

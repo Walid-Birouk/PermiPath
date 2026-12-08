@@ -80,6 +80,7 @@ def _patch_client(mock_resp: MagicMock) -> Any:
 def _api_key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TYPESAFE_API_KEY", "test-key")
     monkeypatch.delenv("JEV_ROUTER_DISABLED", raising=False)
+    monkeypatch.delenv("JEV_RERANK_ENABLED", raising=False)
     # Clear the Settings lru_cache so .env values don't leak into unit tests.
     from app.config import get_settings
 
@@ -113,6 +114,46 @@ class TestEnabled:
         monkeypatch.setenv("TYPESAFE_API_KEY", "key")
         monkeypatch.setenv("JEV_ROUTER_DISABLED", "true")
         assert enabled() is False
+
+
+class TestRerankEnabled:
+    """D-040 addendum: the Score reranker is opt-in (`JEV_RERANK_ENABLED`), default OFF."""
+
+    def test_rerank_off_by_default(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Router enabled (key set) but flag unset -> reranker stays off."""
+        from rag.jev_router import rerank_enabled
+
+        monkeypatch.setenv("TYPESAFE_API_KEY", "key")
+        monkeypatch.delenv("JEV_RERANK_ENABLED", raising=False)
+        from app.config import get_settings
+
+        get_settings.cache_clear()
+        assert enabled() is True
+        assert rerank_enabled() is False
+
+    def test_rerank_on_with_opt_in_flag(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from rag.jev_router import rerank_enabled
+
+        monkeypatch.setenv("TYPESAFE_API_KEY", "key")
+        monkeypatch.setenv("JEV_RERANK_ENABLED", "1")
+        assert rerank_enabled() is True
+
+    def test_rerank_off_when_router_disabled(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The opt-in flag cannot re-enable the reranker while the router is disabled."""
+        from rag.jev_router import rerank_enabled
+
+        monkeypatch.setenv("TYPESAFE_API_KEY", "key")
+        monkeypatch.setenv("JEV_ROUTER_DISABLED", "1")
+        monkeypatch.setenv("JEV_RERANK_ENABLED", "1")
+        assert rerank_enabled() is False
+
+    def test_rerank_flag_zero_is_off(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from rag.jev_router import rerank_enabled, rerank_opted_in
+
+        monkeypatch.setenv("TYPESAFE_API_KEY", "key")
+        monkeypatch.setenv("JEV_RERANK_ENABLED", "0")
+        assert rerank_opted_in() is False
+        assert rerank_enabled() is False
 
 
 class TestClassifyRouting:
@@ -419,10 +460,36 @@ class TestRerankChunks:
             assert set(criteria.keys()) == {"true", "false"}
             assert all(isinstance(v, str) and v for v in criteria.values())
 
+    def test_rerank_bypassed_by_default(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """D-040 addendum: with JEV_RERANK_ENABLED unset the reranker is bypassed — chunks
+        come back unchanged in the original order and Jev is never called."""
+        from rag.jev_router import rerank_chunks
+
+        monkeypatch.setenv("TYPESAFE_API_KEY", "test-key")
+        monkeypatch.delenv("JEV_RERANK_ENABLED", raising=False)
+
+        class FakeChunk:
+            def __init__(self, cid: str) -> None:
+                self.id = cid
+                self.text = "text"
+
+        chunks = [FakeChunk("b"), FakeChunk("a")]
+
+        def _boom(*args: object, **kw: object) -> object:
+            raise AssertionError("Jev must not be called when the reranker is off")
+
+        cls = MagicMock()
+        cls.return_value.__aenter__ = AsyncMock(side_effect=_boom)
+        cls.return_value.__aexit__ = AsyncMock(return_value=None)
+        with patch("rag.jev_router.AsyncTypeSafeClient", cls):
+            result = asyncio.run(rerank_chunks("q", chunks, threshold=1.2))
+        assert [c.id for c in result] == ["b", "a"]  # untouched, original order
+
     def test_rerank_keeps_relevant_chunks(self, monkeypatch: pytest.MonkeyPatch) -> None:
         from rag.jev_router import rerank_chunks
 
         monkeypatch.setenv("TYPESAFE_API_KEY", "test-key")
+        monkeypatch.setenv("JEV_RERANK_ENABLED", "1")
 
         class FakeChunk:
             def __init__(self, cid: str, text: str) -> None:
@@ -453,6 +520,7 @@ class TestRerankChunks:
         from rag.jev_router import rerank_chunks
 
         monkeypatch.setenv("TYPESAFE_API_KEY", "test-key")
+        monkeypatch.setenv("JEV_RERANK_ENABLED", "1")
 
         class FakeChunk:
             def __init__(self, cid: str) -> None:
@@ -523,6 +591,7 @@ class TestEventLoopSafety:
         from rag.jev_router import rerank_chunks_sync
 
         monkeypatch.setenv("TYPESAFE_API_KEY", "test-key")
+        monkeypatch.setenv("JEV_RERANK_ENABLED", "1")
 
         class FakeChunk:
             id = "a"
