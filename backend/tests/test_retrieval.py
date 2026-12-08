@@ -387,6 +387,38 @@ def test_journey_stage_boost_reorders_without_filtering(migrated_engine: Engine)
     assert boosted.chunks[0].score > plain_scores["OFFER"]
 
 
+def test_empty_journey_stages_chunk_is_never_filtered_out(migrated_engine: Engine) -> None:
+    """Step B sheets carry `journey_stages: []`: an inferred stage must be a soft boost only,
+    never a hard `WHERE` exclusion, or those chunks become unreachable (ood_stress)."""
+    with Session(migrated_engine) as session, session.begin():
+        session.add_all(
+            [
+                _chunk(
+                    "NOSTAGE",
+                    "Le voyageur imaginaire perd sa carte de séjour.",
+                    axis=0,
+                    journey_stages=[],
+                ),
+                _chunk(
+                    "STAGED",
+                    "Le voyageur imaginaire renouvelle son titre de séjour.",
+                    axis=0,
+                    journey_stages=["renewing"],
+                ),
+            ]
+        )
+    _refresh_bm25(migrated_engine)
+    retriever = HybridRetriever(
+        migrated_engine, AxisEmbedder(axis=0), weights={"lexical": 1.0, "vector": 0}
+    )
+    result = retriever.retrieve(
+        "voyageur imaginaire", Filters(journey_stages=("renewing",)), depth=5
+    )
+    # The untagged chunk stays in the pool; the stage only re-ranks the tagged one first.
+    assert {c.source_id for c in result.chunks} == {"NOSTAGE", "STAGED"}
+    assert result.chunks[0].source_id == "STAGED"
+
+
 def test_bm25_rare_term_outranks_boilerplate_terms(migrated_engine: Engine) -> None:
     with Session(migrated_engine) as session, session.begin():
         session.add_all(

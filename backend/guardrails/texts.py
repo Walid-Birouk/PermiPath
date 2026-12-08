@@ -63,6 +63,14 @@ def notice(name: str, lang: Lang) -> str:
     return str(texts()["notices"][name][lang]).strip()
 
 
+def unindexed_agreement_notice(lang: Lang, agreement: str) -> str:
+    """D-033 caveat for a non-indexed Franco-bilateral agreement (SN, CI, ...): the agreement
+    label comes from `unindexed_bilateral_agreements` in `sources/regimes.yaml`. Rendered as a
+    deterministic notice so it never goes through the citation gate."""
+    template = str(texts()["notices"]["unindexed_bilateral_agreement"][lang]).strip()
+    return template.format(agreement=agreement)
+
+
 def response(kind: str, lang: Lang, topic: str | None = None) -> str:
     template = str(texts()["responses"][kind][lang]).strip()
     label = texts()["topics"].get(topic or "", {}).get(lang, topic or "")

@@ -1452,6 +1452,38 @@ def test_unindexed_agreement_detected_from_free_text_and_respects_explicit_iso()
     assert answerer.seen[1].unindexed_agreement is None
 
 
+@pytest.mark.parametrize(
+    ("code", "agreement"),
+    [("SN", "Accord bilatéral franco-sénégalais"), ("CI", "Accord bilatéral franco-ivoirien")],
+)
+def test_unindexed_bilateral_agreement_emits_the_deterministic_notice(
+    code: str, agreement: str
+) -> None:
+    """D-033: an SN/CI (any unindexed-bilateral) national gets the caveat as a notice on the
+    answer, so it renders without going through the citation gate (`no_citation`)."""
+    answerer = FakeAnswerer(SUPPORTED)
+    state = build_graph(Deps(FakeRetriever([SHEET]), answerer)).invoke(
+        {
+            "question": "Comment changer de statut étudiant vers salarié ?",
+            "on": ON,
+            "nationality_code": code,
+        }
+    )
+    assert state["response"]["kind"] == "answer"
+    assert state["response"]["regime_id"] == "general"
+    assert texts.unindexed_agreement_notice("fr", agreement) in state["response"]["notices"]
+
+
+def test_no_unindexed_bilateral_notice_without_agreement() -> None:
+    answerer = FakeAnswerer(SUPPORTED)
+    state = build_graph(Deps(FakeRetriever([SHEET]), answerer)).invoke(
+        {"question": "Comment changer de statut ?", "on": ON}
+    )
+    assert state["response"]["kind"] == "answer"
+    head = texts.notice("unindexed_bilateral_agreement", "fr").split("{agreement}")[0]
+    assert all(not n.startswith(head) for n in state["response"]["notices"])
+
+
 def test_stage_flows_from_the_request_into_the_search_filters() -> None:
     retriever = FakeRetriever([SHEET, SHEET_2])
     graph = build_graph(Deps(retriever, FakeAnswerer(SUPPORTED)))
