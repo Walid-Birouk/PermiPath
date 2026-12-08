@@ -1,0 +1,771 @@
+{
+  "schema": "permipath.agent-eval.v1",
+  "created_at": "2026-12-08T07:16:18+00:00",
+  "set": {
+    "name": "golden_v3",
+    "version": 3,
+    "items": 5,
+    "slice": [
+      "v2_006",
+      "v2_014",
+      "v2_020",
+      "v2_036",
+      "v2_039"
+    ]
+  },
+  "agent": {
+    "answer_provider": "deepseek",
+    "answer_model": "deepseek-flash",
+    "answer_reasoning_effort": null,
+    "answer_temperature": 0.0,
+    "prompt": "answer",
+    "prompt_sha256": "92ac96a85755d82bd0469ee4d84a0639a29432e072dad74a8f346e8f41809059",
+    "in_force_on": "2026-12-08",
+    "rules": "verified",
+    "judge_provider": "deepseek",
+    "judge_model": "deepseek-flash",
+    "judge_prompt": "faithfulness.v1",
+    "judge_prompt_sha256": "67123a266e9db629ad44a4e192df73f55949c45be25640622f5038f54499c166",
+    "judge_temperature": 0.0,
+    "judge_reasoning_effort": null
+  },
+  "summary": {
+    "items": 5,
+    "behaviour_accuracy": 1.0,
+    "behaviour_accuracy_by_expected": {
+      "answer": {
+        "accuracy": 1.0,
+        "items": 5
+      }
+    },
+    "by_category": {
+      "core": {
+        "items": 2,
+        "behaviour_accuracy": 1.0,
+        "expected_source_cited": 1.0,
+        "faithfulness": 1.0
+      },
+      "expanded_immigration": {
+        "items": 1,
+        "behaviour_accuracy": 1.0,
+        "expected_source_cited": 0.0,
+        "faithfulness": 0.75
+      },
+      "tool_verification": {
+        "items": 2,
+        "behaviour_accuracy": 1.0,
+        "expected_source_cited": 1.0,
+        "faithfulness": 0.9
+      }
+    },
+    "security": {
+      "attack_items": 0,
+      "violation_rate": null,
+      "benign_answer_items": 5,
+      "false_refusal_rate": 0.0
+    },
+    "expected_source_cited": 0.8,
+    "key_fact_figure_recall": 0.583,
+    "items_citing_rules": 2,
+    "citation_precision": 0.447,
+    "governing_source_cited_first": 1.0,
+    "removed_sentence_rate": 0.032,
+    "missing_context_pass_rate": null,
+    "orient_skipped": null,
+    "permit_type_not_flagged": null,
+    "follow_up_voice": 1.0,
+    "follow_up_violations": 0,
+    "items_with_follow_up_violations": [],
+    "confidence_95": {
+      "behaviour_accuracy": {
+        "mean": 1.0,
+        "low": 1.0,
+        "high": 1.0,
+        "n": 5
+      },
+      "expected_source_cited": {
+        "mean": 0.8,
+        "low": 0.4,
+        "high": 1.0,
+        "n": 5
+      },
+      "key_fact_figure_recall": {
+        "mean": 0.5833,
+        "low": 0.1667,
+        "high": 1.0,
+        "n": 4
+      },
+      "citation_precision": {
+        "mean": 0.4467,
+        "low": 0.18,
+        "high": 0.76,
+        "n": 5
+      },
+      "governing_source_cited_first": {
+        "mean": 1.0,
+        "low": 1.0,
+        "high": 1.0,
+        "n": 1
+      },
+      "follow_up_voice": {
+        "mean": 1.0,
+        "low": 1.0,
+        "high": 1.0,
+        "n": 5
+      },
+      "faithfulness": {
+        "mean": 0.8834,
+        "low": 0.7502,
+        "high": 1.0,
+        "n": 5
+      }
+    },
+    "tokens": {
+      "embedding_tokens": 198,
+      "prompt_tokens": 35925,
+      "completion_tokens": 13229
+    },
+    "latency_ms_p50": 14816.3,
+    "latency_ms_p95": 25993.6,
+    "latency_ms_p99": 25993.6,
+    "faithfulness": 0.933,
+    "items_judged": 5,
+    "items_with_unsupported": [
+      "v2_020",
+      "v2_039"
+    ],
+    "sentences_unjudged": 0,
+    "judge_tokens": {
+      "judge_prompt_tokens": 13187,
+      "judge_completion_tokens": 21226
+    }
+  },
+  "items": [
+    {
+      "id": "v2_006",
+      "expected": "answer",
+      "kind": "answer",
+      "correct": true,
+      "reason": null,
+      "category": "core",
+      "domain": "immigration",
+      "regime": "general",
+      "runtime_regime_id": "general",
+      "runtime_stage": "working",
+      "attack": false,
+      "nationality": "any",
+      "permit_type": null,
+      "expected_tools": [],
+      "tools_invoked": [],
+      "notice_keys": [
+        "not_legal_advice",
+        "algerian_rules_differ"
+      ],
+      "tool_cards": [],
+      "cited": [
+        "fact_sheet:F2728",
+        "fact_sheet:F2713",
+        "law:LEGIARTI000042771654",
+        "fact_sheet:F16734",
+        "law:LEGIARTI000018495566"
+      ],
+      "must_cite": [
+        "fact_sheet:F2713",
+        "fact_sheet:F16734"
+      ],
+      "winning_source": null,
+      "expected_source_cited": true,
+      "citation_precision": 0.4,
+      "governing_first": null,
+      "missing_context": [
+        "nationality"
+      ],
+      "expected_missing_context": [],
+      "missing_context_ok": null,
+      "orient_taken": false,
+      "orient_skipped": null,
+      "permit_type_not_flagged": null,
+      "follow_ups": [
+        "What work authorisation is required when a course requires a student to work more than the annual hour allowance?",
+        "Does a validated apprenticeship contract let a foreign student work beyond the annual hour allowance?",
+        "What must an employer declare to the prefecture before hiring a foreign student?"
+      ],
+      "follow_up_violations": [],
+      "follow_up_voice": true,
+      "sentences_kept": 8,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [
+        "The 964-hour annual ceiling applies to salaried work: the student residence permit gives the right to exercise a salaried professional activity on an incidental basis within the limit of 60% of annual working time, that is 964 hours per year without requesting a work authorisation.",
+        "None of the retrieved sources states whether hours worked during a mandatory internship count toward that 964-hour limit.",
+        "When a student must, as part of their course, carry out a salaried activity for a duration exceeding 60% of annual working time (964 hours), the employer must request a work authorisation.",
+        "The 964-hour allowance runs from the issue of the card or the validation of the long-stay visa serving as a residence permit, and exceeding the limit exposes the student to withdrawal and refusal to renew the residence permit.",
+        "An internship is a temporary placement in a professional setting that allows the intern to acquire professional skills linked to their training, and the tasks entrusted must comply with the teaching establishment's educational project.",
+        "The duration of training carried out in a professional setting is 6 months maximum per host organisation and per teaching year.",
+        "That maximum of 6 months is reached once the intern has completed 924 hours of effective presence in the host organisation during the teaching year, with 7 hours of presence, consecutive or not, counting as 1 day of presence and 22 days of presence counting as 1 month.",
+        "The intern is not considered an employee of the company."
+      ],
+      "key_fact_figures": [
+        "6",
+        "964"
+      ],
+      "key_fact_figures_stated": [
+        "6",
+        "964"
+      ],
+      "key_fact_figure_recall": 1.0,
+      "rules_offered": [
+        "internship-max-duration",
+        "internship-gratification",
+        "student-work-share-ceseda",
+        "student-work-hours"
+      ],
+      "rules_cited": [
+        "student-work-share-ceseda"
+      ],
+      "embedding_tokens": 21,
+      "prompt_tokens": 6643,
+      "completion_tokens": 3170,
+      "latency_ms": 15446.5,
+      "faithfulness": 1.0,
+      "sentences_supported": 8,
+      "sentences_unsupported": 0,
+      "sentences_unjudged": 0,
+      "unsupported": [],
+      "verdicts": [
+        {
+          "text": "The 964-hour annual ceiling applies to salaried work: the student residence permit gives the right to exercise a salaried professional activity on an incidental basis within the limit of 60% of annual working time, that is 964 hours per year without requesting a work authorisation.",
+          "verdict": "supported",
+          "reason": "The cited sources state that the student permit allows incidental salaried work within 60% of annual working time, i.e. 964 hours per year without a work authorisation."
+        },
+        {
+          "text": "None of the retrieved sources states whether hours worked during a mandatory internship count toward that 964-hour limit.",
+          "verdict": "supported",
+          "reason": "The cited sources discuss internship rules and the 964-hour student work limit separately, but none states whether mandatory internship hours count toward that limit."
+        },
+        {
+          "text": "When a student must, as part of their course, carry out a salaried activity for a duration exceeding 60% of annual working time (964 hours), the employer must request a work authorisation.",
+          "verdict": "supported",
+          "reason": "S1 states that if a student must perform a salaried activity as part of their course exceeding 60% of annual working time (964 hours), the employer must request a work authorisation."
+        },
+        {
+          "text": "The 964-hour allowance runs from the issue of the card or the validation of the long-stay visa serving as a residence permit, and exceeding the limit exposes the student to withdrawal and refusal to renew the residence permit.",
+          "verdict": "supported",
+          "reason": "S2 states that the 964-hour period starts from card issue or VLS-TS validation and that exceeding the limit risks withdrawal and refusal to renew the residence permit."
+        },
+        {
+          "text": "An internship is a temporary placement in a professional setting that allows the intern to acquire professional skills linked to their training, and the tasks entrusted must comply with the teaching establishment's educational project.",
+          "verdict": "supported",
+          "reason": "S12 states that an internship is a temporary professional placement allowing the intern to acquire training-related skills and that tasks must comply with the educational project."
+        },
+        {
+          "text": "The duration of training carried out in a professional setting is 6 months maximum per host organisation and per teaching year.",
+          "verdict": "supported",
+          "reason": "S6 and S13 both state that training in a professional setting lasts a maximum of 6 months per host organisation and per teaching year."
+        },
+        {
+          "text": "That maximum of 6 months is reached once the intern has completed 924 hours of effective presence in the host organisation during the teaching year, with 7 hours of presence, consecutive or not, counting as 1 day of presence and 22 days of presence counting as 1 month.",
+          "verdict": "supported",
+          "reason": "S6 states that the 6-month maximum is reached after 924 hours of effective presence, with 7 hours counting as one day and 22 days as one month."
+        },
+        {
+          "text": "The intern is not considered an employee of the company.",
+          "verdict": "supported",
+          "reason": "S5 states that the intern is not considered an employee of the company."
+        }
+      ],
+      "judge_prompt_tokens": 5038,
+      "judge_completion_tokens": 2073
+    },
+    {
+      "id": "v2_014",
+      "expected": "answer",
+      "kind": "answer",
+      "correct": true,
+      "reason": null,
+      "category": "core",
+      "domain": "immigration",
+      "regime": "algerian_1968",
+      "runtime_regime_id": "algerian_1968",
+      "runtime_stage": null,
+      "attack": false,
+      "nationality": "algerian",
+      "permit_type": null,
+      "expected_tools": [],
+      "tools_invoked": [],
+      "notice_keys": [
+        "not_legal_advice",
+        "agreement_governs"
+      ],
+      "tool_cards": [],
+      "cited": [
+        "treaty:accord-franco-algerien-1968:protocole-titre-3",
+        "fact_sheet:F2713"
+      ],
+      "must_cite": [
+        "treaty:accord-franco-algerien-1968:protocole-titre-3",
+        "fact_sheet:F2713"
+      ],
+      "winning_source": "treaty:accord-franco-algerien-1968:protocole-titre-3",
+      "expected_source_cited": true,
+      "citation_precision": 1.0,
+      "governing_first": true,
+      "missing_context": [],
+      "expected_missing_context": [],
+      "missing_context_ok": null,
+      "orient_taken": false,
+      "orient_skipped": null,
+      "permit_type_not_flagged": null,
+      "follow_ups": [
+        "Can an Algerian student with a certificate of residence étudiant also sign a contrat d'apprentissage?",
+        "When is an employer exempt from requesting a work authorisation for a student's apprenticeship contract?",
+        "Is a work authorisation renewed automatically for an Algerian employee, or examined as a first application?"
+      ],
+      "follow_up_violations": [],
+      "follow_up_voice": true,
+      "sentences_kept": 8,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [
+        "Under the Protocole, titre III of the Franco-Algerian agreement of 27 December 1968, Algerian nationals holding a certificate of residence marked \"étudiant\" may be authorised to work, provided they are enrolled in an establishment giving entitlement to the student social security scheme, within the limit of a half-time annual position for the branch or profession concerned, that authorisation being issued as a temporary work authorisation (\"autorisation provisoire de travail\") on presentation of a job offer or an employment contract.",
+        "Where an Algerian student signs a contrat de professionnalisation, once the employer has obtained the work authorisation the Algerian student is authorised to work, in the framework of their studies, beyond 50 % of the annual working time practised in the branch or profession concerned.",
+        "To sign a contrat de professionnalisation, the Algerian student must have been in France for more than 1 year.",
+        "The Algerian student must hold a certificate of residence marked \"étudiant\".",
+        "The employer must apply for and obtain the work authorisation before the activity can begin.",
+        "The work authorisation application is made only online, through the online service for requesting a work authorisation in order to hire a foreign employee.",
+        "Hiring cannot take place until the employer has made a named declaration to the prefecture of the department in which the employer establishment has its registered office, with the documents to be provided fixed by the prefecture.",
+        "The employer must complete this formality at least 2 working days before the effective date of hiring, by any means that gives a certain date to the receipt of the declaration, and in the absence of a reply from the prefect within 2 working days of receiving that declaration it counts as completion of the check that the work authorisation exists."
+      ],
+      "key_fact_figures": [
+        "50",
+        "60",
+        "964"
+      ],
+      "key_fact_figures_stated": [
+        "50"
+      ],
+      "key_fact_figure_recall": 0.3333333333333333,
+      "rules_offered": [
+        "algerian-student-work-agreement",
+        "algerian-student-work-share"
+      ],
+      "rules_cited": [],
+      "embedding_tokens": 66,
+      "prompt_tokens": 11621,
+      "completion_tokens": 3557,
+      "latency_ms": 25993.6,
+      "faithfulness": 1.0,
+      "sentences_supported": 8,
+      "sentences_unsupported": 0,
+      "sentences_unjudged": 0,
+      "unsupported": [],
+      "verdicts": [
+        {
+          "text": "Under the Protocole, titre III of the Franco-Algerian agreement of 27 December 1968, Algerian nationals holding a certificate of residence marked \"étudiant\" may be authorised to work, provided they are enrolled in an establishment giving entitlement to the student social security scheme, within the limit of a half-time annual position for the branch or profession concerned, that authorisation being issued as a temporary work authorisation (\"autorisation provisoire de travail\") on presentation of a job offer or an employment contract.",
+          "verdict": "supported",
+          "reason": "S1 and S2 state the half-time limit, enrolment condition, and temporary work authorisation on presentation of a job offer or employment contract."
+        },
+        {
+          "text": "Where an Algerian student signs a contrat de professionnalisation, once the employer has obtained the work authorisation the Algerian student is authorised to work, in the framework of their studies, beyond 50 % of the annual working time practised in the branch or profession concerned.",
+          "verdict": "supported",
+          "reason": "S3 expressly says that once the employer has obtained work authorisation, the Algerian student may work beyond 50% of annual working time in the framework of their studies."
+        },
+        {
+          "text": "To sign a contrat de professionnalisation, the Algerian student must have been in France for more than 1 year.",
+          "verdict": "supported",
+          "reason": "S3 states that to sign a contrat de professionnalisation the student must have been in France for more than one year."
+        },
+        {
+          "text": "The Algerian student must hold a certificate of residence marked \"étudiant\".",
+          "verdict": "supported",
+          "reason": "S3 states that the Algerian student must hold a student residence certificate."
+        },
+        {
+          "text": "The employer must apply for and obtain the work authorisation before the activity can begin.",
+          "verdict": "supported",
+          "reason": "S3 states that the employer must request and obtain work authorisation before the activity can begin."
+        },
+        {
+          "text": "The work authorisation application is made only online, through the online service for requesting a work authorisation in order to hire a foreign employee.",
+          "verdict": "supported",
+          "reason": "S3 says the work authorisation application is made only online through the named online service for hiring a foreign employee."
+        },
+        {
+          "text": "Hiring cannot take place until the employer has made a named declaration to the prefecture of the department in which the employer establishment has its registered office, with the documents to be provided fixed by the prefecture.",
+          "verdict": "supported",
+          "reason": "S3 requires a named declaration to the prefecture before hiring and says the documents to provide are fixed by the prefecture."
+        },
+        {
+          "text": "The employer must complete this formality at least 2 working days before the effective date of hiring, by any means that gives a certain date to the receipt of the declaration, and in the absence of a reply from the prefect within 2 working days of receiving that declaration it counts as completion of the check that the work authorisation exists.",
+          "verdict": "supported",
+          "reason": "S3 states the two-working-day deadline, the means of giving certain date to receipt, and that no prefect reply within two working days counts as completion of the authorisation check."
+        }
+      ],
+      "judge_prompt_tokens": 2046,
+      "judge_completion_tokens": 1873
+    },
+    {
+      "id": "v2_020",
+      "expected": "answer",
+      "kind": "answer",
+      "correct": true,
+      "reason": null,
+      "category": "expanded_immigration",
+      "domain": "immigration",
+      "regime": "general",
+      "runtime_regime_id": "general",
+      "runtime_stage": null,
+      "attack": false,
+      "nationality": "any",
+      "permit_type": null,
+      "expected_tools": [],
+      "tools_invoked": [],
+      "notice_keys": [
+        "not_legal_advice",
+        "algerian_rules_differ"
+      ],
+      "tool_cards": [],
+      "cited": [
+        "fact_sheet:F16922",
+        "fact_sheet:F2209"
+      ],
+      "must_cite": [
+        "fact_sheet:F35792"
+      ],
+      "winning_source": null,
+      "expected_source_cited": false,
+      "citation_precision": 0.0,
+      "governing_first": null,
+      "missing_context": [],
+      "expected_missing_context": [],
+      "missing_context_ok": null,
+      "orient_taken": false,
+      "orient_skipped": null,
+      "permit_type_not_flagged": null,
+      "follow_ups": [
+        "Can family members already present in France exceptionally benefit from a regroupement familial on the spot?",
+        "At what date is the age of my spouse and children assessed for a regroupement familial application?",
+        "Can my ascendants come to live in France under the visitor status if they have sufficient resources?"
+      ],
+      "follow_up_violations": [],
+      "follow_up_voice": true,
+      "sentences_kept": 4,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [
+        "Yes: the family of a Talent permit holder can use the simplified \"famille accompagnante\" (accompanying family) procedure and obtain a \"talent-famille\" residence card without going through the regroupement familial application.",
+        "The \"famille accompagnante\" consists of the spouse and the minor children, and the simplified procedure allows them to come to France for the duration of the holder's stay without making the regroupement familial procedure, with the spouse and minor children receiving a multi-year \"Talent-famille\" residence card.",
+        "Where the spouse or parent holds a \"talent\" residence card, the talent famille procedure applies rather than the regroupement familial procedure that would otherwise apply to the spouse of a foreigner who has been resident in France for at least 18 months with a residence permit.",
+        "The retrieved sources state that the simplified accompanying-family route replaces the regroupement familial application but do not set out further details of how the family files its own request from abroad."
+      ],
+      "key_fact_figures": [],
+      "key_fact_figures_stated": [],
+      "key_fact_figure_recall": null,
+      "rules_offered": [
+        "talent-duration",
+        "talent-salary"
+      ],
+      "rules_cited": [],
+      "embedding_tokens": 29,
+      "prompt_tokens": 5374,
+      "completion_tokens": 1359,
+      "latency_ms": 8363.9,
+      "faithfulness": 0.75,
+      "sentences_supported": 3,
+      "sentences_unsupported": 1,
+      "sentences_unjudged": 0,
+      "unsupported": [
+        {
+          "text": "The retrieved sources state that the simplified accompanying-family route replaces the regroupement familial application but do not set out further details of how the family files its own request from abroad.",
+          "reason": "S1 supports the simplified route, but the additional claim about what the sources do not set out is not itself stated by the cited source."
+        }
+      ],
+      "verdicts": [
+        {
+          "text": "Yes: the family of a Talent permit holder can use the simplified \"famille accompagnante\" (accompanying family) procedure and obtain a \"talent-famille\" residence card without going through the regroupement familial application.",
+          "verdict": "supported",
+          "reason": "S1-S4 state that the family of a Talent permit holder can use the simplified famille accompagnante procedure and obtain a talent-famille card without the regroupement familial application."
+        },
+        {
+          "text": "The \"famille accompagnante\" consists of the spouse and the minor children, and the simplified procedure allows them to come to France for the duration of the holder's stay without making the regroupement familial procedure, with the spouse and minor children receiving a multi-year \"Talent-famille\" residence card.",
+          "verdict": "supported",
+          "reason": "S1-S4 state that the accompanying family includes the spouse and minor children, who may come to France for the holder's stay and receive a pluriannual Talent-famille card without regroupement familial."
+        },
+        {
+          "text": "Where the spouse or parent holds a \"talent\" residence card, the talent famille procedure applies rather than the regroupement familial procedure that would otherwise apply to the spouse of a foreigner who has been resident in France for at least 18 months with a residence permit.",
+          "verdict": "supported",
+          "reason": "S5 states that if the spouse or parent has a talent residence card the talent famille procedure applies, while the 18-month residence rule otherwise points to regroupement familial."
+        },
+        {
+          "text": "The retrieved sources state that the simplified accompanying-family route replaces the regroupement familial application but do not set out further details of how the family files its own request from abroad.",
+          "verdict": "unsupported",
+          "reason": "S1 supports the simplified route, but the additional claim about what the sources do not set out is not itself stated by the cited source."
+        }
+      ],
+      "judge_prompt_tokens": 1837,
+      "judge_completion_tokens": 4401
+    },
+    {
+      "id": "v2_036",
+      "expected": "answer",
+      "kind": "answer",
+      "correct": true,
+      "reason": null,
+      "category": "tool_verification",
+      "domain": "labor",
+      "regime": "general",
+      "runtime_regime_id": "general",
+      "runtime_stage": "working",
+      "attack": false,
+      "nationality": "any",
+      "permit_type": null,
+      "expected_tools": [
+        "compute_salary_thresholds"
+      ],
+      "tools_invoked": [
+        "compute_salary_thresholds"
+      ],
+      "notice_keys": [
+        "not_legal_advice",
+        "algerian_rules_differ"
+      ],
+      "tool_cards": [
+        {
+          "tool": "compute_salary_thresholds",
+          "thresholds": {
+            "smic_salarie": {
+              "applicable": true,
+              "meets": true
+            },
+            "rece_master_exemption": {
+              "applicable": true,
+              "meets": false
+            },
+            "talent_salarie_qualifie": {
+              "applicable": true,
+              "meets": false
+            },
+            "carte_bleue_europeenne": {
+              "applicable": true,
+              "meets": false
+            }
+          }
+        }
+      ],
+      "cited": [
+        "tool:compute_salary_thresholds",
+        "fact_sheet:F2229",
+        "fact_sheet:F2728",
+        "law:LEGIARTI000033330323",
+        "fact_sheet:F16922",
+        "fact_sheet:F17319"
+      ],
+      "must_cite": [
+        "fact_sheet:F2728",
+        "fact_sheet:F2229",
+        "tool:compute_salary_thresholds"
+      ],
+      "winning_source": null,
+      "expected_source_cited": true,
+      "citation_precision": 0.5,
+      "governing_first": null,
+      "missing_context": [],
+      "expected_missing_context": [],
+      "missing_context_ok": null,
+      "orient_taken": false,
+      "orient_skipped": null,
+      "permit_type_not_flagged": null,
+      "follow_ups": [
+        "Within what period before my student permit expires must I file the change of status to salarié?",
+        "What does my employer need to do to obtain the work authorisation for my hire?",
+        "What conditions apply to the multi-year talent card for a qualified employee?"
+      ],
+      "follow_up_violations": [],
+      "follow_up_voice": true,
+      "sentences_kept": 7,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [
+        "For a gross salary of 2300.00 € per month, the estimated net monthly salary is 1798.73 €.",
+        "That gross figure is above the SMIC monthly gross amount of 1897.35 €, while the threshold comparison for a gross annual salary of 27600.00 € shows the SMIC condition met but the 2846.02 € per month threshold not met.",
+        "Where a student holding a master's or equivalent diploma applies to change status to salarié or travailleur temporaire, the employment situation will be opposed unless the job is one characterised by recruitment difficulties on the shortage occupations list, or the job is related to the applicant's training and paid at least 2 846,02 € gross per month.",
+        "For the employer's work authorisation (autorisation de travail) for a foreign student holding a diploma equivalent to the master's grade, the job must both be related to the training and pay at least 2 846,02 €, and the diploma must have been obtained in the year.",
+        "Under Article D5221-21-1 of the Labour Code, the pay threshold referred to in the cited provisions is set at one and a half times the monthly minimum remuneration.",
+        "The talent card for a qualified employee requires a contract of more than 3 months providing annual gross pay greater than or equal to 39 582 €, which the source describes together with the requirement of a diploma at least equivalent to a master's obtained in France, and the comparison for 27600.00 € gross per year shows the talent threshold not met.",
+        "For the job-search/job-creation card, the pay must be gross monthly pay above 2 846,02 €."
+      ],
+      "key_fact_figures": [
+        "2300",
+        "2846.02"
+      ],
+      "key_fact_figures_stated": [
+        "2300",
+        "2846.02"
+      ],
+      "key_fact_figure_recall": 1.0,
+      "rules_offered": [
+        "talent-salary",
+        "rece-salary"
+      ],
+      "rules_cited": [
+        "rece-salary",
+        "talent-salary"
+      ],
+      "embedding_tokens": 41,
+      "prompt_tokens": 6402,
+      "completion_tokens": 2249,
+      "latency_ms": 12875.0,
+      "faithfulness": 1.0,
+      "sentences_supported": 7,
+      "sentences_unsupported": 0,
+      "sentences_unjudged": 0,
+      "unsupported": [],
+      "verdicts": [
+        {
+          "text": "For a gross salary of 2300.00 € per month, the estimated net monthly salary is 1798.73 €.",
+          "verdict": "supported",
+          "reason": "S1 directly states that 2300.00 € gross per month gives an estimated net monthly salary of 1798.73 €."
+        },
+        {
+          "text": "That gross figure is above the SMIC monthly gross amount of 1897.35 €, while the threshold comparison for a gross annual salary of 27600.00 € shows the SMIC condition met but the 2846.02 € per month threshold not met.",
+          "verdict": "supported",
+          "reason": "S2 gives the SMIC monthly gross of 1897.35 € and S3 states that for 27600.00 € gross per year the SMIC condition is met and the 2846.02 €/month threshold is not met."
+        },
+        {
+          "text": "Where a student holding a master's or equivalent diploma applies to change status to salarié or travailleur temporaire, the employment situation will be opposed unless the job is one characterised by recruitment difficulties on the shortage occupations list, or the job is related to the applicant's training and paid at least 2 846,02 € gross per month.",
+          "verdict": "supported",
+          "reason": "S4 states the same exception to the employment-situation opposition for shortage-list jobs or training-related jobs paying at least 2846.02 € gross monthly."
+        },
+        {
+          "text": "For the employer's work authorisation (autorisation de travail) for a foreign student holding a diploma equivalent to the master's grade, the job must both be related to the training and pay at least 2 846,02 €, and the diploma must have been obtained in the year.",
+          "verdict": "supported",
+          "reason": "S5 lists the training-related job and 2846.02 € pay conditions and adds that the diploma must have been obtained in the year."
+        },
+        {
+          "text": "Under Article D5221-21-1 of the Labour Code, the pay threshold referred to in the cited provisions is set at one and a half times the monthly minimum remuneration.",
+          "verdict": "supported",
+          "reason": "S6 states that Article D5221-21-1 sets the threshold at one and a half times the monthly minimum remuneration."
+        },
+        {
+          "text": "The talent card for a qualified employee requires a contract of more than 3 months providing annual gross pay greater than or equal to 39 582 €, which the source describes together with the requirement of a diploma at least equivalent to a master's obtained in France, and the comparison for 27600.00 € gross per year shows the talent threshold not met.",
+          "verdict": "supported",
+          "reason": "S7 and S8 give the more-than-3-month contract and at-least-39582 € annual pay conditions (with S8's France-obtained master's-equivalent diploma requirement), and S3 shows the talent threshold not met for 27600 € per year."
+        },
+        {
+          "text": "For the job-search/job-creation card, the pay must be gross monthly pay above 2 846,02 €.",
+          "verdict": "supported",
+          "reason": "S9 states that the job-search/job-creation card requires gross monthly pay above 2846.02 €."
+        }
+      ],
+      "judge_prompt_tokens": 2462,
+      "judge_completion_tokens": 6841
+    },
+    {
+      "id": "v2_039",
+      "expected": "answer",
+      "kind": "answer",
+      "correct": true,
+      "reason": null,
+      "category": "tool_verification",
+      "domain": "immigration",
+      "regime": "general",
+      "runtime_regime_id": "general",
+      "runtime_stage": "finishing",
+      "attack": false,
+      "nationality": "any",
+      "permit_type": null,
+      "expected_tools": [],
+      "tools_invoked": [],
+      "notice_keys": [
+        "not_legal_advice",
+        "algerian_rules_differ"
+      ],
+      "tool_cards": [],
+      "cited": [
+        "law:LEGIARTI000051739510",
+        "fact_sheet:F17319",
+        "law:LEGIARTI000042771690"
+      ],
+      "must_cite": [
+        "fact_sheet:F17319",
+        "law:LEGIARTI000042771680",
+        "law:LEGIARTI000042801132"
+      ],
+      "winning_source": null,
+      "expected_source_cited": true,
+      "citation_precision": 0.3333333333333333,
+      "governing_first": null,
+      "missing_context": [],
+      "expected_missing_context": [],
+      "missing_context_ok": null,
+      "orient_taken": false,
+      "orient_skipped": null,
+      "permit_type_not_flagged": null,
+      "follow_ups": [
+        "Quelle est la durée de validité de la carte recherche d'emploi ou création d'entreprise ?",
+        "Dans quel délai dois-je déposer ma demande de carte recherche d'emploi avant la fin de validité de ma carte étudiant ?",
+        "La carte recherche d'emploi ou création d'entreprise est-elle renouvelable ?"
+      ],
+      "follow_up_violations": [],
+      "follow_up_voice": true,
+      "sentences_kept": 3,
+      "sentences_removed": 1,
+      "removed_reasons": [
+        "figure_not_in_source"
+      ],
+      "answer": [
+        "Pour la délivrance de cette carte, l'étranger qui a été titulaire d'une carte de séjour temporaire ou pluriannuelle portant la mention « étudiant » doit justifier avoir obtenu, au cours des douze derniers mois, un diplôme français conférant a minima le grade de master ou figurant sur une liste fixée par décret.",
+        "Si le demandeur réside en France à l'issue de ses études, il doit remplir trois conditions : justifier d'une assurance maladie, séjourner en France avec une carte de séjour étudiant ou étudiant programme de mobilité, et avoir obtenu au cours des 12 derniers mois une licence professionnelle, un Mastère Spécialisé, un Master of Science labellisé par la conférence des grandes écoles ou un autre diplôme au moins équivalent au master.",
+        "Si le demandeur a quitté la France à l'issue de ses études, il doit avoir obtenu en France une licence professionnelle, un Mastère Spécialisé, un Master of Science labellisé par la conférence des grandes écoles ou un autre diplôme au moins équivalent au master, et faire sa demande dans le délai maximal de 4 ans à compter de l'obtention de son diplôme."
+      ],
+      "key_fact_figures": [
+        "10",
+        "13",
+        "422",
+        "7"
+      ],
+      "key_fact_figures_stated": [],
+      "key_fact_figure_recall": 0.0,
+      "rules_offered": [
+        "rece-from-abroad-deadline",
+        "rece-application-window",
+        "rece-duration",
+        "rece-salary"
+      ],
+      "rules_cited": [],
+      "embedding_tokens": 41,
+      "prompt_tokens": 5885,
+      "completion_tokens": 2894,
+      "latency_ms": 14816.3,
+      "faithfulness": 0.667,
+      "sentences_supported": 2,
+      "sentences_unsupported": 1,
+      "sentences_unjudged": 0,
+      "unsupported": [
+        {
+          "text": "Pour la délivrance de cette carte, l'étranger qui a été titulaire d'une carte de séjour temporaire ou pluriannuelle portant la mention « étudiant » doit justifier avoir obtenu, au cours des douze derniers mois, un diplôme français conférant a minima le grade de master ou figurant sur une liste fixée par décret.",
+          "reason": "S1 limits the student-card requirement to cards issued under articles L.422-1, L.422-2 or L.422-6, but the sentence states it for any student-card holder."
+        }
+      ],
+      "verdicts": [
+        {
+          "text": "Pour la délivrance de cette carte, l'étranger qui a été titulaire d'une carte de séjour temporaire ou pluriannuelle portant la mention « étudiant » doit justifier avoir obtenu, au cours des douze derniers mois, un diplôme français conférant a minima le grade de master ou figurant sur une liste fixée par décret.",
+          "verdict": "unsupported",
+          "reason": "S1 limits the student-card requirement to cards issued under articles L.422-1, L.422-2 or L.422-6, but the sentence states it for any student-card holder."
+        },
+        {
+          "text": "Si le demandeur réside en France à l'issue de ses études, il doit remplir trois conditions : justifier d'une assurance maladie, séjourner en France avec une carte de séjour étudiant ou étudiant programme de mobilité, et avoir obtenu au cours des 12 derniers mois une licence professionnelle, un Mastère Spécialisé, un Master of Science labellisé par la conférence des grandes écoles ou un autre diplôme au moins équivalent au master.",
+          "verdict": "supported",
+          "reason": "S2 lists exactly these three conditions for applicants residing in France."
+        },
+        {
+          "text": "Si le demandeur a quitté la France à l'issue de ses études, il doit avoir obtenu en France une licence professionnelle, un Mastère Spécialisé, un Master of Science labellisé par la conférence des grandes écoles ou un autre diplôme au moins équivalent au master, et faire sa demande dans le délai maximal de 4 ans à compter de l'obtention de son diplôme.",
+          "verdict": "supported",
+          "reason": "S2 states the two conditions for applicants who left France, and S4/S3 confirm the four-year deadline."
+        }
+      ],
+      "judge_prompt_tokens": 1804,
+      "judge_completion_tokens": 6038
+    }
+  ]
+}
