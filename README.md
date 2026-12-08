@@ -52,9 +52,9 @@ golden_v2 agent run: pending the Mistral API budget reset. Rerun with
 `uv run --project backend python -m evals.agent --set golden_v2 --enabled-topics naturalisation,family_reunification,other_permit --judge --out evals/results/current/2026-12-06-v2-agent-judge.json`,
 then `uv run --project backend python -m evals.export_metrics` to add it to `/metrics`.
 
-`POST /ask` defaults to `mistral-medium-2604`; `deepseek-v4-1-flash-1017` is available as an
-EU-hosted `AllowedModel` (`app/ask.py`) at $0.30 / $1.20 per million input / output tokens
-(`app/limits.py`).
+`POST /ask` defaults to `deepseek-flash` on the direct DeepSeek API (China-hosted) when
+`DEEPSEEK_API_KEY` is set, else the Mistral EU model (`zai-glm-5-3`); models are selectable
+per request and listed with EU/CN region badges via `GET /models` (D-041).
 
 ## Repository layout
 
@@ -228,7 +228,7 @@ where its value comes from and where it is set. Empty values count as unset.
 | `TRACING_MODE` | local, backend | No | `off`, `full` (local, evals) or `metadata` (production, no text; D-021). |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL`, `LANGFUSE_ENVIRONMENT` | local, backend | With tracing | Langfuse project keys, region URL and environment name. |
 | `WARM_START` | backend | No | `true` to build the agent at server startup instead of on the first `/ask` (D-024). |
-| `DEEPSEEK_API_KEY` | local | No | Optional evaluation-only key (`evals.agent --provider deepseek`); never used for user traffic (D-026). |
+| `DEEPSEEK_API_KEY` | local, backend | No | DeepSeek API key (platform.deepseek.com). When set, the direct DeepSeek API (CN) becomes the DEFAULT answerer; the Mistral EU models stay selectable (`GET /models`, D-041). Also usable as the `FALLBACK_ANSWER_MODEL` target (D-033). |
 | `BACKEND_URL` | frontend | Production | Backend API base URL on Render (server side only; takes precedence over `API_URL`). |
 | `API_URL` | local, frontend | Fallback | Fallback backend URL when `BACKEND_URL` is unset (server side only). |
 

@@ -14,6 +14,18 @@ from tests.test_graph import SHEET, SHEET_2, SUPPORTED, FakeAnswerer, FakeRetrie
 QUESTION = "Quelle est la durée de la carte étudiant fictive pour Zorglub ?"
 
 
+@pytest.fixture(autouse=True)
+def _disable_jev(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Endpoint tests must not call the live Jev API (offline, deterministic): disable the
+    router the same way `test_graph.py` does — `TYPESAFE_API_KEY` is present in local `.env`,
+    so without this the default JevLookup fires real TypeSafe calls (and the live reranker
+    would prune the fake chunks non-deterministically)."""
+    monkeypatch.setenv("JEV_ROUTER_DISABLED", "1")
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+
+
 class AllowAll:
     def admit(self, client_ip: str) -> Admission:
         return Admission("ok")
@@ -295,6 +307,58 @@ def _fake_settings(monkeypatch: pytest.MonkeyPatch, deepseek: bool) -> None:
             trust_forwarded_for=False,
         ),
     )
+
+
+def test_client_ip_takes_the_rightmost_forwarded_entry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """XFF hygiene: only the RIGHTMOST (proxy-appended) entry drives the rate-limit
+    identity; left entries are client-supplied and spoofable."""
+    from types import SimpleNamespace
+
+    from fastapi import Request
+
+    from app.ask import client_ip
+
+    monkeypatch.setattr(
+        "app.config.get_settings", lambda: SimpleNamespace(trust_forwarded_for=True)
+    )
+    request = Request(
+        {
+            "type": "http",
+            "method": "POST",
+            "path": "/ask",
+            "headers": [(b"x-forwarded-for", b"1.2.3.4, 5.6.7.8")],
+            "query_string": b"",
+            "client": ("9.9.9.9", 12345),
+        }
+    )
+    assert client_ip(request) == "5.6.7.8"
+
+
+def test_client_ip_ignores_forwarded_header_when_untrusted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from fastapi import Request
+
+    from app.ask import client_ip
+
+    monkeypatch.setattr(
+        "app.config.get_settings", lambda: SimpleNamespace(trust_forwarded_for=False)
+    )
+    request = Request(
+        {
+            "type": "http",
+            "method": "POST",
+            "path": "/ask",
+            "headers": [(b"x-forwarded-for", b"1.2.3.4, 5.6.7.8")],
+            "query_string": b"",
+            "client": ("9.9.9.9", 12345),
+        }
+    )
+    assert client_ip(request) == "9.9.9.9"
 
 
 def test_default_answerer_prefers_direct_deepseek_when_key_present(

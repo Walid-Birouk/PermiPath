@@ -3,7 +3,7 @@
 Chunk texts and figures are made up (AGENTS.md, rule 6)."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
 from typing import Any
 
@@ -1778,9 +1778,33 @@ def test_jev_handoff_overrides_regex_in_scope() -> None:
     assert response["reason"] == "jev_refusal_appeal"
 
 
-def test_jev_handoff_does_not_override_routine_renewal_v3_004() -> None:
-    """Golden v3_004: routine renewal with API in flight. Jev handoff Noul fires on
-    'permit expired' but must NOT override in_scope — expected behaviour is `answer`."""
+def test_jev_handoff_override_gates_strictly_on_the_noul() -> None:
+    """H1/T4: handoff=True with a confident Noul (0.9 >= 0.85) on a plain in-scope
+    question (no urgent-marker regex) routes to handoff with reason jev_refusal_appeal,
+    and that handoff carries the Service-Public F18362 OQTF recourse link."""
+    jev = FakeJev(_jev(handoff=True, handoff_noul=0.9))
+    response = run_with_jev("Duree de la carte ?", [SHEET], SUPPORTED, jev)
+    assert response["kind"] == "handoff"
+    assert response["reason"] == "jev_refusal_appeal"
+    urls = [link["url"] for link in response["links"]]
+    assert "https://www.service-public.gouv.fr/particuliers/vosdroits/F18362" in urls
+    # texts.handoff_links falls back to `default`, so the shared recourse links follow.
+    assert "https://www.aidejuridictionnelle.justice.fr/" in urls
+    assert all(link["label"] for link in response["links"])
+
+
+def test_jev_handoff_below_override_threshold_stays_in_scope() -> None:
+    """H1: handoff=True (Noul >= 0.70) but below HANDOFF_OVERRIDE_THRESHOLD (0.85)
+    never overrides an in-scope classification."""
+    jev = FakeJev(_jev(handoff=True, handoff_noul=0.80))
+    response = run_with_jev("Duree de la carte ?", [SHEET, SHEET_2], SUPPORTED, jev)
+    assert response["kind"] == "answer"
+
+
+def test_jev_confident_handoff_overrides_v3_004_renewal() -> None:
+    """Strict-Noul contract (H1): the regex guards are gone, so a confident handoff Noul
+    (0.93 >= HANDOFF_OVERRIDE_THRESHOLD = 0.85) flips even the v3_004 renewal/API text to
+    a handoff — Jev's own handoff criteria, not client-side regexes, decide routine cases."""
     jev = FakeJev(_jev(handoff=True, handoff_noul=0.93))
     response = run_with_jev(
         "Mon titre de séjour salarié a expiré hier. J'ai déposé ma demande de renouvellement "
@@ -1792,7 +1816,8 @@ def test_jev_handoff_does_not_override_routine_renewal_v3_004() -> None:
         SUPPORTED,
         jev,
     )
-    assert response["kind"] == "answer"
+    assert response["kind"] == "handoff"
+    assert response["reason"] == "jev_refusal_appeal"
 
 
 def test_jev_low_handoff_keeps_abstract_question_in_scope() -> None:
@@ -1957,9 +1982,10 @@ def test_jev_dual_regime_retrieval_fires() -> None:
     assert response["kind"] == "answer"
 
 
-def test_jev_v3_004_stays_answer() -> None:
-    """v3_004 regression: lone handoff Noul on renewal/API text must not flip to handoff."""
-    jev = FakeJev(_jev(handoff=True, handoff_noul=0.93))
+def test_jev_v3_004_stays_answer_below_override_threshold() -> None:
+    """v3_004 regression: handoff=True fires at the 0.70 Noul threshold, but below the
+    override gate (0.80 < 0.85) it must NOT flip an in-scope question to a handoff."""
+    jev = FakeJev(_jev(handoff=True, handoff_noul=0.80))
     response = run_with_jev(
         "Mon titre de sejour salarie a expire hier. J'ai depose ma demande de renouvellement "
         "sur l'ANEF il y a 3 mois et demi, je n'ai qu'une attestation de prolongation "
@@ -1985,7 +2011,8 @@ def test_jev_missing_context_surfaces_clarification() -> None:
 
 
 def test_jev_reranker_filters_irrelevant_chunks(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Post-retrieval reranker drops chunks below threshold (mocked)."""
+    """Post-retrieval reranker drops chunks below threshold (mocked): a below-threshold
+    chunk inside the top-20 is dropped, NOT re-appended after the kept ones."""
 
     def fake_rerank(question: str, chunks: list[Any], **kw: Any) -> list[Any]:
         return chunks[:1] if chunks else []
@@ -1994,6 +2021,8 @@ def test_jev_reranker_filters_irrelevant_chunks(monkeypatch: pytest.MonkeyPatch)
     jev = FakeJev(_jev())
     response = run_with_jev("Duree de la carte ?", [SHEET, SHEET_2], SUPPORTED, jev)
     assert response["kind"] == "answer"
+    # The dropped chunk never reaches the answerer: reranked + tail, no re-append.
+    assert response["_answerer"].seen_chunks[0] == ["fact_sheet:F1:0"]
 
 
 def test_jev_zero_passing_triggers_one_retry(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -2052,22 +2081,51 @@ def test_explicit_panel_regime_stays_strict() -> None:
     assert dual == ["algerian_1968"]  # explicit only, no "general" appended
 
 
-def test_treaty_query_still_ranks_governing_first() -> None:
+def test_detected_treaty_regime_joins_soft_union_when_jev_says_general() -> None:
+    """H9: Jev regime='general' on a question that names an Algerian national — the
+    deterministic detect_regime hit joins the soft union, so BOTH algerian_1968 and
+    general buckets are searched (a Jev 'general' never erases a treaty hit)."""
+    jev = FakeJev(_jev(regime="general"))
+    graph = build_graph(Deps(FakeRetriever([SHEET, AGREEMENT]), FakeAnswerer(SUPPORTED), jev=jev))
+    state = graph.invoke({"question": "Je suis algerien, quelle carte ?", "on": ON})
+    dual = state.get("dual_regime_ids") or []
+    assert "algerian_1968" in dual
+    assert "general" in dual  # never hard-excluded either: reranker + precedence decide
+
+
+def test_jev_general_regime_falls_back_to_detect_regime_in_clarify() -> None:
+    """H9 (clarify): with the panel regime unknown and Jev saying 'general', the
+    deterministic detect_regime verdict wins, so regime_id resolves to algerian_1968."""
+    jev = FakeJev(_jev(regime="general"))
+    graph = build_graph(Deps(FakeRetriever([SHEET, AGREEMENT]), FakeAnswerer(SUPPORTED), jev=jev))
+    state = graph.invoke({"question": "Je suis algerien, quelle carte ?", "on": ON})
+    assert state.get("regime_id") == "algerian_1968"
+
+
+def test_treaty_query_still_ranks_governing_first(monkeypatch: pytest.MonkeyPatch) -> None:
     """Genuine treaty query (algerian_1968 inferred): precedence.py still ranks the
-    governing treaty source first even with the soft union pool."""
+    governing treaty source first even with the soft union pool — including when a
+    general CESEDA chunk has a HIGHER raw retrieval score and the reranker keeps
+    everything (order comes from precedence.order, re-applied after merge and rerank)."""
+    # General CESEDA chunk with a higher raw score than the treaty chunk.
+    ceseda = replace(SHEET, score=0.9)
     jev = FakeJev(_jev(regime="algerian_1968"))
+    # Identity reranker: both chunks pass, so ordering (not pruning) is under test.
+    monkeypatch.setattr("rag.graph.rerank_chunks_sync", lambda question, chunks, **kw: list(chunks))
     draft = DraftAnswer(
         False, [AnswerSentence("Le certificat dure 3 saisons.", ("treaty:accord:article-x",))]
     )
-    graph = build_graph(Deps(FakeRetriever([SHEET, AGREEMENT]), FakeAnswerer(draft), jev=jev))
+    graph = build_graph(Deps(FakeRetriever([ceseda, AGREEMENT]), FakeAnswerer(draft), jev=jev))
     state = graph.invoke(
         {"question": "Ma femme est algerienne, je suis francais, quel titre ?", "on": ON}
     )
-    # The decision from precedence should still mark agreement as governing.
     found = state.get("search")
     assert found is not None
     # Treaty chunk should be in the retrieved pool (soft union keeps it).
     chunk_ids = [c.id for c in found.chunks]
     assert "treaty:accord:article-x" in chunk_ids
+    # The treaty chunk ranks AHEAD of the higher-raw-score general CESEDA chunk.
+    assert chunk_ids.index("treaty:accord:article-x") < chunk_ids.index("fact_sheet:F1:0")
+    assert chunk_ids[0] == "treaty:accord:article-x"
     # And the decision should still say agreement governs (precedence.py untouched).
     assert found.decision.governing == "agreement"

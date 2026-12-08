@@ -853,7 +853,8 @@ def test_forwarded_for_scopes_rate_limit_to_visitor_ip(
     guard: CaptureGuard,
 ) -> None:
     """Behind the frontend proxy, the rate limit is scoped to the caller IP taken from the
-    first `X-Forwarded-For` entry (the proxy forwards the header on `/api/check` too)."""
+    RIGHTMOST `X-Forwarded-For` entry (the one the trusted proxy appended); left entries
+    are client-supplied and spoofable, so they must never drive the identity."""
     monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@h/d")
     monkeypatch.setenv("TRUST_FORWARDED_FOR", "true")
     try:
@@ -861,7 +862,7 @@ def test_forwarded_for_scopes_rate_limit_to_visitor_ip(
         response = client.post(
             "/eligibility/check",
             json=payload(),
-            headers={"X-Forwarded-For": "203.0.113.42, 10.0.0.1"},
+            headers={"X-Forwarded-For": "1.2.3.4, 203.0.113.42"},
         )
         assert response.status_code == 200
     finally:

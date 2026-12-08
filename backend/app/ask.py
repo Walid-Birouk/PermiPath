@@ -502,8 +502,10 @@ def client_ip(http_request: Request) -> str:
 
     if get_settings().trust_forwarded_for:
         forwarded = http_request.headers.get("x-forwarded-for", "")
-        if first := forwarded.split(",")[0].strip():
-            return first
+        # Rightmost (last) entry: the one appended by the trusted proxy. Client-supplied
+        # left entries are spoofable and must never drive the rate-limit identity.
+        if last := forwarded.split(",")[-1].strip():
+            return last
     return http_request.client.host if http_request.client else "unknown"
 
 
@@ -539,13 +541,16 @@ def ask(
         )
     if retry_after := breaker.retry_after():
         raise HTTPException(503, "upstream_unavailable", headers={"Retry-After": str(retry_after)})
-    if request.model is not None and request.model != default_model_id():
-        factory = model_agent_factory or get_model_agent_factory()
-        selected_agent = factory(request.model)
-    else:
-        selected_agent = agent
     started = time.perf_counter()
     try:
+        # The model factory runs inside the try: a missing provider key raises
+        # RuntimeError from `_default_agent`, which must surface as the same
+        # upstream-unavailable 503 as any other provider failure, not a raw 500.
+        if request.model is not None and request.model != default_model_id():
+            factory = model_agent_factory or get_model_agent_factory()
+            selected_agent = factory(request.model)
+        else:
+            selected_agent = agent
         state = selected_agent(
             {
                 "question": request.question,
@@ -583,6 +588,8 @@ def ask(
                 ),
             }
         )
+    except HTTPException:
+        raise
     except Exception as exc:
         breaker.record_failure()
         # Log only the error class, never the question text (AGENTS.md, rule 5).

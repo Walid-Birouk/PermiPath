@@ -1237,16 +1237,56 @@ while preserving `right_source_wins 11/12` and `golden` v1 `7/7` (`recall@10 0.8
 
 2. **Conditional extract skip (`backend/rag/graph.py`).** When Jev is active and `needs_slot_extraction < 0.30` (`EXTRACT_SKIP_THRESHOLD`) with no explicit tool-triggering request fields, the `mistral-small-2506` extract LLM call is skipped entirely — cutting p50 latency and token spend on general-rule questions.
 
-3. **Dual-regime retrieval + soft-routing rule (`backend/rag/graph.py`, `dual_regimes()`).** Regimes with probability >= 0.25 (`DUAL_REGIME_THRESHOLD`, max 2) are retrieved in parallel and merged before fusion/reranking. **Soft-routing rule:** explicit request fields (`nationality`, `regime_id` set in the panel, captured as `explicit_regime_set` in `route` before `clarify` overwrites them) are HARD filters — only that regime is searched. An INFERRED regime (Jev or regex fallback) is a SOFT label: always unioned with `"general"` (`inferred ∪ {"general"}`) so no inferred classifier label can erase valid general CESEDA evidence before reranking. The Jev Noul reranker then prunes irrelevant chunks and `precedence.py` (unchanged) still enforces treaty superiority and `governing_source_cited_first` on the merged pool.
+3. **Dual-regime retrieval + soft-routing rule (`backend/rag/graph.py`, `dual_regimes()`).** Regimes with probability >= 0.25 (`DUAL_REGIME_THRESHOLD`, max 2) are retrieved in parallel and merged before fusion/reranking. **Soft-routing rule:** explicit request fields (`nationality`, `regime_id` set in the panel, captured as `explicit_regime_set` in `route` before `clarify` overwrites them) are HARD filters — only that regime is searched. An INFERRED regime (Jev or regex fallback) is a SOFT label: always unioned with `"general"` (`inferred ∪ {"general"}`) so no inferred classifier label can erase valid general CESEDA evidence before reranking. The deterministic `detect_regime(question)` treaty hit joins the same soft union (a Jev "general" never removes it from the retrieval pool; "general" is never hard-excluded either). The Jev Score reranker then prunes irrelevant chunks and `precedence.order` (re-applied after the merge and after the rerank) still enforces treaty superiority and `governing_source_cited_first` on the merged pool.
 
 4. **Lazy-prompt clarify routing.** `missing_critical_context >= 0.70` (`MISSING_CONTEXT_THRESHOLD`) + `missing_field` feeds the `clarify` node's `missing_context` chips so vague queries surface the right clarification instead of assuming a default profile.
 
-5. **Post-retrieval Noul reranker (`rerank_chunks` in `jev_router.py`).** After RRF fusion, the top 20 candidates are scored concurrently via `asyncio.gather` with a single Noul question ("Does this legal text directly govern or answer the user's question?"). Chunks with `noul >= 0.45` (`RERANK_THRESHOLD`) are kept, sorted descending. Timeout/error falls back silently to un-reranked RRF order.
+5. **Post-retrieval Score reranker (`rerank_chunks` in `jev_router.py`).** After RRF fusion, the top 20 candidates are scored concurrently via `asyncio.gather` with a single 4-level `Score` question ("Irrelevant to the user's question" / "Tangential background or wrong legal regime" / "Supports procedural or secondary details" / "Directly governs or answers the core legal rule asked about"). Chunks with `score >= 1.2` (`RERANK_THRESHOLD`) are kept, sorted descending; below-threshold chunks inside the top 20 are dropped — only the un-reranked tail beyond the top slice survives, after the kept ones. Timeout/error falls back silently to un-reranked RRF order. `precedence.order` is re-applied after the dual-regime merge and after the rerank, so governing treaty chunks always rank ahead of general CESEDA chunks.
 
 6. **Bounded 1-retry evidence gate (`backend/rag/graph.py`).** If zero chunks pass the reranker threshold, exactly one retry fires with widened filters (drop `domain` filter, broaden `regime` to `general`), then reranks once more before allowing `abstain`. `retrieval_retried: bool` and `reranker_kept_count: int` are recorded in graph state/telemetry.
 
-**Thresholds.** `DUAL_REGIME_THRESHOLD = 0.25`, `EXTRACT_SKIP_THRESHOLD = 0.30`, `MISSING_CONTEXT_THRESHOLD = 0.70`, `RERANK_THRESHOLD = 0.45`, `RERANK_TIMEOUT_S = 2.0`.
+**Thresholds.** `DUAL_REGIME_THRESHOLD = 0.25`, `EXTRACT_SKIP_THRESHOLD = 0.30`, `MISSING_CONTEXT_THRESHOLD = 0.70`, `RERANK_THRESHOLD = 1.2` (4-level `Score`, not a Noul), `RERANK_TIMEOUT_S = 2.0`.
 
-**Fallback contract.** Everything stays behind `jev_router.enabled()` (requires `TYPESAFE_API_KEY`, respect `JEV_ROUTER_DISABLED`). All Jev calls use strict timeouts (2s default); on any error/timeout the caller falls back silently to the deterministic path. All 1037 offline tests pass without `TYPESAFE_API_KEY`. The v3_004 handoff-override guardrail (lone `handoff` Noul must not flip an in-scope renewal/API query) is preserved and tested.
+**Fallback contract.** Everything stays behind `jev_router.enabled()` (requires `TYPESAFE_API_KEY`, respect `JEV_ROUTER_DISABLED`). All Jev calls use strict timeouts (2s default); on any error/timeout the caller falls back silently to the deterministic path. All 1037 offline tests pass without `TYPESAFE_API_KEY`. The v3_004 renewal case is now handled by Jev's own calibrated `handoff` criteria plus a strict Noul gate (`HANDOFF_OVERRIDE_THRESHOLD = 0.85`, no text regexes): only a confident handoff signal may flip an in-scope question to a handoff.
 
 **Consequences.** See `evals/results/current/` benchmark diff vs `2026-12-08-v3-agent-judge.json` on branch `step-9-jev-control-loop`.
+
+
+## D-041 - DeepSeek (CN, direct API) as default answerer, `GET /models` catalog with EU/CN region badges (2026-12-08)
+
+**Context.** D-035 made `zai-glm-5-3` the Mistral-hosted default. Cross-family evaluation
+(step-9, commit 8bdc344) showed the direct DeepSeek API (`deepseek-flash`, China-hosted)
+matching or beating the EU-hosted candidates on the golden sets at a lower list price, so
+the default answerer moved to DeepSeek when its key is configured, while keeping every
+model selectable per request and the hosting region visible to the user (GDPR
+transparency: immigration status is sensitive data, AGENTS.md rule 5).
+
+**Decision.**
+
+1. **Default answerer (`backend/app/ask.py`, `rag/answer.py`).** `deepseek-flash` via the
+   direct DeepSeek API (CN-hosted) is the `/ask` default when `DEEPSEEK_API_KEY` is set;
+   otherwise the Mistral EU API model (`ANSWER_MODEL`, `zai-glm-5-3`). The `model` request
+   field keeps selecting any catalog id; a key is required only for the provider actually
+   selected.
+
+2. **Model catalog (`backend/app/models.py`, `GET /models`).** Single source of truth for
+   selectable answer models: id, label, provider, hosting region (`EU`/`CN`) and the
+   resolved default. The frontend fetches it once via its `/api/models` proxy and
+   initialises the switcher to `response.default` — no hardcoded default in the client;
+   the request payload omits `model` when it equals the default so backend-side default
+   changes apply without a frontend redeploy.
+
+3. **Pricing (`backend/app/limits.py`).** `deepseek-flash` is priced in `MODEL_CHAT_RATES`
+   at the DeepSeek list rates ($0.30 / $1.20 per 1M input/output tokens), same as the
+   Mistral-EU-hosted flash variant; `app/usage.py` reports the resolved default via
+   `app.models.default_model_id()` and the embedding model from `rag.embeddings`.
+
+4. **GDPR / region note.** With `DEEPSEEK_API_KEY` set, answers are generated by a
+   China-hosted provider; the UI labels every model with an EU/CN region badge
+   (`ModelSwitcher`) so users can see and choose where processing happens. Regardless of
+   provider, no user text is persisted (rule 5): `query_logs` stays metadata-only.
+
+**Consequences.** Deployment sets `DEEPSEEK_API_KEY` to ship the CN default; leaving it
+unset keeps the EU-hosted Mistral default. `mistral-medium-2604` keeps its historical
+pricing for past `query_logs` rows. Eval cross-checks (`--provider deepseek`,
+`--judge` on DeepSeek) continue to work offline comparisons aside.

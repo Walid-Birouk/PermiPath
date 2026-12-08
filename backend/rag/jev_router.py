@@ -30,7 +30,6 @@ from __future__ import annotations
 
 import asyncio
 import os
-import re
 from dataclasses import dataclass, field
 from typing import Any, Literal, cast
 
@@ -75,61 +74,17 @@ tangential/wrong-regime (1) chunks, including fractional expected scores."""
 RERANK_TIMEOUT_S = 2.0
 """Wall-clock budget for the whole rerank call; on timeout the un-reranked order is kept."""
 
-# Routine pending-renewal context: a question about a renewal/prolongation/API in flight
-# must not be turned into a handoff by Jev's handoff Noul alone (golden item v3_004).
-_RENEWAL_CONTEXT = re.compile(
-    "|".join(
-        [
-            r"renouvellement",
-            r"prolongation",
-            r"attestation de prolongation d'instruction",
-            r"\bAPI\b",
-            r"(titre|carte|visa|permit)\b[^\n]{0,60}\b(expir|p[ée]rim|expired)\w*",
-            r"\b(expir[ée]+|p[ée]rim[ée]+|expired)\b",
-        ]
-    ),
-    re.IGNORECASE,
-)
 
-# Explicit urgent markers (mirrors scope.py HANDOFF + REFUSAL_APPEAL_URGENT): a refusal,
-# OQTF, expulsion or legal-appeal request makes the handoff override legitimate even in
-# a renewal context.
-_URGENT_MARKER = re.compile(
-    "|".join(
-        [
-            r"\boqtf\b",
-            r"obligation de quitter",
-            r"\bexpuls",
-            r"deportation",
-            r"\brefus",
-            r"\brejet",
-            r"\brecours\b",
-            r"tribunal administratif",
-            r"administrative court",
-            r"\bfaire appel\b",
-            r"\bappeal",
-            r"\bcontest",
-            r"\b(refused|refusal|rejected|rejection|denied|denial)\b",
-        ]
-    ),
-    re.IGNORECASE,
-)
-
-
-def handoff_override_allowed(question: str, handoff_noul: float, scope_reason: str | None) -> bool:
+def handoff_override_allowed(handoff_noul: float) -> bool:
     """Whether Jev's handoff signal may override an `in_scope` scope.py classification.
 
-    - `scope_reason == "refusal_appeal"`: scope.py already flagged a handoff, always allow
-      (keeps the abstract-question false-positive filter in graph.py working).
-    - Otherwise require `handoff_noul >= HANDOFF_OVERRIDE_THRESHOLD` AND no routine
-      renewal/prolongation/API context without an explicit urgent marker (refusal, OQTF,
-      expulsion, legal appeal). A routine renewal question (v3_004) is NOT overridden.
+    Strict Noul gate, no text regexes: only a confident handoff signal
+    (>= `HANDOFF_OVERRIDE_THRESHOLD`) may flip an in-scope question to a handoff.
+    Jev's own `handoff` criteria already exclude routine renewal/prolongation/API
+    contexts without an urgent marker (golden item v3_004), so the calibrated Noul
+    is trusted on its own.
     """
-    if scope_reason == "refusal_appeal":
-        return True
-    if handoff_noul < HANDOFF_OVERRIDE_THRESHOLD:
-        return False
-    return not (_RENEWAL_CONTEXT.search(question) and not _URGENT_MARKER.search(question))
+    return handoff_noul >= HANDOFF_OVERRIDE_THRESHOLD
 
 
 @dataclass(frozen=True)

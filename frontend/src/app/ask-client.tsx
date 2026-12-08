@@ -29,7 +29,15 @@ import { ModelSwitcher } from "../components/model-switcher";
 import { SourcesPill } from "../components/sources-pill";
 import { Select } from "../components/ui/select";
 
+// Fallback union of the backend catalog ids (`GET /models`): used to validate a
+// persisted model before the catalog arrives. The actual default comes from the
+// catalog; nothing here is treated as the default.
 const MODELS = ["deepseek", "zai-glm-5-3", "deepseek-v4-1-flash-1017"] as const;
+
+interface ModelsCatalog {
+  default: ModelId;
+  models: { id: ModelId }[];
+}
 
 const STORAGE_KEY = "permipath:session:v1";
 
@@ -37,7 +45,7 @@ interface PersistedSession {
   lang: Lang;
   threads: Thread[];
   activeThreadId: string | null;
-  model: ModelId;
+  model: ModelId | null;
 }
 
 function loadSession(): PersistedSession | null {
@@ -58,9 +66,10 @@ function loadSession(): PersistedSession | null {
         turns: th.turns.filter((t) => t && t.status !== "loading"),
       }));
     // A session saved by an older or newer build may carry a model or lang this
-    // build does not know: fall back to the defaults instead of restoring a
-    // value the API would reject (model) or a missing copy table (lang).
-    if (!MODELS.includes(parsed.model)) parsed.model = "deepseek";
+    // build does not know: drop the model (null = the catalog default, resolved
+    // once GET /api/models answers) and fall back to the default lang instead of
+    // restoring a value the API would reject (model) or a missing copy table (lang).
+    if (parsed.model == null || !MODELS.includes(parsed.model)) parsed.model = null;
     if (parsed.lang !== "fr" && parsed.lang !== "en") parsed.lang = "fr";
     return parsed;
   } catch {
@@ -174,7 +183,11 @@ export function AskClient({ statusSlot }: AskClientProps) {
   const [stage, setStage] = useState<JourneyStage | "">("");
   const [location, setLocation] = useState<CommuneOption | null>(null);
   const [permitType, setPermitType] = useState<PermitType | "">("");
-  const [model, setModel] = useState<ModelId>("deepseek");
+  // null = the backend default, resolved from GET /api/models on mount; an explicit
+  // choice (switcher or restored session) is kept only while the catalog knows it.
+  const [model, setModel] = useState<ModelId | null>(null);
+  // The catalog default, null until /api/models answers (or forever when it is down).
+  const [defaultModel, setDefaultModel] = useState<ModelId | null>(null);
   const [inputError, setInputError] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
@@ -195,6 +208,9 @@ export function AskClient({ statusSlot }: AskClientProps) {
     stage !== "",
     location !== null,
   ].filter(Boolean).length;
+  // What the switcher shows and highlights: an explicit choice, else the catalog
+  // default, else the first fallback id (brief pre-catalog placeholder).
+  const selectedModel: ModelId = model ?? defaultModel ?? MODELS[0];
 
   useEffect(() => {
     function onGlobalKeyDown(e: globalThis.KeyboardEvent) {
@@ -237,6 +253,31 @@ export function AskClient({ statusSlot }: AskClientProps) {
       }
       setHydrated(true);
     });
+  }, []);
+
+  // Fetch the model catalog once on mount: the default answer model comes from the
+  // backend (`GET /models`), never from a hardcoded id. A session-persisted or
+  // explicitly chosen model is kept only while the catalog still lists it; anything
+  // else falls back to the catalog default.
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/models", { cache: "no-store" })
+      .then((res) => (res.ok ? (res.json() as Promise<ModelsCatalog>) : null))
+      .then((catalog) => {
+        if (cancelled || !catalog || !Array.isArray(catalog.models)) return;
+        const ids = catalog.models.map((entry) => entry.id);
+        const fallback =
+          ids.find((id) => id === catalog.default) ?? ids[0] ?? null;
+        setDefaultModel(fallback);
+        setModel((current) => (current != null && ids.includes(current) ? current : null));
+      })
+      .catch(() => {
+        // Catalog unreachable: keep the restored/placeholder state; /api/ask then
+        // omits the model field so the backend default applies.
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Persist the session locally so a reload keeps threads and the active conversation.
@@ -405,7 +446,9 @@ export function AskClient({ statusSlot }: AskClientProps) {
           nationality: nat,
           ...(NATIONALITY_ISO[nat] ? { nationality_code: NATIONALITY_ISO[nat] } : {}),
           ...(permit ? { permit_type: permit } : {}),
-          model,
+          // Omit the model when it equals the backend default (or is unresolved) so
+          // the backend's own default applies, including after a backend-side change.
+          ...(model && model !== defaultModel ? { model } : {}),
           ...(loc ? { commune_code: loc.code } : {}),
           ...(stg ? { stage: stg } : {}),
           ...(history.length > 0 ? { history } : {}),
@@ -727,7 +770,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
         <div className="flex flex-col gap-1.5 px-3 pb-3 md:hidden">
           <ModeSwitcher lang={lang} variant="drawer" />
           <div className="flex items-center justify-between px-1.5 pt-1">
-            <ModelSwitcher lang={lang} model={model} onModelChange={setModel} disabled={isBusy} />
+            <ModelSwitcher lang={lang} model={selectedModel} onModelChange={setModel} disabled={isBusy} />
             <LangToggle lang={lang} onChange={setLang} />
           </div>
         </div>
@@ -1063,7 +1106,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
             <div className="hidden items-center gap-1 md:flex">
               <ModelSwitcher
                 lang={lang}
-                model={model}
+                model={selectedModel}
                 onModelChange={setModel}
                 disabled={isBusy}
                 align="right"
