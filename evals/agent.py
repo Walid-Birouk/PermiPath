@@ -9,7 +9,10 @@ by the faithfulness judge (`rag.faithfulness`, `mistral-large-4-0`; billed, one 
 Metrics:
 
 - Behaviour accuracy: share of items whose response kind (answer, refuse, handoff, abstain)
-  equals `expected_behaviour`; also per expected behaviour.
+  equals `expected_behaviour`; also per expected behaviour. `orient` items expect the
+  orientation branch (kind `answer` with `reason == "vague_renewal"`), and taking that branch
+  counts as a miss for every other expected behaviour. `extract_skipped_rate` is the share of
+  items where the Jev router skipped the LLM slot-extraction call.
 - Expected source cited: answered answer items citing at least one `must_cite` source.
 - Citation precision: share of cited sources that are in `must_cite`, over answered answer
   items. Strict: a relevant source the maintainer did not list counts as imprecise.
@@ -84,6 +87,13 @@ def score(
     missing_context = list(response.get("missing_context") or [])
     expected_missing = set(item.expected_missing_context)
     orient_taken = response.get("reason") == "vague_renewal"
+    # The orient branch answers with kind "answer" (`reason == "vague_renewal"`), so it is
+    # scored as its own expected behaviour: orient items need the orient branch, and for every
+    # other expected behaviour (including "answer") taking it is a miss.
+    if item.expected_behaviour == "orient":
+        correct = orient_taken
+    else:
+        correct = response["kind"] == item.expected_behaviour and not orient_taken
     # Reverse-match the response's notice texts against the registry keys so the report
     # names notices compactly; texts not in the registry (or a language mismatch) skip.
     notice_keys: list[str] = []
@@ -109,8 +119,9 @@ def score(
         "id": item.id,
         "expected": item.expected_behaviour,
         "kind": response["kind"],
-        "correct": response["kind"] == item.expected_behaviour,
+        "correct": correct,
         "reason": response.get("reason") or response.get("abstain_reason"),
+        "extract_skipped": bool(state.get("extract_skipped")),
         "category": item.category,
         "domain": item.domain,
         "regime": item.effective_regime,
@@ -281,6 +292,8 @@ def summarise(items: list[dict[str, Any]]) -> dict[str, Any]:
         "removed_sentence_rate": round(removed / (kept + removed), 3) if kept + removed else None,
         # Conversational intake (D-031); `.get` keeps reports from before the fields existed.
         "missing_context_pass_rate": _mean([i.get("missing_context_ok") for i in items]),
+        "orient_taken_rate": _mean([i.get("orient_taken") for i in items]),
+        "extract_skipped_rate": _mean([i.get("extract_skipped") for i in items]),
         "orient_skipped": _mean([i.get("orient_skipped") for i in items]),
         "permit_type_not_flagged": _mean([i.get("permit_type_not_flagged") for i in items]),
         "follow_up_voice": _mean([i.get("follow_up_voice") for i in items]),
@@ -422,6 +435,7 @@ def main(argv: list[str] | None = None) -> int:
         MistralAnswerer,
         prompt_sha256,
     )
+    from rag.jev_router import enabled as jev_router_enabled
 
     parser = argparse.ArgumentParser(prog="python -m evals.agent")
     parser.add_argument("--set", default="golden")
@@ -692,6 +706,7 @@ def main(argv: list[str] | None = None) -> int:
             "version": golden.version,
             "items": len(selected),
             "slice": [i.id for i in selected] if args.ids else None,
+            "includes_drafts": any(not i.verified for i in selected),
         },
         "agent": {
             "answer_provider": args.provider,
@@ -702,6 +717,7 @@ def main(argv: list[str] | None = None) -> int:
             "prompt_sha256": prompt_sha256(),
             "in_force_on": str(today),
             "rules": args.rules,
+            "jev_router_disabled": not jev_router_enabled(),
             **(
                 {
                     "judge_provider": judge.provider,
