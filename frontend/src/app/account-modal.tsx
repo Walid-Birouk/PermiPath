@@ -5,9 +5,11 @@ import { FormEvent, useEffect, useState } from "react";
 import { COPY, Lang } from "./i18n";
 import {
   CheckIcon,
+  ChevronDownIcon,
   CloseIcon,
   EyeIcon,
   EyeOffIcon,
+  LockIcon,
   UserIcon,
   WarningTriangleIcon,
 } from "../components/icons";
@@ -40,6 +42,8 @@ export function AccountModal({ lang, open, email, quota, onClose, onSignOut }: A
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  // The change-password form stays collapsed behind its toggle row until opened.
+  const [pwOpen, setPwOpen] = useState(false);
   const [pwBusy, setPwBusy] = useState(false);
   const [pwError, setPwError] = useState<string | null>(null);
   const [pwNotice, setPwNotice] = useState<string | null>(null);
@@ -60,6 +64,7 @@ export function AccountModal({ lang, open, email, quota, onClose, onSignOut }: A
       setNewPassword("");
       setConfirmPassword("");
       setShowPassword(false);
+      setPwOpen(false);
       setPwError(null);
       setPwNotice(null);
       setConfirmingDelete(false);
@@ -104,6 +109,14 @@ export function AccountModal({ lang, open, email, quota, onClose, onSignOut }: A
   const passwordsMatch = newPassword === confirmPassword;
   const canChangePassword = passwordMinMet && passwordsMatch && !pwBusy;
 
+  function closePasswordForm() {
+    setPwOpen(false);
+    setNewPassword("");
+    setConfirmPassword("");
+    setShowPassword(false);
+    setPwError(null);
+  }
+
   async function handleChangePassword(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canChangePassword) return;
@@ -117,6 +130,8 @@ export function AccountModal({ lang, open, email, quota, onClose, onSignOut }: A
       } else {
         setNewPassword("");
         setConfirmPassword("");
+        setShowPassword(false);
+        setPwOpen(false);
         setPwNotice(t.passwordUpdated);
       }
     } catch {
@@ -238,12 +253,34 @@ export function AccountModal({ lang, open, email, quota, onClose, onSignOut }: A
               )}
             </section>
 
-            {/* Sécurité: change password */}
+            {/* Sécurité: change password, collapsed behind its toggle row until opened */}
             <section className="flex flex-col gap-2.5" aria-label={t.securitySection}>
               <span className={sectionLabel}>{t.securitySection}</span>
-              <span className="text-xs font-medium text-[#1F1F1F] dark:text-zinc-200">
-                {t.changePasswordTitle}
-              </span>
+              {pwNotice && (
+                <p className="text-xs text-emerald-600 dark:text-emerald-400" role="status">
+                  {pwNotice}
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setPwOpen((v) => !v);
+                  setPwError(null);
+                }}
+                aria-expanded={pwOpen}
+                className="inline-flex h-9 w-full items-center justify-between gap-2 rounded-xl border border-black/[0.07] bg-white/80 px-3 text-xs font-medium text-[#1F1F1F] transition-colors hover:bg-white dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <LockIcon className="h-3.5 w-3.5 text-[#5F6368] dark:text-zinc-400" />
+                  {t.changePasswordTitle}
+                </span>
+                <ChevronDownIcon
+                  className={`h-4 w-4 text-[#5F6368] transition-transform dark:text-zinc-400 ${
+                    pwOpen ? "rotate-180" : ""
+                  }`}
+                />
+              </button>
+              {pwOpen && (
               <form onSubmit={handleChangePassword} className="flex flex-col gap-2.5">
                 <label className="flex flex-col gap-1 text-xs font-medium text-[#5F6368] dark:text-zinc-400">
                   {t.newPassword}
@@ -307,19 +344,24 @@ export function AccountModal({ lang, open, email, quota, onClose, onSignOut }: A
                     {pwError}
                   </p>
                 )}
-                {pwNotice && (
-                  <p className="text-xs text-emerald-600 dark:text-emerald-400" role="status">
-                    {pwNotice}
-                  </p>
-                )}
-                <button
-                  type="submit"
-                  disabled={!canChangePassword}
-                  className="inline-flex h-9 items-center justify-center rounded-xl border border-black/[0.07] bg-white/80 px-3 text-xs font-medium text-[#1F1F1F] transition-all hover:bg-white disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
-                >
-                  {pwBusy ? "…" : t.updatePassword}
-                </button>
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={closePasswordForm}
+                    className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#5F6368] transition-colors hover:bg-black/[0.04] dark:text-zinc-400 dark:hover:bg-zinc-800"
+                  >
+                    {t.cancel}
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={!canChangePassword}
+                    className="inline-flex h-9 items-center justify-center rounded-xl border border-black/[0.07] bg-white/80 px-3 text-xs font-medium text-[#1F1F1F] transition-all hover:bg-white disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                  >
+                    {pwBusy ? "…" : t.updatePassword}
+                  </button>
+                </div>
               </form>
+              )}
             </section>
 
             {/* Session & suppression */}
@@ -336,7 +378,13 @@ export function AccountModal({ lang, open, email, quota, onClose, onSignOut }: A
                 {t.signOut}
               </button>
 
-              <div className="flex flex-col gap-2.5 rounded-xl border border-red-200/80 bg-red-50/60 p-3 dark:border-red-900/50 dark:bg-red-950/25">
+              <div
+                className={
+                  confirmingDelete
+                    ? "flex flex-col gap-2.5 rounded-xl border border-red-200/80 bg-red-50/60 p-3 dark:border-red-900/50 dark:bg-red-950/25"
+                    : "flex flex-col gap-2.5"
+                }
+              >
                 {!confirmingDelete ? (
                   <>
                     <button

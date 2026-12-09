@@ -102,9 +102,15 @@ function splitSourceTitle(title: string): { main: string; provision: string | nu
   };
 }
 
-/** Strip stray trailing slashes so titles like `article 6/` or `France/` render cleanly. */
+/** Strip stray trailing slashes so titles like `article 6/` or `France/` render cleanly.
+ *  Slash lookalikes (U+2215, U+2044, U+FF0F) are normalised first, and the strip runs after
+ *  a trim so trailing whitespace after the slash cannot shield it. */
 function cleanSourceTitle(title: string): string {
-  return title.replace(/\/+$/, "").trim();
+  return title
+    .replace(/[\u2215\u2044\uff0f]/g, "/")
+    .trim()
+    .replace(/[\s/]+$/, "")
+    .trim();
 }
 
 function formatCopyText(question: string, res: AskResponse): string {

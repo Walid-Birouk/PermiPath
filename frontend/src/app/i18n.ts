@@ -298,6 +298,7 @@ export interface Copy {
     quotaUnknown: string;
     securitySection: string;
     changePasswordTitle: string;
+    cancel: string;
     newPassword: string;
     confirmPassword: string;
     updatePassword: string;
@@ -627,6 +628,7 @@ export const COPY: Record<Lang, Copy> = {
       quotaUnknown: "Quota indisponible pour le moment",
       securitySection: "Sécurité",
       changePasswordTitle: "Changer le mot de passe",
+      cancel: "Annuler",
       newPassword: "Nouveau mot de passe",
       confirmPassword: "Confirmer le nouveau mot de passe",
       updatePassword: "Mettre à jour le mot de passe",
@@ -951,6 +953,7 @@ export const COPY: Record<Lang, Copy> = {
       quotaUnknown: "Quota unavailable right now",
       securitySection: "Security",
       changePasswordTitle: "Change password",
+      cancel: "Cancel",
       newPassword: "New password",
       confirmPassword: "Confirm new password",
       updatePassword: "Update password",

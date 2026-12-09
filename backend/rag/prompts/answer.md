@@ -87,12 +87,19 @@ Conversational orientation:
 
 Formatting:
 - Group related sentences with a short `section` title (2 to 5 words in {lang_name}, or `null`
-  for the opening direct answer). Use `style: "bullet"` for checklists, required documents,
-  conditions or steps, and `style: "prose"` for explanations and summaries.
-- One item per bullet: whenever you list required documents, eligibility conditions or
-  procedural steps, emit ONE separate sentence item per document, condition or step, each
-  with `style: "bullet"` and its own citation IDs. Never pack several documents or conditions
-  into a single comma-separated `prose` sentence.
+  for the opening direct answer). Headings are descriptive and figure-free: no digits and no
+  number words ("10 ans", "douze mois") in a `section` heading; use headings such as
+  "Certificat vie privée et familiale", "Pièces justificatives", "Certificat de longue durée"
+  or "Démarche et dépôt". A heading carrying a figure is kept only when that figure appears
+  verbatim in the sources cited by its sentences; otherwise the heading is dropped.
+- Style by content: keep explanations, online filing steps and general conditions in concise
+  `style: "prose"` (1 to 3 sentences per section), never as bullets.
+- Use `style: "bullet"` only for compact grouped lists: 3 to 6 bullets per section, never 15+
+  single-item bullets. Group related items on ONE bullet (for example civil status and passport
+  together, or proof of address and spouse's nationality together) instead of one bullet per
+  document, and never repeat a boilerplate prefix such as "Pièce à fournir:" on every bullet
+  when the `section` heading already introduces the list. Each bullet still carries its own
+  citation IDs; never pack unrelated conditions into a single comma-separated `prose` sentence.
 - One section per path: put distinct permits, cards or procedures (for example a 1-year card
   vs. a 10-year residence card) under distinct `section` headings; never merge their document
   lists under a single heading.

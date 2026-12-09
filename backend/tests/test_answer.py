@@ -16,7 +16,9 @@ from rag.answer import (
     DeepSeekAnswerer,
     MistralAnswerer,
     StructuredAnswer,
+    _clean_section,
     _precedence_instruction,
+    _strip_inline_labels,
     prompt_sha256,
     render_messages,
     render_prompt,
@@ -244,6 +246,94 @@ def test_to_draft_strips_inline_source_labels() -> None:
         "Les titres prévus ; suite.",
     ]
     assert checked.dropped == []
+
+
+def test_strip_inline_labels_normalises_malformed_ascii_guillemets() -> None:
+    assert _strip_inline_labels("Le titre <<vie privée>> est prévu (S1).") == (
+        "Le titre «vie privée» est prévu."
+    )
+    assert _strip_inline_labels("Citation >» et «< autre.") == "Citation » et « autre."
+    assert _strip_inline_labels("Propre >> fin << début.") == "Propre » fin « début."
+    # Already clean guillemets and normal punctuation are untouched.
+    assert _strip_inline_labels("Déjà « propre » ici.") == "Déjà « propre » ici."
+
+
+def test_clean_section_keeps_only_figures_present_in_the_cited_pool() -> None:
+    # Rule 6: an unverified figure still drops the heading (default: no allowed figures).
+    assert _clean_section("Carte de résident 10 ans") is None
+    assert _clean_section("Certificat de douze mois") is None
+    # A figure verbatim in a cited source keeps the heading; whitespace is collapsed.
+    assert _clean_section("Carte de résident 10 ans", {"10"}) == "Carte de résident 10 ans"
+    assert _clean_section("  Pièces   justificatives ") == "Pièces justificatives"
+    assert _clean_section(None) is None
+    assert _clean_section("") is None
+
+
+def test_to_draft_section_heading_figure_must_come_from_a_cited_source() -> None:
+    chunk = RetrievedChunk(
+        "treaty:A1:0",
+        "treaty",
+        "A1",
+        "Accord du 27 décembre 1968",
+        "https://example.test/A1",
+        "Le certificat de résidence de 10 ans est prévu à l'article 6.",
+        "all",
+        "official",
+        0.5,
+        1,
+        1,
+        fetched_at=datetime(2026, 1, 1, tzinfo=UTC),
+    )
+    other = RetrievedChunk(
+        "fact_sheet:F9:0",
+        "fact_sheet",
+        "F9",
+        "Autre fiche",
+        "https://example.test/F9",
+        "Texte sans figure pertinente.",
+        "all",
+        "official",
+        0.4,
+        2,
+        2,
+        fetched_at=datetime(2026, 1, 1, tzinfo=UTC),
+    )
+    structured = StructuredAnswer.model_validate(
+        {
+            "declined": False,
+            "sentences": [
+                {
+                    "text": "Le certificat de 10 ans existe.",
+                    "source_ids": ["S1"],
+                    "section": "Carte de résident 10 ans",
+                },
+                {
+                    "text": "Un chiffre non sourcé.",
+                    "source_ids": ["S1"],
+                    "section": "Carte de 99 ans",
+                },
+                {
+                    "text": "Fiche sans le chiffre.",
+                    "source_ids": ["S2"],
+                    "section": "Carte de résident 10 ans",
+                },
+                {
+                    "text": "Sans section.",
+                    "source_ids": ["S1"],
+                    "section": None,
+                },
+            ],
+        }
+    )
+    draft = to_draft(structured, None, [chunk, other])
+    # "10" is in the S1 chunk (title date aside, its text states "10 ans"): kept for S1,
+    # dropped for S2 (the cited fiche carries no "10"); "99" is nowhere: dropped.
+    assert [s.section for s in draft.sentences] == [
+        "Carte de résident 10 ans",
+        None,
+        None,
+        None,
+    ]
 
 
 def test_deepseek_answerer_parses_json_response_and_usage() -> None:

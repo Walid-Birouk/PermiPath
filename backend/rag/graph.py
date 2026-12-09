@@ -394,22 +394,38 @@ def _group_blocks(
     A section heading is rendered at most once: when the model reuses a heading (typical when
     a prose sentence and a bullet list share the same title, e.g. "Documents à fournir"),
     later blocks keep their items and position but drop the duplicate heading.
+
+    A heading demoted to None by that dedup is not the same list as a genuinely unsectioned
+    (`section: null`) run: an unsectioned run following a demoted block starts a new block
+    instead of silently absorbing into it, so a second permit's list (whose own heading was
+    dropped, e.g. by the unverified-figure rule) never merges into the previous section's
+    bullet block.
     """
     blocks: list[dict[str, Any]] = []
     seen_headings: set[str] = set()
+    # Original (pre-dedup) heading key of each block; None when the sentences were truly
+    # unsectioned. Tracked in parallel so the blocks themselves stay response-shaped.
+    origins: list[str | None] = []
     for section, style, item in sentences:
         block_style = "list" if style == "bullet" else "prose"
         heading = section
+        origin: str | None = None
         if heading is not None:
-            key = " ".join(heading.split()).casefold()
-            if key in seen_headings:
+            origin = " ".join(heading.split()).casefold()
+            if origin in seen_headings:
                 heading = None
             else:
-                seen_headings.add(key)
-        if blocks and blocks[-1]["heading"] == heading and blocks[-1]["style"] == block_style:
+                seen_headings.add(origin)
+        if (
+            blocks
+            and blocks[-1]["heading"] == heading
+            and blocks[-1]["style"] == block_style
+            and (heading is not None or origins[-1] is None or origins[-1] == origin)
+        ):
             blocks[-1]["items"].append(item)
         else:
             blocks.append({"heading": heading, "style": block_style, "items": [item]})
+            origins.append(origin)
     return blocks
 
 

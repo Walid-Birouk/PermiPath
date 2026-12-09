@@ -11,7 +11,7 @@ import hashlib
 import random
 import re
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal, Protocol
@@ -19,7 +19,7 @@ from typing import Any, Literal, Protocol
 from pydantic import BaseModel, Field, ValidationError
 
 from rag._http import post_chat
-from rag.citations import AnswerSentence, figures
+from rag.citations import AnswerSentence, _pool_figures, figures
 from rag.precedence import PrecedenceDecision
 from rag.retrieval import RetrievedChunk
 from rag.rules import RuleRow
@@ -57,10 +57,14 @@ _JSON_SYSTEM = (
     '{"declined": false, "sentences": [{"text": "One sentence.", "source_ids": ["S1"], '
     '"section": null, "style": "prose"}], "follow_ups": ["Short follow-up question?"], '
     '"missing_context": []}\n'
-    '"style" is "prose" for explanations and summaries, or "bullet" for checklists: required '
-    "documents, eligibility conditions and procedural steps each get their OWN sentence item "
-    'with "style": "bullet" (never several documents packed into one comma-separated prose '
-    'sentence); distinct permits or paths go under distinct "section" headings.\n'
+    '"style" is "prose" for explanations, online filing steps and general conditions '
+    '(1 to 3 sentences per section), or "bullet" only for compact grouped lists '
+    "(3 to 6 bullets per section, never 15+ single-item bullets): group related documents "
+    "on one bullet (for example civil status and passport together) instead of one bullet "
+    'per document, and never repeat a boilerplate prefix such as "Pièce à fournir:" on '
+    'every bullet when the "section" heading already introduces the list. "section" '
+    "headings are short, descriptive and figure-free (no digits or number words); "
+    'distinct permits or paths go under distinct "section" headings.\n'
     'When declining, return: {"declined": true, "sentences": [], "follow_ups": [], '
     '"missing_context": []}\n'
     '"missing_context" lists the context variables the answer needed but the user did not '
@@ -309,15 +313,21 @@ def tool_label(index: int) -> str:
     return f"T{index + 1}"
 
 
-def _clean_section(section: str | None) -> str | None:
+def _clean_section(
+    section: str | None, allowed_figures: Collection[str] = frozenset()
+) -> str | None:
     if not section:
         return None
     cleaned = " ".join(section.strip().split())
     if not cleaned or len(cleaned) > 80:
         return None
-    # Strip any section heading containing unverified figures (rule 6), French number
-    # words included ("douze mois" is a figure on the sentence side too).
-    if figures(cleaned, number_words=True):
+    # Rule 6: a heading never carries an unverified figure (French number words included:
+    # "douze mois" is a figure too). A figure is kept only when it appears verbatim in a
+    # source cited by the sentence carrying the heading (`allowed_figures` is the union of
+    # those sources' figure pools, mirroring the citation gate); otherwise the heading is
+    # dropped so it can never be merged into the wrong section.
+    heading_figures = figures(cleaned, number_words=True)
+    if heading_figures and not heading_figures.issubset(allowed_figures):
         return None
     return cleaned
 
@@ -344,12 +354,24 @@ def sanitise_follow_ups(items: Sequence[str]) -> tuple[str, ...]:
 
 _INLINE_LABELS_RE = re.compile(r"\s*[\(\[]\s*[SRT]\d+(?:\s*[,;/]\s*[SRT]\d+)*\s*[\)\]]")
 
+_GUILLEMET_FIXES: tuple[tuple[str, str], ...] = (
+    ("<<", "«"),
+    (">>", "»"),
+    (">»", "»"),
+    ("«<", "«"),
+)
+"""Malformed ASCII guillemet pairs models emit instead of « » (typical of direct-API
+models); normalised so raw `<<` never leaks into a rendered answer."""
+
 
 def _strip_inline_labels(text: str) -> str:
     """Remove parenthetical/bracketed prompt labels (`(S1)`, `[S1, R2]`) models occasionally
     echo inside `sentence.text` alongside `source_ids`, so raw labels never appear in UI text
-    and label digits (`S4`) never trip the figure check in `rag.citations`."""
+    and label digits (`S4`) never trip the figure check in `rag.citations`. Malformed ASCII
+    guillemets (`<<`, `>>`, `>»`, `«<`) are normalised to clean « »."""
     cleaned = _INLINE_LABELS_RE.sub("", text)
+    for malformed, clean in _GUILLEMET_FIXES:
+        cleaned = cleaned.replace(malformed, clean)
     cleaned = re.sub(r"\s+([.,])", r"\1", cleaned)
     return re.sub(r" {2,}", " ", cleaned).strip()
 
@@ -360,6 +382,7 @@ def to_draft(
     chunks: Sequence[RetrievedChunk] = (),
     rules: Sequence[RuleRow] = (),
     tool_facts: Sequence[ToolFact] = (),
+    lang: Literal["fr", "en"] = "fr",
 ) -> DraftAnswer:
     """Maps source labels back to chunk ids. An unknown label is kept as is, so the citation
     checker removes the sentence."""
@@ -367,13 +390,28 @@ def to_draft(
     ids = {label(i): c.id for i, c in enumerate(chunks)}
     ids |= {rule_label(i): r.ref for i, r in enumerate(rules)}
     ids |= {tool_label(i): f"tool:{f.id}" for i, f in enumerate(tool_facts)}
+    # Figure pool of every citable source, mirroring `faithfulness.citable_texts`, so a
+    # section heading may keep a figure only when a source cited by its sentence states it
+    # verbatim (rule 6); an unverified heading figure still drops the heading.
+    source_texts = {c.id: f"{c.title}\n{c.text[:EXCERPT_CHARS]}" for c in chunks}
+    source_texts |= {r.ref: r.text(lang) for r in rules}
+    source_texts |= {f"tool:{f.id}": f.render() for f in tool_facts}
+    pools = {source_id: _pool_figures(text) for source_id, text in source_texts.items()}
+
+    def _cited_figures(source_ids: Sequence[str]) -> set[str]:
+        pool: set[str] = set()
+        for raw in source_ids:
+            source_id = ids.get(_clean_id(raw), _clean_id(raw))
+            pool |= pools.get(source_id, set())
+        return pool
+
     return DraftAnswer(
         declined=structured.declined,
         sentences=[
             AnswerSentence(
                 _strip_inline_labels(s.text),
                 tuple(ids.get(_clean_id(i), _clean_id(i)) for i in s.source_ids),
-                section=_clean_section(s.section),
+                section=_clean_section(s.section, _cited_figures(s.source_ids)),
                 style=s.style,
             )
             for s in structured.sentences
@@ -452,7 +490,7 @@ class MistralAnswerer:
                 completion_tokens=tokens["completion_tokens"],
             )
         else:
-            draft = to_draft(parsed, usage, chunks, rules, tool_facts)
+            draft = to_draft(parsed, usage, chunks, rules, tool_facts, lang=lang)
         return replace(draft, model=self.model, prompt=prompt, prompt_version=PROMPT_VERSION)
 
 
@@ -539,5 +577,5 @@ class DeepSeekAnswerer:
                 completion_tokens=usage["output_tokens"],
             )
         else:
-            draft = to_draft(parsed, usage, chunks, rules, tool_facts)
+            draft = to_draft(parsed, usage, chunks, rules, tool_facts, lang=lang)
         return replace(draft, model=self.model, prompt=prompt, prompt_version=PROMPT_VERSION)

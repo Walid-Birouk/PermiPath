@@ -1369,6 +1369,44 @@ def test_group_blocks_renders_a_reused_heading_only_once() -> None:
     assert blocks[1]["items"] == [item("B.")]
 
 
+def test_group_blocks_keeps_an_unsectioned_run_out_of_a_demoted_heading_block() -> None:
+    from rag.graph import _group_blocks
+
+    def item(text: str) -> dict[str, Any]:
+        return {"text": text, "sources": [1]}
+
+    # Permit A reuses "Pièces justificatives" (second occurrence demoted to None); permit B
+    # arrives with section=None (its own heading was dropped, e.g. by the figure rule).
+    blocks = _group_blocks(
+        [
+            ("Pièces justificatives", "bullet", item("Passeport (permis A).")),
+            ("Pièces justificatives", "bullet", item("Justificatif de domicile (permis A).")),
+            (None, "bullet", item("Passeport (permis B).")),
+            (None, "bullet", item("Acte de naissance (permis B).")),
+        ]
+    )
+    # The second permit's unsectioned bullets start their own block instead of being
+    # absorbed into permit A's demoted block.
+    assert [b["heading"] for b in blocks] == ["Pièces justificatives", None, None]
+    assert [i["text"] for i in blocks[1]["items"]] == ["Justificatif de domicile (permis A)."]
+    assert [i["text"] for i in blocks[2]["items"]] == [
+        "Passeport (permis B).",
+        "Acte de naissance (permis B).",
+    ]
+    # Consecutive genuinely unsectioned items still merge into one block.
+    blocks = _group_blocks(
+        [
+            (None, "bullet", item("Un.")),
+            (None, "bullet", item("Deux.")),
+            ("Titre", "prose", item("Intro.")),
+            (None, "bullet", item("Trois.")),
+        ]
+    )
+    assert [b["heading"] for b in blocks] == [None, "Titre", None]
+    assert [i["text"] for i in blocks[0]["items"]] == ["Un.", "Deux."]
+    assert [i["text"] for i in blocks[2]["items"]] == ["Trois."]
+
+
 def test_answer_falls_back_when_primary_answerer_raises() -> None:
     class RaisingAnswerer:
         def answer(self, *args: Any, **kwargs: Any) -> DraftAnswer:
