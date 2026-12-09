@@ -229,17 +229,22 @@ def test_guardrails_refuse_before_any_model_call(
 
 
 def test_upstream_failure_returns_503_with_retry_after(
-    client: TestClient, logs: list[dict[str, Any]]
+    client: TestClient, logs: list[dict[str, Any]], caplog: pytest.LogCaptureFixture
 ) -> None:
     def failing_agent(_: dict[str, Any]) -> dict[str, Any]:
         raise RuntimeError("mistral timeout")
 
     client.app.dependency_overrides[get_agent] = lambda: failing_agent  # type: ignore[attr-defined]
-    response = client.post("/ask", json={"question": QUESTION})
+    with caplog.at_level("ERROR"):
+        response = client.post("/ask", json={"question": QUESTION})
     assert response.status_code == 503
     assert response.json() == {"detail": "upstream_unavailable"}
     assert response.headers["retry-after"] == "30"
     assert len(logs) == 1 and logs[0]["outcome"] == "error"
+    # The error log line carries only the exception class — never the question text or the
+    # upstream detail (AGENTS.md, rule 5).
+    assert "Zorglub" not in caplog.text
+    assert "mistral timeout" not in caplog.text
 
 
 def test_guard_and_query_log_share_the_api_engine(monkeypatch: pytest.MonkeyPatch) -> None:

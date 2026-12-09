@@ -51,15 +51,9 @@ def test_brand_api_keys_reject_malformed_entries(value: str) -> None:
 
 
 # -------------------------------------------------------------------------------------------
-# CORS_ORIGINS: comma-separated origins for multiple frontends
+# CORS_ORIGINS: comma-separated origins for multiple frontends (parsing covered in
+# `test_config.py::test_cors_origins_accept_json_or_plain_urls`)
 # -------------------------------------------------------------------------------------------
-
-
-def test_cors_origins_parse_comma_separated_urls() -> None:
-    parsed = settings(
-        CORS_ORIGINS="https://acme.app/, https://inrocks.app ,https://permipath.app"
-    ).cors_origins
-    assert parsed == ["https://acme.app", "https://inrocks.app", "https://permipath.app"]
 
 
 def test_cors_accepts_a_second_frontend_origin(monkeypatch: pytest.MonkeyPatch) -> None:

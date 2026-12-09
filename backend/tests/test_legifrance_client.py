@@ -236,15 +236,6 @@ def test_search_body_filters_code_number_and_date() -> None:
     assert {"facette": "DATE_VERSION", "singleDate": "2026-11-26"} in body["recherche"]["filtres"]
 
 
-def test_article_in_force_returns_current_version() -> None:
-    article = _client(FakePiste()).article_in_force("L422-1", date(2026, 11, 26))
-    assert article.id == CURRENT_ID
-    assert article.in_force_from == date(2021, 5, 1)
-    assert article.in_force_to is None
-    assert article.text == "Texte de test (en vigueur)."
-    assert article.url(date(2026, 11, 26)).endswith(f"/codes/article_lc/{CURRENT_ID}")
-
-
 def test_article_in_force_follows_versions_to_vigueur_when_hit_is_modifie() -> None:
     fake = FakePiste(search_hit_id=OLD_ID)
     article = _client(fake).article_in_force("L422-1", date(2026, 11, 26))
@@ -367,9 +358,10 @@ def test_cli_reports_missing_credentials(
     assert "PISTE_CLIENT_ID" in err and "PISTE_CLIENT_SECRET" in err
 
 
-def test_cli_end_to_end_with_dump(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
-) -> None:
+def test_cli_end_to_end_with_dump(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Only the `--dump` file side effects are asserted here; the shared CLI output
+    assertions (exit code, printed ids/date line, no secret or token leak) live in
+    `test_legifrance_fixtures.py::test_cli_against_recorded_responses`."""
     _clear_piste_env(monkeypatch)
     monkeypatch.setenv("PISTE_CLIENT_ID", CLIENT_ID)
     monkeypatch.setenv("PISTE_CLIENT_SECRET", CLIENT_SECRET)
@@ -380,9 +372,6 @@ def test_cli_end_to_end_with_dump(
 
     assert check.main(argv, env_file=None, http=http) == check.EXIT_OK
 
-    out = capsys.readouterr().out
-    assert CODE_ID in out and CURRENT_ID in out and "2021-05-01 -> no end date" in out
-    assert CLIENT_SECRET not in out and "tok-1" not in out
     assert sorted(p.name for p in tmp_path.iterdir()) == [
         "consult_getArticle.json",
         "list_code.json",

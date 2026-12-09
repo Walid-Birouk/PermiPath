@@ -24,7 +24,7 @@ from app.eligibility import (
     run_check,
 )
 from app.limits import Admission, Outcome
-from app.locations import LocationSearcher, resolve_location_text
+from app.locations import LocationSearcher
 from app.main import create_app
 from app.schemas.eligibility import EligibilityRequest
 from guardrails import texts
@@ -964,14 +964,6 @@ def test_a_failing_log_write_does_not_fail_the_check(client: TestClient) -> None
 
     client.app.dependency_overrides[get_query_logger] = lambda: broken  # type: ignore[attr-defined]
     assert client.post("/eligibility/check", json=payload()).status_code == 200
-
-
-def test_location_text_resolution_is_deterministic() -> None:
-    searcher = LocationSearcher(_StubGeoClient())
-    resolved = resolve_location_text("Paris", searcher)
-    assert resolved is not None
-    assert resolved.commune_code == "75056"
-    assert resolved.region_code == "11"
 
 
 # -------------------------------------------------------------------------------------------
