@@ -191,6 +191,10 @@ export function AskClient({ statusSlot }: AskClientProps) {
   const [authMode, setAuthMode] = useState<AuthMode>("login");
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [quota, setQuota] = useState<QuotaState | null>(null);
+  // True while the composer textarea is focused: the landing-only footer lines
+  // hide on small/short viewports then, so the mobile keyboard does not lift
+  // them up with the input.
+  const [composerFocused, setComposerFocused] = useState(false);
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const threadEndRef = useRef<HTMLDivElement | null>(null);
@@ -831,10 +835,12 @@ export function AskClient({ statusSlot }: AskClientProps) {
             }}
             onKeyDown={handleKeyDown}
             onFocus={(e) => {
+              setComposerFocused(true);
               // Fallback for browsers where the shell did not resize with the
               // keyboard: make sure the input itself is on screen immediately.
               e.currentTarget.scrollIntoView({ block: "nearest" });
             }}
+            onBlur={() => setComposerFocused(false)}
             placeholder={isHero ? t.questionPlaceholder : t.followUpPlaceholder}
             disabled={isBusy}
             aria-label={isHero ? t.questionPlaceholder : t.followUpPlaceholder}
@@ -1305,7 +1311,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
             </main>
 
             {/* Bottom-docked composer on the empty state too (Gemini-style) */}
-            <div className="relative z-20 shrink-0 px-4 pt-2 pb-3 sm:px-6">
+            <div className="relative z-20 shrink-0 px-4 pt-2 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] sm:px-6 sm:pb-3">
               <div
                 className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-background via-background/85 to-transparent"
                 aria-hidden="true"
@@ -1313,10 +1319,25 @@ export function AskClient({ statusSlot }: AskClientProps) {
               <div className="relative mx-auto flex w-full max-w-3xl flex-col gap-1.5">
                 {quotaPill}
                 {renderComposer("hero")}
-                <p className="text-center text-[11px] text-[#5F6368] dark:text-zinc-500">
+                {/* Landing-only notices (AGENTS.md rules 5 & 7): the 30-day
+                    retention notice and the Licence Ouverte 2.0 attribution stay
+                    attached under the composer on the empty state. While the
+                    landing textarea is focused they hide on small screens and on
+                    very short viewports (mobile keyboard open) so the keyboard
+                    does not lift them up; desktop and unfocused mobile keep
+                    them visible. */}
+                <p
+                  className={`text-center text-[11px] text-[#5F6368] dark:text-zinc-500 ${
+                    composerFocused ? "max-sm:hidden [@media(max-height:520px)]:hidden" : ""
+                  }`}
+                >
                   {t.privacyNotice}
                 </p>
-                <p className="text-center text-[11px] text-[#5F6368] dark:text-zinc-500">
+                <p
+                  className={`text-center text-[11px] text-[#5F6368] dark:text-zinc-500 ${
+                    composerFocused ? "max-sm:hidden [@media(max-height:520px)]:hidden" : ""
+                  }`}
+                >
                   {t.licenceFooter}
                 </p>
               </div>
@@ -1351,8 +1372,11 @@ export function AskClient({ statusSlot }: AskClientProps) {
             </main>
 
             {/* Bottom-docked composer (Gemini-style): a compact centered bar,
-                not a full-width strip */}
-            <div className="relative z-20 shrink-0 px-4 pt-2 pb-3 sm:px-6">
+                not a full-width strip. Kept minimal (quota pill + input + send)
+                so the reading/scrolling window stays as tall as possible; the
+                retention and licence notices live on the landing view only.
+                Compact bottom padding folds in the mobile safe-area inset. */}
+            <div className="relative z-20 shrink-0 px-4 pt-2 pb-[calc(env(safe-area-inset-bottom)+0.5rem)] sm:px-6 sm:pb-3">
               <div
                 className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-background via-background/85 to-transparent"
                 aria-hidden="true"
@@ -1360,12 +1384,6 @@ export function AskClient({ statusSlot }: AskClientProps) {
               <div className="relative mx-auto flex w-full max-w-3xl flex-col gap-1.5">
                 {quotaPill}
                 {renderComposer("docked")}
-                <p className="text-center text-[11px] text-[#5F6368] dark:text-zinc-500">
-                  {t.privacyNotice}
-                </p>
-                <p className="text-center text-[11px] text-[#5F6368] dark:text-zinc-500">
-                  {t.licenceFooter}
-                </p>
               </div>
             </div>
           </>
