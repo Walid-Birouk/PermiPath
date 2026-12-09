@@ -142,13 +142,18 @@ def test_diversify_caps_chunks_per_source_and_backfills_if_needed() -> None:
 
     flood = [chunk("F2728", i) for i in range(6)] + [chunk("F2229", 0), chunk("F16922", 0)]
     result = diversify(flood, limit=6, max_per_source=4)
+    # Fact sheets are capped at MAX_PER_FACT_SHEET (2), lower than the default cap: the rest of
+    # the limit backfills from the overflow.
+    from rag.search import MAX_PER_FACT_SHEET
+
+    assert MAX_PER_FACT_SHEET == 2
     assert [c.id for c in result] == [
         "fact_sheet:F2728:0",
         "fact_sheet:F2728:1",
-        "fact_sheet:F2728:2",
-        "fact_sheet:F2728:3",
         "fact_sheet:F2229:0",
         "fact_sheet:F16922:0",
+        "fact_sheet:F2728:2",
+        "fact_sheet:F2728:3",
     ]
     # Backfills from overflow when fewer than `limit` chunks pass the cap.
     only_one_source = [chunk("F2728", i) for i in range(6)]
@@ -521,7 +526,7 @@ def test_search_caps_treaty_provisions_in_the_final_pool() -> None:
     assert sum(c.source_type == "treaty" for c in result.chunks) == MAX_PER_TREATY
 
 
-def test_search_applies_max_per_source_four_in_the_final_pool() -> None:
+def test_search_caps_large_fact_sheets_lower_in_the_final_pool() -> None:
     def flood(source_id: str, count: int) -> list[RetrievedChunk]:
         return [
             RetrievedChunk(
@@ -541,7 +546,9 @@ def test_search_applies_max_per_source_four_in_the_final_pool() -> None:
         ]
 
     # A large fact sheet (F2728) floods the ranking; with enough other sources available the
-    # per-source cap keeps at most MAX_PER_SOURCE of its chunks in the final pool.
+    # source-type-aware cap keeps at most MAX_PER_FACT_SHEET of its chunks in the final pool.
+    from rag.search import MAX_PER_FACT_SHEET
+
     pool = [*flood("F2728", 6), *[_sheet_chunk(f"F{i}") for i in range(10)]]
     retriever = _SearchRetriever(pool)
     result = search(
@@ -551,8 +558,9 @@ def test_search_applies_max_per_source_four_in_the_final_pool() -> None:
         on=date(2026, 12, 6),
     )
     per_source = [c for c in result.chunks if c.source_id == "F2728"]
-    assert len(per_source) == MAX_PER_SOURCE
-    assert MAX_PER_SOURCE == 4
+    assert len(per_source) == MAX_PER_FACT_SHEET
+    assert MAX_PER_FACT_SHEET == 2
+    assert MAX_PER_SOURCE == 4  # legal texts (treaty/law/case_law) keep the default cap
 
 
 def test_decision_exclusivity_is_data_driven_from_the_regime() -> None:
