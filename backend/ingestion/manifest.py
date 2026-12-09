@@ -1,5 +1,5 @@
 """`sources/manifest.yaml`: the list of indexed sources and their metadata, reviewed by the
-maintainer before embedding (PLAN.md, build step 2)."""
+maintainer before embedding."""
 
 from datetime import date
 from pathlib import Path

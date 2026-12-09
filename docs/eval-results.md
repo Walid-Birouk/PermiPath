@@ -20,7 +20,9 @@ plus the golden v1 agent run as a labelled reference).
 
 History note: the 2026-11-27..29 step-3..step-6 experiment reports (`evals/results/step-*`) and
 their comparison sections were removed on 2026-12-06 (D-032) as stale — recover from git history
-if needed.
+if needed. The 2026-12-06 retrieval reports (`2026-12-06-vector.json`,
+`2026-12-06-hybrid-precedence.json`, `2026-12-06-v2-hybrid-precedence.json`) were removed from
+`evals/results/current/` the same way; only the two agent-judge reports remain tracked.
 
 ### Wave 1 expansion baseline on PROD corpus + `tension_jobs` (2026-12-03)
 
@@ -29,7 +31,7 @@ expanded Service-Public sheets (`ENABLED_TOPICS`), consolidated 1968 Algerian / 
 1987 Moroccan treaties, 2026 SMIC/rules, and populated `tension_jobs` table (1,300 rows from
 *Arrêté du 21 mai 2025*, NOR `TSSD2508346A`), plus fixes to English thousands-comma citation
 parsing (`rag/citations.py`), `lookup_local_office` `ToolFact` projection (`rag/graph.py`),
-MESR diploma dataset ID (`tools/diploma.py`), and prompt-injection patterns (`guardrails/injection.py`).
+MESR diploma dataset ID (`tools/diploma.py`, since retired — D-036), and prompt-injection patterns (`guardrails/injection.py`).
 
 #### Retrieval (`hybrid-precedence`)
 
@@ -73,7 +75,8 @@ Golden set v1 (33 verified items; 25 scored on `hybrid-precedence`, 32 items / 2
 earlier `vector` run, 7 precedence items), 1,315-chunk production corpus (845 fact sheets, 416
 law articles, 49 treaty chunks, 5 case-law chunks), 53 verified rules. Reports:
 `evals/results/current/2026-12-06-vector.json`, `2026-12-06-hybrid-precedence.json`,
-`2026-12-06-agent-deepseek-flash-judge.json` (v1) and `2026-12-06-v2-hybrid-precedence.json`,
+`2026-12-06-agent-deepseek-flash-judge.json` (v1) and `2026-12-06-v2-hybrid-precedence.json`
+(archived in git history; only the two agent-judge reports remain tracked),
 `2026-12-06-v2-agent-judge.json` (v2), exported to `frontend/src/app/metrics/data.json` for
 `/metrics`.
 
@@ -121,7 +124,7 @@ p50 dropped from 5,369 ms to 4,904.4 ms. `POST /ask` defaults to `mistral-medium
 Scope unlock `ENABLED_TOPICS=naturalisation,family_reunification,other_permit` is now wired into
 the eval harness (`evals.agent --enabled-topics`, nightly `ENABLED_TOPICS` env) and pinned by
 `test_scope.py` (50/50 items route as expected). Retrieval run:
-`evals/results/current/2026-12-06-v2-hybrid-precedence.json` (50 items, 42 scored, 12 precedence).
+`evals/results/current/2026-12-06-v2-hybrid-precedence.json` (archived in git history; 50 items, 42 scored, 12 precedence).
 
 | Metric | golden_v2 (this run) |
 |---|---|

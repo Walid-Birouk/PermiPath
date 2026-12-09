@@ -1,4 +1,4 @@
-"""Tests for `POST /eligibility/check` (Phase 3, D-030).
+"""Tests for `POST /eligibility/check` (D-030).
 
 All chunk texts, tool figures and office data are made up (AGENTS.md, rule 6: test fixtures use
 obviously fake values); the response never states a figure that is not in a cited fake source.

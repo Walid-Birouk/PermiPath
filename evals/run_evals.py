@@ -4,15 +4,15 @@
         [--depth 20] [--include-drafts] [--out reports/YYYY-MM-DD-vector.json]
     uv run --project backend --group baseline python -m evals.run_evals --pipeline baseline-sp
 
-Pipelines: `vector` (the index of build step 2, `evals.retrievers`), `baseline-sp` (the
+Pipelines: `vector` (the D-013 embedding index, `evals.retrievers`), `baseline-sp` (the
 pre-vectorised service-public dataset, `evals.baseline`; run `python -m evals.baseline fetch`
 first) and `bge-m3-index` (the index's chunks embedded locally with bge-m3,
 `evals.model_comparison`; the last two need `--group baseline`).
 
-Scope (build step 3): retrieval only. Items expecting an answer and listing `must_cite` are
+Scope: retrieval only. Items expecting an answer and listing `must_cite` are
 scored for source recall@k, reciprocal rank and, when `winning_source` is set, whether the
 governing source wins. Every item records its top similarity score, the reference data for the
-abstain threshold of build step 4. Answer-level metrics (correctness, faithfulness, citation
+abstain threshold. Answer-level metrics (correctness, faithfulness, citation
 accuracy, refusal/abstain accuracy) need generated answers and are listed as not measured.
 
 Only verified items run unless `--include-drafts` is given; draft results are flagged in the
@@ -57,7 +57,7 @@ NOT_MEASURED = (
     "citation_accuracy",
     "refusal_abstain_accuracy",
 )
-"""Need generated answers (build step 4)."""
+"""Need generated answers."""
 
 EXIT_OK, EXIT_RUN_ERROR, EXIT_CONFIG_ERROR = 0, 1, 2
 

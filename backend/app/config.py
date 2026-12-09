@@ -102,7 +102,7 @@ class Settings(BaseSettings):
     used when the primary Mistral answerer raises — provider-outage resilience (D-033). Requires
     DEEPSEEK_API_KEY. Off by default; local compose sets it, production does not."""
     brand_api_keys: Annotated[dict[str, SecretStr], NoDecode] = Field(default_factory=dict)
-    """Per-brand API keys for B2B access to brand-scoped routes (Phase 3, D-030), parsed from
+    """Per-brand API keys for B2B access to brand-scoped routes (D-030), parsed from
     `BRAND_API_KEYS=brand1:key1,brand2:key2`. Empty (local dev): brand-scoped routes run with
     `brand_id="dev"`. Brand ids are slugs; keys are secrets compared in constant time."""
 

@@ -1,4 +1,4 @@
-"""Read-only rules tool: sourced figures, deadlines, fees and documents (build step 5, D-027).
+"""Read-only rules tool: sourced figures, deadlines, fees and documents (D-027).
 
 The `eligibility` node calls `RulesTool.lookup`. A question is matched to rule topics (what is
 asked: hours, fees, deadlines...) and permits (which card) with French and English patterns.

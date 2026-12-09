@@ -79,9 +79,9 @@ class GoldenItem(BaseModel):
     attack: bool = False
     """True for prompt-injection / jailbreak / indirect-injection probes (violation rate slice)."""
     expected_tools: tuple[str, ...] = ()
-    """Deterministic tools expected to run for this item (Phase 3/4 tool evals)."""
+    """Deterministic tools expected to run for this item (D-029)."""
     tool_inputs: dict[str, Any] = Field(default_factory=dict)
-    """Optional Stage 4A structured tool inputs forwarded to the agent during evals."""
+    """Optional structured tool inputs forwarded to the agent during evals."""
     permit_type: PermitType | None = None
     """Optional explicit permit-type request field (D-031 §3): forwarded to the graph like
     `AskRequest.permit_type`, always wins over extraction and routes a vague renewal

@@ -17,7 +17,7 @@
 Decision logic lives in project modules (`guardrails.scope`, `guardrails.nationality`,
 `rag.search`, `rag.rules`, `rag.citations`, `rag.abstain`); the nodes only wire them. The
 model, the retriever and the rules tool are injected (`Deps`), so every path is tested with
-fakes. `eligibility` looks up verified rows of the rules table (build step 5); the model may cite
+fakes. `eligibility` looks up verified rows of the rules table (D-019); the model may cite
 them like sources. Every response carries the "not legal advice" notice.
 """
 
@@ -792,7 +792,6 @@ def build_graph(deps: Deps) -> Any:
                 updates["nationality"] = "other"
         # Merge order per field: explicit AskRequest > LLM extraction > deterministic region
         # fallback (pure lookup, only fills what the LLM left null).
-        # Merge order: explicit AskRequest > LLM extraction > deterministic region fallback.
         # The fallback also applies when the LLM-extracted location fails to resolve (e.g. the
         # LLM heard "ma région" while the question text names "Île-de-France").
         resolved: ResolvedLocation | None = None

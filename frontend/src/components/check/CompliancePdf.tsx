@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Client-side article-cited PDF compliance summary (Phase 4).
+ * Client-side article-cited PDF compliance summary (D-030).
  *
  * This module is only ever loaded via `next/dynamic(..., { ssr: false })` from
  * `ResultView`, so `@react-pdf/renderer` stays out of the server bundle and out of

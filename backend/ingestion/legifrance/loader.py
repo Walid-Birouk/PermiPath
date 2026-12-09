@@ -1,5 +1,5 @@
 """Légifrance article version -> chunk drafts. One article = one chunk; an article longer than
-the chunk limit is split into consecutive chunks that keep the article id (AGENTS.md, PLAN.md)."""
+the chunk limit is split into consecutive chunks that keep the article id (AGENTS.md)."""
 
 from datetime import date
 

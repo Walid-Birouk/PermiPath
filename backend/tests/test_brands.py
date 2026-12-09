@@ -1,4 +1,4 @@
-"""Tests for the multi-brand surface (Phase 3, D-030): `BRAND_API_KEYS` parsing, `X-API-Key`
+"""Tests for the multi-brand surface (D-030): `BRAND_API_KEYS` parsing, `X-API-Key`
 auth on `POST /eligibility/check`, comma-separated `CORS_ORIGINS` for multi-frontend support,
 and `(brand, client IP)` rate-limit scoping so B2B and B2C traffic never collide.
 """

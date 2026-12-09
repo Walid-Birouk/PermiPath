@@ -1,4 +1,4 @@
-# Nightly source refresh and retrieval smoke evaluation (build step 6).
+# Nightly source refresh and retrieval smoke evaluation.
 #
 # Runs daily at 03:00 UTC (after DILA's daily Service-Public XML update) when the repository
 # variable NIGHTLY_ENABLED is set to "true", or on manual workflow_dispatch.
