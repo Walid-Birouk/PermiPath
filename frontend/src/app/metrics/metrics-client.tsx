@@ -134,11 +134,22 @@ const COPY = {
     title: "Qualité vérifiée & coûts réels",
     subtitle:
       "Fidélité article par article, préséance des accords bilatéraux DZ/TN/MA, coûts réels d’exécution (API Mistral UE, answer.md).",
-    kpiFaithfulness: "Fidélité vérifiée",
+    kpiBehaviour: "Réponses au bon comportement",
+    kpiBehaviourHint: (items: number) => `${items} questions vérifiées · golden_v3`,
+    kpiBehaviourInfo:
+      "Sur les questions vérifiées (golden_v3), part où le comportement attendu est obtenu : répondre, refuser, orienter ou s’abstenir. Agent deepseek-flash + triage Jev, run du 2026-12-09.",
+    kpiFaithfulness: "Fidélité des phrases",
     kpiFaithfulnessHint: (sup: number, tot: number, judge: string) =>
       `${sup}/${tot} phrases validées (juge ${judge})`,
-    kpiPrecedence: "Source gagnante (préséance)",
-    kpiRecall: "Rappel officiel @10",
+    kpiFaithfulnessInfo:
+      "Chaque phrase affichée est contrôlée par un juge distinct du modèle de production, face à l’extrait officiel cité. golden_v3, run du 2026-12-09.",
+    kpiPrecedence: "Bonne source classée n°1",
+    kpiPrecedenceInfo:
+      "Part des questions où la source qui prime (accord bilatéral compétent, sinon fiche officielle) arrive première de la recherche hybride (BM25 + vecteur + préséance). golden_v3, run du 2026-12-09.",
+    kpiRecall: "Source officielle retrouvée",
+    kpiRecallInfo:
+      "Part des questions où la bonne source officielle figure dans les 10 extraits retenus (rappel @10), avant génération. golden_v3, run du 2026-12-09.",
+    kpiRunNote: "golden_v3 · run 2026-12-09",
     kpiUnitCost: "Coût moyen / question",
     kpiUnitCostLive: (cap: number, rem: number | null) =>
       rem !== null
@@ -214,11 +225,22 @@ const COPY = {
     title: "Verified quality & real running costs",
     subtitle:
       "Article-level faithfulness, DZ/TN/MA bilateral-agreement precedence, real running costs (Mistral EU API, answer.md).",
-    kpiFaithfulness: "Verified faithfulness",
+    kpiBehaviour: "Correct behaviour",
+    kpiBehaviourHint: (items: number) => `${items} verified questions · golden_v3`,
+    kpiBehaviourInfo:
+      "Across the verified questions (golden_v3), the share where the expected behaviour is produced: answer, refuse, orient or abstain. deepseek-flash agent + Jev triage, 2026-12-09 run.",
+    kpiFaithfulness: "Sentence faithfulness",
     kpiFaithfulnessHint: (sup: number, tot: number, judge: string) =>
       `${sup}/${tot} sentences verified (${judge} judge)`,
-    kpiPrecedence: "Right source wins (precedence)",
-    kpiRecall: "Official source recall @10",
+    kpiFaithfulnessInfo:
+      "Every shown sentence is checked by a judge separate from the production model against the official excerpt it cites. golden_v3, 2026-12-09 run.",
+    kpiPrecedence: "Right source ranked first",
+    kpiPrecedenceInfo:
+      "Share of questions where the source that must govern (competent bilateral treaty, else the official fact sheet) ranks first in hybrid retrieval (BM25 + vector + precedence). golden_v3, 2026-12-09 run.",
+    kpiRecall: "Official source retrieved",
+    kpiRecallInfo:
+      "Share of questions where the right official source appears among the 10 kept chunks (recall@10), before any generation. golden_v3, 2026-12-09 run.",
+    kpiRunNote: "golden_v3 · 2026-12-09 run",
     kpiUnitCost: "Avg cost / question",
     kpiUnitCostLive: (cap: number, rem: number | null) =>
       rem !== null
@@ -298,6 +320,26 @@ function pct(value: number | null): string {
 // server (Node ICU default) and in the browser, which breaks hydration (6,081 vs 6.081).
 function fmtInt(value: number, lang: Lang): string {
   return value.toLocaleString(lang === "fr" ? "fr-FR" : "en-US");
+}
+
+// Pure-CSS hover/focus tooltip (no JS state, SSR-safe): the "i" badge reveals a short
+// explanation card on hover, so KPI labels stay plain and the detail is one glance away.
+function Info({ text }: { text: string }) {
+  return (
+    <span className="group relative inline-flex shrink-0">
+      <span
+        tabIndex={0}
+        role="note"
+        aria-label={text}
+        className="flex h-3.5 w-3.5 cursor-help items-center justify-center rounded-full border border-slate-400/70 text-[9px] leading-none text-slate-500 outline-none focus-visible:border-slate-600 dark:border-zinc-600 dark:text-zinc-400"
+      >
+        i
+      </span>
+      <span className="pointer-events-none absolute left-1/2 top-full z-20 mt-1.5 w-60 -translate-x-1/2 rounded-lg border border-slate-300 bg-white p-2.5 text-[11px] leading-snug text-slate-700 opacity-0 shadow-lg transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300">
+        {text}
+      </span>
+    </span>
+  );
 }
 
 function fmtMs(ms: number | null): string {
@@ -552,11 +594,25 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
           </p>
         </header>
 
-        {/* 4 Value KPI Cards */}
-        <section className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+        {/* Performance at a glance: 4 quality KPIs + cost, hover the ⓘ for what each measures */}
+        <section className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-5">
           <div className="flex flex-col justify-between gap-2 rounded-2xl border border-slate-300 bg-white p-5 shadow-xs dark:border-zinc-800 dark:bg-zinc-900/70">
-            <span className="text-xs font-medium text-slate-700 dark:text-zinc-400">
+            <span className="flex items-center gap-1 text-xs font-medium text-slate-700 dark:text-zinc-400">
+              {t.kpiBehaviour}
+              <Info text={t.kpiBehaviourInfo} />
+            </span>
+            <span className="font-mono text-3xl font-semibold tracking-tight text-slate-950 dark:text-zinc-50">
+              {pct(prodAgent.behaviour_accuracy)}
+            </span>
+            <span className="text-xs leading-snug text-emerald-700 dark:text-emerald-400">
+              {t.kpiBehaviourHint(data.golden_set.verified_items)}
+            </span>
+          </div>
+
+          <div className="flex flex-col justify-between gap-2 rounded-2xl border border-slate-300 bg-white p-5 shadow-xs dark:border-zinc-800 dark:bg-zinc-900/70">
+            <span className="flex items-center gap-1 text-xs font-medium text-slate-700 dark:text-zinc-400">
               {t.kpiFaithfulness}
+              <Info text={t.kpiFaithfulnessInfo} />
             </span>
             <span className="font-mono text-3xl font-semibold tracking-tight text-slate-950 dark:text-zinc-50">
               {pct(prodAgent.faithfulness)}
@@ -571,25 +627,33 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
           </div>
 
           <div className="flex flex-col justify-between gap-2 rounded-2xl border border-slate-300 bg-white p-5 shadow-xs dark:border-zinc-800 dark:bg-zinc-900/70">
-            <span className="text-xs font-medium text-slate-700 dark:text-zinc-400">
+            <span className="flex items-center gap-1 text-xs font-medium text-slate-700 dark:text-zinc-400">
               {t.kpiPrecedence}
+              <Info text={t.kpiPrecedenceInfo} />
             </span>
             <span className="font-mono text-3xl font-semibold tracking-tight text-slate-950 dark:text-zinc-50">
               {pct(prodRet.right_source_wins)}
             </span>
+            <span className="text-xs leading-snug text-slate-500 dark:text-zinc-500">
+              {t.kpiRunNote}
+            </span>
           </div>
 
           <div className="flex flex-col justify-between gap-2 rounded-2xl border border-slate-300 bg-white p-5 shadow-xs dark:border-zinc-800 dark:bg-zinc-900/70">
-            <span className="text-xs font-medium text-slate-700 dark:text-zinc-400">
+            <span className="flex items-center gap-1 text-xs font-medium text-slate-700 dark:text-zinc-400">
               {t.kpiRecall}
+              <Info text={t.kpiRecallInfo} />
             </span>
             <span className="font-mono text-3xl font-semibold tracking-tight text-slate-950 dark:text-zinc-50">
               {pct(prodRet.recall_at_10)}
             </span>
+            <span className="text-xs leading-snug text-slate-500 dark:text-zinc-500">
+              {t.kpiRunNote}
+            </span>
           </div>
 
           <div className="flex flex-col justify-between gap-2 rounded-2xl border border-blue-200/90 bg-blue-50/40 p-5 shadow-xs dark:border-blue-900/70 dark:bg-blue-950/25">
-            <span className="text-xs font-medium text-blue-700 dark:text-blue-300">
+            <span className="flex items-center gap-1 text-xs font-medium text-blue-700 dark:text-blue-300">
               {t.kpiUnitCost}
             </span>
             <span className="font-mono text-3xl font-semibold tracking-tight text-slate-950 dark:text-zinc-50">
