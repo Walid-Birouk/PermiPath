@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 import httpx2
 import pytest
 
+from db.models import Chunk
 from ingestion.chunker import MAX_CHUNK_CHARS
 from rag.answer import (
     ANSWER_MODEL,
@@ -102,6 +103,44 @@ def test_unindexed_agreement_decision_gets_no_prompt_caveat() -> None:
     # A general decision without an unindexed agreement gets no caveat either.
     plain = render_prompt("Q ?", "en", [CHUNK], PrecedenceDecision("general", None))
     assert "bilateral agreement exists" not in plain
+
+
+def test_search_context_stays_index_only_and_never_reaches_the_prompt() -> None:
+    # D-038: `search_context` feeds only the DB `tsv` (BM25) and the chunk embedding; the
+    # generation prompt gets clean title + raw chunk text. `RetrievedChunk` does not even
+    # carry the field, so a DB row's context cannot leak into the prompt.
+    assert "search_context" not in RetrievedChunk.__dataclass_fields__
+    row = Chunk(
+        id="fact_sheet:F1:0",
+        source_type="fact_sheet",
+        source_id="F1",
+        chunk_index=0,
+        title="Titre",
+        url="https://example.test/F1",
+        text="Texte brut SENTINEL_RAW.",
+        lang="fr",
+        journey_stages=["arriving"],
+        fetched_at=datetime(2026, 1, 1, tzinfo=UTC),
+        content_hash="abc",
+        search_context="SYNTHETIC_CONTEXT_PREFIX_SENTINEL",
+    )
+    # Map the DB row the way `HybridRetriever.retrieve` does: raw `text` column, never `tsv`.
+    chunk = RetrievedChunk(
+        id=row.id,
+        source_type=row.source_type,
+        source_id=row.source_id,
+        title=row.title,
+        url=row.url,
+        text=row.text,
+        nationality_scope=row.nationality_scope,
+        authority=row.authority,
+        score=0.5,
+        lexical_rank=1,
+        vector_rank=1,
+    )
+    prompt = render_prompt("Q ?", "en", [chunk], PrecedenceDecision("general", None))
+    assert "SENTINEL_RAW" in prompt
+    assert "SYNTHETIC_CONTEXT_PREFIX_SENTINEL" not in prompt
 
 
 def test_procedure_question_without_regime_gets_the_general_instruction() -> None:

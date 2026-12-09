@@ -251,6 +251,9 @@ def render_messages(
         )
         .strip()
     )
+    # Clean `title + raw text` only: the synthetic `search_context` prefix is index-only
+    # (BM25 `tsv` + embeddings, D-038) and must never reach the generation prompt —
+    # `RetrievedChunk` does not carry the field at all.
     sources = "\n\n".join(
         f"{label(i)} {_escape_xml(c.title)}\n{_escape_xml(c.text[:EXCERPT_CHARS])}"
         for i, c in enumerate(chunks)
