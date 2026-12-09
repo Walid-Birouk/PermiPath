@@ -91,7 +91,7 @@
       "eval_only": false,
       "model": "deepseek-flash",
       "prompt": "answer",
-      "judge_model": "deepseek-flash",
+      "judge_model": "Mistral Large 4",
       "items": 56,
       "prompt_tokens": 340512,
       "completion_tokens": 209689,
