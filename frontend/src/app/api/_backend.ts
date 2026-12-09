@@ -6,6 +6,7 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 
+import { supabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 
 /** Resolve a backend path against BACKEND_URL (or API_URL, default local dev). */
@@ -15,12 +16,14 @@ export function backendEndpoint(path: string): URL {
 }
 
 /** The Supabase session's access token, read from the SSR cookies; null when signed out or
- * when the Supabase env vars are unset (local dev without a project → anonymous).
+ * when the Supabase env vars are unset or malformed (local dev without a project, or a bad
+ * value on the host → anonymous; supabase-js would throw on an invalid URL, so the check
+ * goes through supabaseConfig()).
  * `getUser()` validates the token with the Auth server first (and refreshes it via the
  * proxy-written cookies), so an expired/revoked session degrades to anonymous here instead
  * of forwarding a dead token. */
 export async function sessionAccessToken(): Promise<string | null> {
-  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY) {
+  if (!supabaseConfig()) {
     return null;
   }
   const supabase = await createClient();

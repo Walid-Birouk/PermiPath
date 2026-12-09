@@ -49,6 +49,7 @@ import { ModelSwitcher } from "../components/model-switcher";
 import { SourcesPill } from "../components/sources-pill";
 import { Select } from "../components/ui/select";
 import { createClient } from "../lib/supabase/client";
+import { supabaseConfig } from "../lib/supabase/config";
 
 // Fallback union of the backend catalog ids (`GET /models`): used to validate a
 // persisted model before the catalog arrives. The actual default comes from the
@@ -62,11 +63,10 @@ interface ModelsCatalog {
 
 const STORAGE_KEY = "permipath:session:v1";
 
-/** True when the Supabase project env vars are set (build-time inlined NEXT_PUBLIC_*): without
- * them there is no account UI and every request stays anonymous. */
-const SUPABASE_CONFIGURED = Boolean(
-  process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
-);
+/** True when the Supabase project env vars are set and valid (build-time inlined
+ * NEXT_PUBLIC_*): without them there is no account UI and every request stays anonymous.
+ * A malformed URL counts as not configured — supabase-js would throw on client creation. */
+const SUPABASE_CONFIGURED = supabaseConfig() !== null;
 
 interface PersistedSession {
   lang: Lang;

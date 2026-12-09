@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient as createAdminClient } from "@supabase/supabase-js";
 
+import { supabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 
 /**
@@ -17,16 +18,13 @@ import { createClient } from "@/lib/supabase/server";
  */
 
 export async function GET() {
-  const deletionAvailable = Boolean(
-    process.env.NEXT_PUBLIC_SUPABASE_URL &&
-      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY &&
-      process.env.SUPABASE_SERVICE_ROLE_KEY,
-  );
+  const deletionAvailable = Boolean(supabaseConfig() && process.env.SUPABASE_SERVICE_ROLE_KEY);
   return NextResponse.json({ deletion_available: deletionAvailable });
 }
 
 export async function DELETE() {
-  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY) {
+  const config = supabaseConfig();
+  if (!config) {
     return NextResponse.json({ detail: "auth_not_configured" }, { status: 401 });
   }
   // Verify the caller from the SSR session cookies (same seam as the /api/ask proxy).
@@ -42,7 +40,7 @@ export async function DELETE() {
   if (!serviceRoleKey) {
     return NextResponse.json({ detail: "account_deletion_not_configured" }, { status: 501 });
   }
-  const admin = createAdminClient(process.env.NEXT_PUBLIC_SUPABASE_URL, serviceRoleKey, {
+  const admin = createAdminClient(config.url, serviceRoleKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
   const { error: deleteError } = await admin.auth.admin.deleteUser(user.id);
