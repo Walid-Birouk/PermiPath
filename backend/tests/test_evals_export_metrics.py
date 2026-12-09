@@ -37,26 +37,26 @@ def test_export_metrics_builds_valid_snapshot_from_archived_reports() -> None:
     assert corpus["v2_verified_items"] == sum(1 for i in v2.items if i.verified)
     assert corpus["v3_verified_items"] == sum(1 for i in v3.items if i.verified)
 
-    # Retrieval: the production hybrid run on the live golden_v2 set.
+    # Retrieval: the production hybrid run on the live golden_v3 set.
     assert len(snapshot["retrieval"]) == 1
     ret = snapshot["retrieval"][0]
     assert ret["production"] is True
-    assert ret["items"] == 50
+    assert ret["items"] == 56
     assert 0.0 < (ret["recall_at_10"] or 0.0) <= 1.0
     assert ret["by_category"] is not None and "expanded_immigration" in ret["by_category"]
     # The hybrid-precedence report has no embedded chunk count: it falls back to the
     # sibling vector baseline report instead of exporting null.
     assert ret["chunks"] is not None and ret["chunks"] > 0
 
-    # Agent: the golden_v3 Jev-triage-only run is the production milestone (deepseek-flash
-    # default answerer, reranker off — D-040 addendum); v2/v1 stay as references.
+    # Agent: the golden_v3 polished run is the production milestone (deepseek-flash
+    # default answerer, reranker off, judged by Mistral Large 4); v2/v1 stay as references.
     assert len(snapshot["agent"]) >= 1
-    v3_agent = next((a for a in snapshot["agent"] if a["id"] == "v3-agent-jev-triage-only"), None)
-    if v3_agent is not None:
-        assert v3_agent["production"] is True
-        assert v3_agent["model"] == "deepseek-flash"
-        assert v3_agent["items"] == 56
-        assert v3_agent["behaviour_accuracy"] is not None and v3_agent["behaviour_accuracy"] >= 0.9
+    v3_agent = next(a for a in snapshot["agent"] if a["id"] == "v3-agent-jev-polished")
+    assert v3_agent["production"] is True
+    assert v3_agent["model"] == "deepseek-flash"
+    assert v3_agent["judge_model"] == "Mistral Large 4"
+    assert v3_agent["items"] == 56
+    assert v3_agent["behaviour_accuracy"] is not None and v3_agent["behaviour_accuracy"] >= 0.9
     v2_agent = next((a for a in snapshot["agent"] if a["id"] == "v2-agent-current"), None)
     if v2_agent is not None:
         assert v2_agent["production"] is False
