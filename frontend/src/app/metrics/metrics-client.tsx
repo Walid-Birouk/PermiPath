@@ -101,6 +101,13 @@ interface PeriodUsage {
   avg_cost_per_query_usd: number | null;
 }
 
+interface DailyUsage {
+  day: string;
+  visitors: number;
+  questions: number;
+  refused: number;
+}
+
 interface UsageSummary {
   model: string;
   embed_model: string;
@@ -112,10 +119,13 @@ interface UsageSummary {
   };
   monthly_cap_eur: number;
   daily_question_limit: number;
+  account_daily_question_limit: number;
   cap_used_pct: number;
   estimated_queries_remaining: number | null;
   month: PeriodUsage;
   all_time: PeriodUsage;
+  today: DailyUsage | null;
+  last_30_days: DailyUsage[];
 }
 
 // Verified Mistral EU API list rates (USD per 1M tokens), matching `backend/app/limits.py`.
@@ -209,6 +219,17 @@ const COPY = {
     footerGate: (rate: string) => `Porte de citation : ${rate} de phrases retirées`,
     footerLatency: (lat: string) => `Latence p50 : ${lat}`,
 
+    visitorsSectionTitle: "Visiteurs & questions (30 derniers jours)",
+    visitorsSectionSub:
+      "Agrégats quotidiens uniquement : aucun contenu de question n'est stocké (zéro PII), les visiteurs sont comptés via un hash salé de l'IP.",
+    todayLabel: "Aujourd'hui",
+    visitorsLabel: "Visiteurs",
+    questionsLabel: "Questions",
+    refusedLabel: "Refusées (hors périmètre)",
+    dailyLimitsLabel: "Limites quotidiennes de questions",
+    anonymousLimitLabel: "anonyme",
+    accountLimitLabel: "avec compte",
+
     methodTitle: "Méthodologie, garde-fous & confidentialité",
     methodCorpusItem: (chunks: string, rules: number, setName: string, items: number) =>
       `Corpus : ${chunks} extraits officiels, ${rules} règles vérifiées, jeu ${setName} (${items} questions vérifiées).`,
@@ -299,6 +320,17 @@ const COPY = {
     footerRules: (cited: number, judged: number) => `Rules cited: ${cited}/${judged}`,
     footerGate: (rate: string) => `Citation gate: ${rate} of sentences removed`,
     footerLatency: (lat: string) => `Latency p50: ${lat}`,
+
+    visitorsSectionTitle: "Visitors & questions (last 30 days)",
+    visitorsSectionSub:
+      "Daily aggregates only: no question content is stored (zero PII); visitors are counted via a salted IP hash.",
+    todayLabel: "Today",
+    visitorsLabel: "Visitors",
+    questionsLabel: "Questions",
+    refusedLabel: "Refused (out of scope)",
+    dailyLimitsLabel: "Daily question limits",
+    anonymousLimitLabel: "anonymous",
+    accountLimitLabel: "with account",
 
     methodTitle: "Methodology, guardrails & privacy",
     methodCorpusItem: (chunks: string, rules: number, setName: string, items: number) =>
@@ -506,6 +538,12 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
   const judgeModel = prodAgent.judge_model ?? "mistral-large-4-0";
 
   const verifiedRules = data.corpus?.verified_rules ?? 0;
+
+  // Daily visitors/questions aggregates (new /usage fields): bars are scaled to
+  // the 30-day maximum so both rows stay readable on the same card.
+  const dailyUsage = usage?.last_30_days ?? [];
+  const maxDailyVisitors = Math.max(1, ...dailyUsage.map((d) => d.visitors));
+  const maxDailyQuestions = Math.max(1, ...dailyUsage.map((d) => d.questions));
 
   function retrievalBarRow(
     run: { id: string; label_fr: string; label_en: string; production: boolean },
@@ -1055,6 +1093,101 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
           </div>
 
         </section>
+
+        {/* Section 3: daily visitors & questions aggregates (last 30 days) */}
+        {usage && (usage.today || dailyUsage.length > 0) && (
+          <section className="flex flex-col gap-5">
+            <div>
+              <h2 className="text-lg font-semibold text-slate-950 dark:text-zinc-50">
+                {t.visitorsSectionTitle}
+              </h2>
+              <p className="max-w-3xl text-sm text-slate-700 dark:text-zinc-400">
+                {t.visitorsSectionSub}
+              </p>
+            </div>
+
+            <div className="flex flex-col gap-5 rounded-2xl border border-slate-300 bg-white p-5 shadow-xs dark:border-zinc-800 dark:bg-zinc-900/70">
+              {/* Today's counts at a glance */}
+              {usage.today && (
+                <div className="grid grid-cols-3 gap-3">
+                  <div className="rounded-xl bg-slate-50 p-3 dark:bg-zinc-950/60">
+                    <div className="text-[11px] text-slate-700 dark:text-zinc-400">
+                      {t.todayLabel} · {t.visitorsLabel}
+                    </div>
+                    <div className="mt-1 font-mono text-lg font-semibold text-slate-950 dark:text-zinc-50">
+                      {fmtInt(usage.today.visitors, lang)}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-slate-50 p-3 dark:bg-zinc-950/60">
+                    <div className="text-[11px] text-slate-700 dark:text-zinc-400">
+                      {t.todayLabel} · {t.questionsLabel}
+                    </div>
+                    <div className="mt-1 font-mono text-lg font-semibold text-slate-950 dark:text-zinc-50">
+                      {fmtInt(usage.today.questions, lang)}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-slate-50 p-3 dark:bg-zinc-950/60">
+                    <div className="text-[11px] text-slate-700 dark:text-zinc-400">
+                      {t.todayLabel} · {t.refusedLabel}
+                    </div>
+                    <div className="mt-1 font-mono text-lg font-semibold text-slate-950 dark:text-zinc-50">
+                      {fmtInt(usage.today.refused, lang)}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Per-day bars: visitors (sky) and questions (blue), scaled to the
+                  30-day maximum of each row */}
+              <div className="flex flex-col gap-2 text-xs">
+                <div className="flex items-center gap-3 pl-[4.5rem]">
+                  <span className="flex-1 font-semibold text-slate-900 dark:text-zinc-100">
+                    {t.visitorsLabel}
+                  </span>
+                  <span className="flex-1 font-semibold text-slate-900 dark:text-zinc-100">
+                    {t.questionsLabel}
+                  </span>
+                </div>
+                {dailyUsage.map((d) => (
+                  <div key={d.day} className="flex items-center gap-3">
+                    <span className="w-16 shrink-0 font-mono text-[10px] text-slate-500 dark:text-zinc-500">
+                      {d.day}
+                    </span>
+                    <div className="flex flex-1 items-center gap-2">
+                      <Bar value={d.visitors / maxDailyVisitors} color="bg-sky-400" />
+                      <span className="w-10 shrink-0 text-right font-mono text-slate-700 dark:text-zinc-400">
+                        {fmtInt(d.visitors, lang)}
+                      </span>
+                    </div>
+                    <div className="flex flex-1 items-center gap-2">
+                      <Bar value={d.questions / maxDailyQuestions} color="bg-blue-700 dark:bg-blue-600" />
+                      <span className="w-10 shrink-0 text-right font-mono text-slate-700 dark:text-zinc-400">
+                        {fmtInt(d.questions, lang)}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Anonymous vs account daily limits */}
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-slate-200 pt-3 text-[11px] text-slate-700 dark:border-zinc-800/80 dark:text-zinc-400">
+                <span className="font-semibold text-slate-900 dark:text-zinc-100">
+                  {t.dailyLimitsLabel}:
+                </span>
+                {usage.daily_question_limit != null && (
+                  <span>
+                    {t.anonymousLimitLabel} {fmtInt(usage.daily_question_limit, lang)}
+                  </span>
+                )}
+                {usage.account_daily_question_limit != null && (
+                  <span>
+                    {t.accountLimitLabel} {fmtInt(usage.account_daily_question_limit, lang)}
+                  </span>
+                )}
+              </div>
+            </div>
+          </section>
+        )}
 
         {/* Methodology, Guardrails & Privacy */}
         <section className="rounded-2xl border border-slate-300 bg-slate-100 p-5 text-xs leading-relaxed text-slate-700 dark:border-zinc-800 dark:bg-zinc-900/50 dark:text-zinc-400">

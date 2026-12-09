@@ -1,11 +1,12 @@
-"""`GET /usage`: aggregate token usage and estimated Mistral API spend from `query_logs`.
+"""`GET /usage`: aggregate token usage, estimated spend and daily analytics counters.
 
 Privacy (AGENTS.md, rule 5): returns only aggregate counts, token totals, average latency and
-cost estimates. Never exposes individual requests, visitor hashes or question text.
+cost estimates. The daily counters come from `analytics_daily` (distinct visitors, questions,
+refusals per day) — never individual requests, visitor hashes or question text.
 """
 
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
@@ -17,7 +18,7 @@ from app.ask import api_engine
 from app.config import get_settings
 from app.limits import Prices, month_start, rates_for_model
 from app.models import default_model_id
-from db.models import QueryLog
+from db.models import AnalyticsDaily, QueryLog
 from rag.answer import PROMPT_VERSION
 from rag.embeddings import EMBEDDING_MODEL
 
@@ -48,6 +49,15 @@ class PeriodUsageOut(BaseModel):
     avg_cost_per_query_usd: float | None
 
 
+class DailyUsageOut(BaseModel):
+    """Aggregate-only counters for one UTC day (no visitor hash ever leaves the guard)."""
+
+    day: date
+    visitors: int
+    questions: int
+    refused: int
+
+
 class UsageResponse(BaseModel):
     model: str
     embed_model: str
@@ -55,10 +65,13 @@ class UsageResponse(BaseModel):
     pricing: PricingOut
     monthly_cap_eur: float
     daily_question_limit: int
+    account_daily_question_limit: int
     cap_used_pct: float
     estimated_queries_remaining: int | None
     month: PeriodUsageOut
     all_time: PeriodUsageOut
+    today: DailyUsageOut | None
+    last_30_days: list[DailyUsageOut]
 
 
 UsageProvider = Callable[[], UsageResponse]
@@ -141,9 +154,19 @@ def compute_usage(engine: Engine, now: datetime | None = None) -> UsageResponse:
     )
     now = now or datetime.now(UTC)
     start = month_start(now)
+    since = (now - timedelta(days=29)).date()
     with Session(engine) as session:
         month = _aggregate(session, prices, now.strftime("%Y-%m"), since=start)
         all_time = _aggregate(session, prices, "all_time", since=None)
+        stmt = (
+            select(AnalyticsDaily).where(AnalyticsDaily.day >= since).order_by(AnalyticsDaily.day)
+        )
+        rows = session.execute(stmt).scalars().all()
+    days = [
+        DailyUsageOut(day=r.day, visitors=r.visitors, questions=r.questions, refused=r.refused)
+        for r in rows
+    ]
+    today = next((d for d in days if d.day == now.date()), None)
 
     cap = settings.monthly_spend_cap_eur
     cap_used_pct = min(100.0, round((month.cost_usd / cap) * 100, 2)) if cap > 0 else 0.0
@@ -162,10 +185,13 @@ def compute_usage(engine: Engine, now: datetime | None = None) -> UsageResponse:
         ),
         monthly_cap_eur=cap,
         daily_question_limit=settings.daily_question_limit,
+        account_daily_question_limit=settings.account_daily_question_limit,
         cap_used_pct=cap_used_pct,
         estimated_queries_remaining=est_remaining,
         month=month,
         all_time=all_time,
+        today=today,
+        last_30_days=days,
     )
 
 

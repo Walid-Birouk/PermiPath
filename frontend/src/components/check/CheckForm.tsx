@@ -104,18 +104,18 @@ function FieldError({ copy, error }: { copy: CheckCopy; error: CheckFormErrorVal
   );
 }
 
-/** One shared shape for every control: same height, same `rounded-xl` radius. */
+/** One shared shape for every control: same height, same `rounded-xl` radius,
+ *  1px hairline border, crisp blue focus ring. */
 function fieldClasses(invalid: boolean): string {
   return `pp-field h-11 w-full rounded-xl border bg-white px-3 text-sm text-[#1F1F1F] placeholder:text-[#5F6368] focus:border-[#1A56DB] focus:ring-[3px] focus:ring-[#1A56DB]/25 focus:outline-none dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500 ${
-    invalid ? "border-red-500/70" : "border-black/10 dark:border-white/10"
+    invalid ? "border-red-500/70" : "border-black/[0.08] dark:border-white/10"
   }`;
 }
 
+/** Google-style field label: sentence case, 14px medium, above the control. */
 function Label({ text }: { text: string }) {
   return (
-    <span className="text-[11px] font-medium uppercase tracking-wide text-slate-500 dark:text-zinc-500">
-      {text}
-    </span>
+    <span className="text-sm font-medium text-[#1F1F1F] dark:text-zinc-200">{text}</span>
   );
 }
 
@@ -168,15 +168,18 @@ export function CheckForm({ lang, copy, disabled, onSubmit }: CheckFormProps) {
     <form
       onSubmit={handleSubmit}
       noValidate
-      className="flex flex-col gap-5 rounded-2xl border border-black/[0.08] bg-white p-5 shadow-sm sm:p-6 dark:border-zinc-800 dark:bg-zinc-900"
+      className="flex flex-col gap-6 rounded-2xl border border-black/[0.06] bg-white p-6 shadow-sm sm:p-8 dark:border-zinc-800 dark:bg-zinc-900"
     >
-      <h2 className="text-sm font-semibold tracking-tight text-[#1F1F1F] dark:text-zinc-100">
+      <h2 className="text-base font-semibold tracking-tight text-[#1F1F1F] dark:text-zinc-100">
         {copy.formHeading}
       </h2>
 
-      {/* One-click demo offers */}
-      <div className="flex flex-col gap-1.5">
-        <Label text={copy.presetsLabel} />
+      {/* One-click demo offers: compact pills, set apart from the fields by a
+          hairline divider */}
+      <div className="flex flex-col gap-2.5 border-b border-black/[0.06] pb-6 dark:border-zinc-800">
+        <span className="text-xs font-medium text-[#5F6368] dark:text-zinc-400">
+          {copy.presetsLabel}
+        </span>
         <div className="flex flex-wrap gap-2">
           {PRESETS.map((preset) => (
             <button
@@ -184,7 +187,7 @@ export function CheckForm({ lang, copy, disabled, onSubmit }: CheckFormProps) {
               type="button"
               disabled={disabled}
               onClick={() => applyPreset(preset)}
-              className="rounded-full border border-black/[0.08] bg-black/[0.02] px-3 py-1.5 text-xs font-medium whitespace-nowrap text-[#5F6368] transition-colors hover:border-black/15 hover:bg-white hover:text-[#1F1F1F] disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:border-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+              className="rounded-full border border-black/[0.08] bg-black/[0.02] px-3 py-1 text-xs font-medium whitespace-nowrap text-[#5F6368] transition-colors hover:border-[#1A56DB]/40 hover:bg-[#E8F0FE] hover:text-[#174EA6] disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:border-[#8AB4F8]/40 dark:hover:bg-[#1A56DB]/15 dark:hover:text-[#8AB4F8]"
             >
               {preset.label[lang]}
             </button>
@@ -193,7 +196,7 @@ export function CheckForm({ lang, copy, disabled, onSubmit }: CheckFormProps) {
       </div>
 
       {/* Nationality + current status */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2">
         <label className="flex flex-col gap-1.5">
           <Label text={copy.fields.nationality} />
           <NationalitySelect
@@ -222,7 +225,7 @@ export function CheckForm({ lang, copy, disabled, onSubmit }: CheckFormProps) {
       </div>
 
       {/* Diploma + contract type */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2">
         <label className="flex flex-col gap-1.5">
           <Label text={copy.fields.diplomaLevel} />
           <Select
@@ -253,12 +256,12 @@ export function CheckForm({ lang, copy, disabled, onSubmit }: CheckFormProps) {
       </div>
 
       {/* Salary + job title */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2">
         <div className="flex flex-col gap-1.5">
           <Label text={copy.fields.salary} />
           <div
             className={`pp-field flex h-11 items-center rounded-xl border bg-white pl-3 pr-1 focus-within:border-[#1A56DB] focus-within:ring-[3px] focus-within:ring-[#1A56DB]/25 focus-within:outline-none dark:bg-zinc-950 ${
-              errors.salary ? "border-red-500/70" : "border-black/10 dark:border-white/10"
+              errors.salary ? "border-red-500/70" : "border-black/[0.08] dark:border-white/10"
             }`}
           >
             <input
@@ -345,7 +348,7 @@ export function CheckForm({ lang, copy, disabled, onSubmit }: CheckFormProps) {
         </button>
 
         {advancedOpen && (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2">
             <label className="flex flex-col gap-1.5">
               <Label text={copy.fields.romeCode} />
               <input
@@ -391,7 +394,7 @@ export function CheckForm({ lang, copy, disabled, onSubmit }: CheckFormProps) {
       <button
         type="submit"
         disabled={disabled}
-        className="inline-flex h-11 items-center justify-center rounded-xl bg-[#1A56DB] text-sm font-semibold text-white shadow-xs transition-all hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:bg-black/[0.06] disabled:text-[#5F6368] dark:disabled:bg-zinc-800 dark:disabled:text-zinc-600"
+        className="inline-flex h-12 w-full items-center justify-center rounded-full bg-[#1A56DB] px-8 text-sm font-semibold text-white shadow-xs transition-all hover:bg-[#1E40AF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1A56DB] disabled:cursor-not-allowed disabled:bg-black/[0.06] disabled:text-[#5F6368] sm:w-auto dark:disabled:bg-zinc-800 dark:disabled:text-zinc-600"
       >
         {disabled ? copy.submitting : copy.submit}
       </button>

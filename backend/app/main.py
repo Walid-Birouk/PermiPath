@@ -1,5 +1,7 @@
 """FastAPI application entry point."""
 
+import asyncio
+import contextlib
 import logging
 import time
 from collections.abc import AsyncIterator
@@ -14,8 +16,10 @@ from app.ask import router as ask_router
 from app.changelog import router as changelog_router
 from app.config import get_settings
 from app.eligibility import router as eligibility_router
+from app.feedback import router as feedback_router
 from app.locations import router as locations_router
 from app.models import router as models_router
+from app.retention import purge_old_query_logs, retention_loop
 from app.tracing import shutdown_default_tracing
 from app.usage import router as usage_router
 
@@ -63,11 +67,27 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     )
     if settings.fallback_answer_model:
         log.info("fallback answer model enabled: %s", settings.fallback_answer_model)
-    if settings.warm_start:
-        warm_up()
-    yield
-    # Sends traces still buffered (the SDK batches in the background).
-    shutdown_default_tracing()
+    # 30-day rolling retention for query_logs (rule 5, D-044): one purge at startup, then
+    # the scheduled loop. Runs in a worker thread and never blocks startup on failure.
+    try:
+        from app.ask import api_engine
+
+        deleted = await asyncio.to_thread(purge_old_query_logs, api_engine())
+        if deleted:
+            log.info("startup query_logs purge deleted %d rows older than 30 days", deleted)
+    except Exception:
+        log.exception("startup query_logs purge failed")
+    purge_task = asyncio.create_task(retention_loop())
+    try:
+        if settings.warm_start:
+            warm_up()
+        yield
+    finally:
+        purge_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await purge_task
+        # Sends traces still buffered (the SDK batches in the background).
+        shutdown_default_tracing()
 
 
 def create_app() -> FastAPI:
@@ -78,7 +98,7 @@ def create_app() -> FastAPI:
         CORSMiddleware,
         allow_origins=settings.cors_origins,
         allow_methods=["GET", "POST"],
-        allow_headers=["Content-Type", "X-API-Key"],
+        allow_headers=["Content-Type", "X-API-Key", "Authorization"],
     )
 
     @application.get("/health", response_model=HealthResponse)
@@ -88,6 +108,7 @@ def create_app() -> FastAPI:
         return HealthResponse(status="ok")
 
     application.include_router(ask_router)
+    application.include_router(feedback_router)
     application.include_router(models_router)
     application.include_router(locations_router)
     application.include_router(usage_router)

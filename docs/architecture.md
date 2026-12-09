@@ -9,7 +9,10 @@ their reasons are in `decisions.md`; measured results are in `eval-results.md`.
 
 | Component | Module | Role |
 |---|---|---|
-| API `/ask` | `backend/app/ask.py` | `POST /ask`: validates the request, enforces rate/spend guards and an upstream circuit breaker, runs the graph, writes a metadata-only log row. |
+| API `/ask` | `backend/app/ask.py` | `POST /ask`: validates the request, enforces rate/spend guards and an upstream circuit breaker, runs the graph, writes one `query_logs` row (30-day retention, D-044). |
+| Auth | `backend/app/supabase_auth.py` | Verifies the Supabase Auth Bearer JWT against `{SUPABASE_URL}/auth/v1/.well-known/jwks.json` (JWKS cache); `sub` selects the account rate-limit tier (D-044). Accounts themselves live in Supabase Auth (`@supabase/ssr` on the frontend). |
+| Feedback | `backend/app/feedback.py` | `POST /feedback`: first thumbs vote on a `query_logs` row (409 on repeat, 404 unknown/purged) (D-044). |
+| Retention | `backend/app/retention.py` | 30-day rolling purge of `query_logs`, at startup and every 6 h (D-044). |
 | API `/eligibility/check` & brand auth | `backend/app/eligibility.py`, `app/brands.py`, `app/schemas/eligibility.py` | Brand-scoped structured eligibility verdict on the same engine (constant-time `X-API-Key` check when `BRAND_API_KEYS` is set; D-030). |
 | Agent graph | `backend/rag/graph.py` | LangGraph `StateGraph`; wires the nodes below. |
 | Silent intent extractor | `backend/rag/extract.py` (`extract.md` prompt) | `mistral-small-2506` extracts nationality, location, salary, employer, job and permit type; explicit request fields always win. |
@@ -22,7 +25,7 @@ their reasons are in `decisions.md`; measured results are in `eval-results.md`.
 | Citation check | `backend/rag/citations.py` | Mechanical citation matching and figure check: removes sentences without valid citations or with figures absent from the cited chunks (digits or French number words in the source). |
 | Abstain gate | `backend/rag/abstain.py` | No retrieval, model declined, or no supported sentence. |
 | Tracing | `backend/app/tracing.py`, `rag/tracing.py` | One typed Langfuse observation per node; no text exported in production (`TRACING_MODE=metadata`, D-021). |
-| Rate & spend guardrails | `backend/app/limits.py` | Per-visitor daily limit and monthly spend cap before any model call (D-020); `(brand, client IP)` counter isolation on `/eligibility/check` (D-030). |
+| Rate & spend guardrails | `backend/app/limits.py` | Two-tier daily question limit on `/ask` (D-044): an optional `Authorization: Bearer <supabase-jwt>` header selects the tier — anonymous `DAILY_QUESTION_LIMIT=10` per UTC day (day-salted HMAC of the IP), account `ACCOUNT_DAILY_QUESTION_LIMIT=100` per UTC day (day-salted HMAC of `"{brand}:user:{sub}"`). 429/503 keep the body `{"detail": outcome}` and add `X-Quota-Limit`/`X-Quota-Used`/`X-Quota-Remaining` headers; a 200 adds the optional `quota` field and `query_log_id`. Monthly spend cap before any model call (D-020); `/eligibility/check` keeps its per brand+IP counter (D-030). Client IP: rightmost `X-Forwarded-For` when `TRUST_FORWARDED_FOR=true`, or `X-Client-IP` only when `X-Proxy-Secret` matches `INTERNAL_PROXY_SECRET` (`app.ask.client_ip`). |
 | Fixed texts | `backend/guardrails/texts.yaml` | Notices and refuse / handoff / abstain responses (FR, EN; wording approved by the maintainer). |
 
 ## Request flow
@@ -107,12 +110,16 @@ thresholds, job tension, employer and local office, sources with in-force dates)
 |---|---|
 | `chunks` | Official sources: text, metadata, `tsv`, `embedding` (Postgres + pgvector). |
 | `rules` | Sourced facts (`sources/rules.yaml`): value, verbatim quote, source, verification. |
-| `query_logs` | Per request: journey stage, retrieved chunk ids, latency, token counts, eval flags. No question text (AGENTS.md, rule 5). |
-| `usage_counters` | Daily per-visitor / per-brand HMAC counters and spend-cap state. |
+| `query_logs` | Per request (30-day rolling retention, purged by `app/retention.py`): tier (`anon`/`account`), question text, rewritten query, top score, cited sources, outcome, thumbs feedback, journey stage, retrieved chunk ids, latency, token counts, eval flags. RLS enabled, client roles revoked (D-044, AGENTS.md rule 5). No IP, no account id. |
+| `usage_counters` | Daily per-visitor / per-brand HMAC counters and spend-cap state. Enforcement-only and self-purging, never exposed via `GET /usage`. |
+| `analytics_daily` | Aggregate counts only: `day`/`visitors`/`questions`/`refused` (D-043). RLS enabled. |
 | `office_cache` | Cached prefecture office lookups (API Géo + Annuaire). |
 | `tool_cache` | Cached deterministic-tool payloads (quarantined and sanitised, `tools/runtime.py`). |
 | `tension_jobs` | Regional shortage jobs from *Arrêté du 21 mai 2025* (1,300 rows, D-029). |
 
-No user text or PII is stored anywhere: the visitor identity is a daily-salted HMAC of the IP,
-never the IP itself. The agent has no write action outside `query_logs`; the rules tool runs
-one SELECT.
+The only user text stored anywhere is the question text (and retrieval diagnostics) in
+`query_logs`, kept at most 30 days and auto-purged (D-044); the `/ask` UI asks users not to
+enter full names or ID numbers. The anonymous visitor identity is a day-salted HMAC of the
+IP, never the IP itself; the account counter key is a day-salted HMAC of
+`"{brand}:user:{sub}"` (D-044). Account PII lives only in Supabase Auth — no local `users`
+table. The agent has no write action outside `query_logs`; the rules tool runs one SELECT.

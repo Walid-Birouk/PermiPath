@@ -14,6 +14,7 @@ dependencies = [
     "psycopg[binary]>=3.3.9",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.3",
+    "pyjwt[crypto]>=2.10",
     "pyyaml>=6.0.4",
     "sqlalchemy>=2.1.9",
     "typesafe-sdk>=0.7.6",

@@ -27,7 +27,14 @@ def _disable_jev(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 class AllowAll:
-    def admit(self, client_ip: str) -> Admission:
+    def admit(
+        self,
+        client_ip: str,
+        now: Any = None,
+        *,
+        brand: str = "b2c",
+        user_id: str | None = None,
+    ) -> Admission:
         return Admission("ok")
 
 
@@ -36,9 +43,17 @@ class Refuse:
     outcome: Any
     seen: list[str] = field(default_factory=list)
 
-    def admit(self, client_ip: str) -> Admission:
+    def admit(
+        self,
+        client_ip: str,
+        now: Any = None,
+        *,
+        brand: str = "b2c",
+        user_id: str | None = None,
+    ) -> Admission:
         self.seen.append(client_ip)
-        return Admission(self.outcome, 3600)
+        # used > limit: an over-limit refusal must never report more than the limit.
+        return Admission(self.outcome, 3600, limit=10, used=12)
 
 
 @pytest.fixture
@@ -68,6 +83,64 @@ def test_ask_returns_a_cited_answer_with_notices(client: TestClient) -> None:
     assert body["missing_context"] == []
 
 
+def test_successful_answers_carry_the_daily_quota(client: TestClient) -> None:
+    """Two-tier limit (D-020): an accepted answer exposes the quota that applied, computed
+    from the admission — here the anonymous tier with the account tier unused."""
+    seen: dict[str, Any] = {}
+
+    class QuotaGuard:
+        def admit(
+            self,
+            client_ip: str,
+            now: Any = None,
+            *,
+            brand: str = "b2c",
+            user_id: str | None = None,
+        ) -> Admission:
+            seen["user_id"] = user_id
+            return Admission("ok", 0, limit=10, used=4)
+
+    client.app.dependency_overrides[get_guard] = lambda: QuotaGuard()  # type: ignore[attr-defined]
+    body = client.post("/ask", json={"question": QUESTION}).json()
+    assert body["quota"] == {"limit": 10, "used": 4, "remaining": 6}
+    assert seen["user_id"] is None  # no Authorization header: anonymous tier
+
+
+def test_account_token_switches_the_guard_tier(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, logs: list[dict[str, Any]]
+) -> None:
+    """A verified Supabase Bearer token resolves to the account `sub` (here stubbed at the
+    `app.ask` seam; the real JWKS verification is covered by test_supabase_auth.py) and is
+    passed to the guard, which then applies the account tier."""
+    monkeypatch.setattr(
+        "app.ask.user_id_from_authorization",
+        lambda header: "auth-user-42" if header else None,
+    )
+
+    seen: dict[str, Any] = {}
+
+    class CaptureGuard:
+        def admit(
+            self,
+            client_ip: str,
+            now: Any = None,
+            *,
+            brand: str = "b2c",
+            user_id: str | None = None,
+        ) -> Admission:
+            seen["user_id"] = user_id
+            return Admission("ok", 0, limit=100, used=1)
+
+    client.app.dependency_overrides[get_guard] = lambda: CaptureGuard()  # type: ignore[attr-defined]
+    body = client.post(
+        "/ask", json={"question": QUESTION}, headers={"Authorization": "Bearer some.jwt.token"}
+    ).json()
+    assert seen["user_id"] == "auth-user-42"
+    assert body["quota"] == {"limit": 100, "used": 1, "remaining": 99}
+    assert logs[0]["tier"] == "account"  # the log row records the account tier
+    assert logs[0]["question_text"] == QUESTION
+
+
 def test_explicit_permit_type_is_accepted_and_wins_over_extraction(client: TestClient) -> None:
     """A vague renewal with the permit type set must NOT take the orientation branch (the
     explicit request field always wins), so the answer path runs and no context is requested."""
@@ -84,15 +157,22 @@ def test_explicit_permit_type_is_accepted_and_wins_over_extraction(client: TestC
     assert body["missing_context"] == []
 
 
-def test_logs_hold_metadata_only(client: TestClient, logs: list[dict[str, Any]]) -> None:
+def test_logs_capture_the_question_tier_and_outcome(
+    client: TestClient, logs: list[dict[str, Any]]
+) -> None:
+    """query_logs (30-day rolling retention, D-044): one row per request with the question
+    text, tier, outcome, retrieval diagnostics and cited sources."""
     client.post("/ask", json={"question": QUESTION, "stage": "renewing", "lang": "en"})
     assert len(logs) == 1
     entry = logs[0]
     assert entry["journey_stage"] == "renewing"
+    assert entry["question_text"] == QUESTION
+    assert entry["tier"] == "anon"  # no Authorization header
+    assert entry["outcome"] == "ok"
     assert entry["retrieved_chunk_ids"] == ["fact_sheet:F1:0", "fact_sheet:F2:0"]
+    assert entry["top_score"] is not None
+    assert [s["ref"] for s in entry["cited_sources"]] == ["fact_sheet:F1", "fact_sheet:F2"]
     assert entry["eval_flags"]["kind"] == "answer"
-    serialised = json.dumps(entry, default=str)
-    assert "Zorglub" not in serialised and "durée" not in serialised
 
 
 def test_requested_language_wins_over_detection(client: TestClient) -> None:
@@ -133,9 +213,18 @@ def test_guardrails_refuse_before_any_model_call(
     client.app.dependency_overrides[get_guard] = lambda: guard  # type: ignore[attr-defined]
     response = client.post("/ask", json={"question": QUESTION})
     assert response.status_code == status
-    assert response.json() == {"detail": outcome}
+    assert response.json() == {"detail": outcome}  # the body the frontend depends on
     assert response.headers["retry-after"] == "3600"
-    assert logs == []  # the agent did not run
+    # The quota rides on headers: the refusal body must stay {"detail": outcome}.
+    assert response.headers["x-quota-limit"] == "10"
+    # Over-limit refusal (used=12): `X-Quota-Used` is clamped to the limit, never above.
+    assert response.headers["x-quota-used"] == "10"
+    assert response.headers["x-quota-remaining"] == "0"
+    # The agent did not run, but the refusal itself is logged (outcome column).
+    assert len(logs) == 1
+    assert logs[0]["outcome"] == ("rate_limited" if outcome == "rate_limited" else "refused")
+    assert logs[0]["question_text"] == QUESTION
+    assert logs[0]["tier"] == "anon"
     assert guard.seen == ["testclient"]
 
 
@@ -150,7 +239,7 @@ def test_upstream_failure_returns_503_with_retry_after(
     assert response.status_code == 503
     assert response.json() == {"detail": "upstream_unavailable"}
     assert response.headers["retry-after"] == "30"
-    assert logs == []
+    assert len(logs) == 1 and logs[0]["outcome"] == "error"
 
 
 def test_guard_and_query_log_share_the_api_engine(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -165,6 +254,7 @@ def test_guard_and_query_log_share_the_api_engine(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(Session, "__exit__", lambda self, *_: None)
     monkeypatch.setattr(Session, "begin", lambda self: self)
     monkeypatch.setattr(Session, "add", lambda self, _: None)
+    monkeypatch.setattr(Session, "flush", lambda self: None)
     try:
         ask._write_log({"latency_ms": 1})
         ask._write_log({"latency_ms": 2})
@@ -305,6 +395,7 @@ def _fake_settings(monkeypatch: pytest.MonkeyPatch, deepseek: bool) -> None:
             tracing_mode="off",
             database_url=os.environ["DATABASE_URL"],
             trust_forwarded_for=False,
+            internal_proxy_secret=None,
         ),
     )
 
@@ -321,7 +412,8 @@ def test_client_ip_takes_the_rightmost_forwarded_entry(
     from app.ask import client_ip
 
     monkeypatch.setattr(
-        "app.config.get_settings", lambda: SimpleNamespace(trust_forwarded_for=True)
+        "app.config.get_settings",
+        lambda: SimpleNamespace(trust_forwarded_for=True, internal_proxy_secret=None),
     )
     request = Request(
         {
@@ -346,7 +438,8 @@ def test_client_ip_ignores_forwarded_header_when_untrusted(
     from app.ask import client_ip
 
     monkeypatch.setattr(
-        "app.config.get_settings", lambda: SimpleNamespace(trust_forwarded_for=False)
+        "app.config.get_settings",
+        lambda: SimpleNamespace(trust_forwarded_for=False, internal_proxy_secret=None),
     )
     request = Request(
         {
@@ -359,6 +452,167 @@ def test_client_ip_ignores_forwarded_header_when_untrusted(
         }
     )
     assert client_ip(request) == "9.9.9.9"
+
+
+def _ip_request(headers: list[tuple[bytes, bytes]], peer: str = "9.9.9.9") -> Any:
+    """A minimal ASGI scope with the given headers, like the FastAPI test transports."""
+    from fastapi import Request
+
+    return Request(
+        {
+            "type": "http",
+            "method": "POST",
+            "path": "/ask",
+            "headers": headers,
+            "query_string": b"",
+            "client": (peer, 12345),
+        }
+    )
+
+
+def _trusted_proxy_env(monkeypatch: pytest.MonkeyPatch, secret: str) -> None:
+    """The trusted-proxy route production takes: real env vars + a settings cache rebuild."""
+    from app.config import get_settings
+
+    monkeypatch.setenv("INTERNAL_PROXY_SECRET", secret)
+    monkeypatch.setenv("TRUST_FORWARDED_FOR", "true")
+    get_settings.cache_clear()
+
+
+def test_client_ip_honours_x_client_ip_from_the_trusted_proxy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """INTERNAL_PROXY_SECRET set + matching X-Proxy-Secret: the proxy-provided X-Client-IP
+    wins over X-Forwarded-For (the frontend proxy computed the real client IP upstream)."""
+    from app.ask import client_ip
+
+    _trusted_proxy_env(monkeypatch, "proxy-secret")
+    from app.config import get_settings
+
+    try:
+        request = _ip_request(
+            [
+                (b"x-proxy-secret", b"proxy-secret"),
+                (b"x-client-ip", b"203.0.113.7"),
+                (b"x-forwarded-for", b"1.2.3.4, 5.6.7.8"),
+            ]
+        )
+        assert client_ip(request) == "203.0.113.7"
+    finally:
+        get_settings.cache_clear()
+
+
+def test_client_ip_ignores_x_client_ip_without_proxy_secret(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """X-Client-IP without an X-Proxy-Secret: any direct caller can send that header, so
+    it is ignored and the rightmost X-Forwarded-For entry decides."""
+    from app.ask import client_ip
+
+    _trusted_proxy_env(monkeypatch, "proxy-secret")
+    from app.config import get_settings
+
+    try:
+        request = _ip_request(
+            [
+                (b"x-client-ip", b"203.0.113.7"),
+                (b"x-forwarded-for", b"1.2.3.4, 5.6.7.8"),
+            ]
+        )
+        assert client_ip(request) == "5.6.7.8"
+    finally:
+        get_settings.cache_clear()
+
+
+def test_client_ip_ignores_x_client_ip_with_wrong_proxy_secret(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A wrong X-Proxy-Secret is just an untrusted caller: fall back to rightmost XFF."""
+    from app.ask import client_ip
+
+    _trusted_proxy_env(monkeypatch, "proxy-secret")
+    from app.config import get_settings
+
+    try:
+        request = _ip_request(
+            [
+                (b"x-proxy-secret", b"not-the-secret"),
+                (b"x-client-ip", b"203.0.113.7"),
+                (b"x-forwarded-for", b"1.2.3.4, 5.6.7.8"),
+            ]
+        )
+        assert client_ip(request) == "5.6.7.8"
+    finally:
+        get_settings.cache_clear()
+
+
+def test_client_ip_ignores_forged_x_client_ip_when_secret_unset(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Direct caller (no INTERNAL_PROXY_SECRET configured) with a forged X-Client-IP and
+    TRUST_FORWARDED_FOR=true: the rightmost XFF entry wins, the forged header is ignored."""
+    from app.ask import client_ip
+    from app.config import get_settings
+
+    monkeypatch.setenv("INTERNAL_PROXY_SECRET", "")  # empty counts as unset
+    monkeypatch.setenv("TRUST_FORWARDED_FOR", "true")
+    get_settings.cache_clear()
+    try:
+        request = _ip_request(
+            [
+                (b"x-client-ip", b"6.6.6.6"),
+                (b"x-forwarded-for", b"1.2.3.4, 9.9.9.9"),
+            ]
+        )
+        assert client_ip(request) == "9.9.9.9"
+    finally:
+        get_settings.cache_clear()
+
+
+def test_client_ip_non_ascii_proxy_secret_does_not_500(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A non-ASCII X-Proxy-Secret value must not blow up hmac.compare_digest (TypeError on
+    str): it simply does not match, and the rightmost XFF entry decides."""
+    from app.ask import client_ip
+
+    _trusted_proxy_env(monkeypatch, "proxy-secret")
+    from app.config import get_settings
+
+    try:
+        request = _ip_request(
+            [
+                (b"x-proxy-secret", b"caf\xe9-forged"),  # latin-1 decoded to a non-ASCII str
+                (b"x-client-ip", b"203.0.113.7"),
+                (b"x-forwarded-for", b"1.2.3.4, 5.6.7.8"),
+            ]
+        )
+        assert client_ip(request) == "5.6.7.8"
+    finally:
+        get_settings.cache_clear()
+
+
+def test_client_ip_falls_back_when_x_client_ip_is_malformed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Valid secret but a non-IP X-Client-IP: the value is ignored (never a rate-limit
+    key), and the rightmost XFF entry decides."""
+    from app.ask import client_ip
+
+    _trusted_proxy_env(monkeypatch, "proxy-secret")
+    from app.config import get_settings
+
+    try:
+        request = _ip_request(
+            [
+                (b"x-proxy-secret", b"proxy-secret"),
+                (b"x-client-ip", b"not-an-ip"),
+                (b"x-forwarded-for", b"1.2.3.4, 5.6.7.8"),
+            ]
+        )
+        assert client_ip(request) == "5.6.7.8"
+    finally:
+        get_settings.cache_clear()
 
 
 def test_default_answerer_prefers_direct_deepseek_when_key_present(

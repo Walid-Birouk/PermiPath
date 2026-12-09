@@ -2,6 +2,7 @@
 
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from typing import Any
 
 from fastapi.testclient import TestClient
 
@@ -122,7 +123,14 @@ class _StubAnswerer:
 
 
 class _AllowGuard:
-    def admit(self, ip: str) -> Admission:
+    def admit(
+        self,
+        ip: str,
+        now: Any = None,
+        *,
+        brand: str = "b2c",
+        user_id: int | None = None,
+    ) -> Admission:
         return Admission("ok", 0)
 
 

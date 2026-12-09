@@ -188,7 +188,7 @@ export function ResultView({ response, lang, onReset }: ResultViewProps) {
             <span className="font-semibold text-[#1F1F1F] dark:text-zinc-100">
               {response.recommended_permit
                 ? permitLabel(response.recommended_permit, lang)
-                : "—"}
+                : "N/A"}
             </span>
           </div>
         </div>

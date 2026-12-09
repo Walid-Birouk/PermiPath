@@ -46,8 +46,11 @@ class Settings(BaseSettings):
     """Mistral model for ingestion-time contextual retrieval prefixes."""
     piste_client_id: str | None = None
     piste_client_secret: SecretStr | None = None
-    daily_question_limit: int = Field(default=20, ge=1)
-    """Questions per visitor per day (visitor = salted hash of the client IP, D-020)."""
+    daily_question_limit: int = Field(default=10, ge=1)
+    """Questions per anonymous visitor per UTC day (visitor = salted hash of the client IP,
+    D-020). Logged-in accounts get `account_daily_question_limit` instead."""
+    account_daily_question_limit: int = Field(default=100, ge=1)
+    """Questions per UTC day for a logged-in account (two-tier limit, D-020)."""
     monthly_spend_cap_eur: float = Field(default=5.0, gt=0)
     """`/ask` pauses for the rest of the month once the estimated spend reaches this."""
     cors_origins: Annotated[list[str], NoDecode] = Field(
@@ -58,8 +61,20 @@ class Settings(BaseSettings):
     ip_hash_secret: SecretStr | None = None
     """Secret for the daily visitor hash. Unset: a random secret per process (counts reset on
     restart); set it in production."""
+    supabase_url: str | None = None
+    """Supabase project URL, e.g. https://<project-ref>.supabase.co. The backend verifies
+    Auth Bearer JWTs against `{SUPABASE_URL}/auth/v1/.well-known/jwks.json`
+    (`app/supabase_auth.py`); account PII itself stays in Supabase Auth (AGENTS.md rule 5).
+    Unset: any presented Authorization header is unverifiable and treated as anonymous."""
     trust_forwarded_for: bool = False
-    """Read the client IP from the first `X-Forwarded-For` entry (behind the host's proxy)."""
+    """Read the client IP from the rightmost (proxy-appended) `X-Forwarded-For` entry
+    (behind the host's proxy); client-supplied left entries are spoofable and never drive
+    the rate-limit identity."""
+    internal_proxy_secret: SecretStr | None = None
+    """Shared secret between the Next.js frontend proxy and this backend. When set, a
+    request whose `X-Proxy-Secret` header matches it (`hmac.compare_digest`) is trusted
+    to carry the real client IP in `X-Client-IP` (see `app.ask.client_ip`); direct
+    callers cannot spoof that header without the secret."""
     warm_start: bool = False
     """Build the agent and the request guard at server start instead of on the first `/ask`
     (D-024). Production: true. Requires `MISTRAL_API_KEY`: startup fails without it."""
@@ -147,6 +162,11 @@ class Settings(BaseSettings):
             if value.startswith(prefix):
                 return "postgresql+psycopg://" + value.removeprefix(prefix)
         return value
+
+    @field_validator("supabase_url")
+    @classmethod
+    def _strip_trailing_slash(cls, value: str | None) -> str | None:
+        return value.rstrip("/") if value else value
 
 
 @lru_cache

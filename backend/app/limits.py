@@ -1,13 +1,21 @@
-"""Abuse and cost guardrails for `POST /ask` (D-020): per-visitor daily limit, monthly spend cap.
+"""Abuse and cost guardrails for `POST /ask` (D-020): two-tier per-visitor daily limit and
+monthly spend cap, with aggregate-only daily analytics.
 
-Visitor: `HMAC(daily_key, client IP)` with `daily_key = HMAC(secret, day)`. The raw IP is never
-stored; a hash cannot be linked to the same visitor on another day; counters of past days are
-deleted on every write (AGENTS.md, rule 5).
+Two tiers per UTC day: anonymous visitors get `daily_limit` questions, logged-in accounts
+`account_limit`. The visitor key is `HMAC(daily_key, client IP)` with
+`daily_key = HMAC(secret, day)`; an account is keyed the same way as
+`HMAC(daily_key, "{brand}:user:{id}")` — day-salted per account, stable within the day,
+never linkable to an IP or across days. The raw IP and any user text are never stored;
+counters of past days are deleted on every write (AGENTS.md, rule 5).
 
 Spend: tokens of the current month in `query_logs` (prompt, completion and query-embedding
 tokens) times the configured list prices. Prices are in USD and counted 1:1 as EUR, which
 overestimates spend while 1 USD is worth less than 1 EUR. Requests refused by a guardrail call
 no model and cost nothing.
+
+Analytics: every admission also upserts `analytics_daily` for today — `visitors` on the
+visitor's first question of the day, `questions` on `ok`, `refused` on `rate_limited` and
+`spend_cap`. Aggregates only; no visitor hash, IP or account id lands in that table (rule 5).
 """
 
 import hashlib
@@ -20,7 +28,7 @@ from sqlalchemy import Engine, Integer, cast, delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from db.models import QueryLog, UsageCounter
+from db.models import AnalyticsDaily, QueryLog, UsageCounter
 
 Outcome = Literal["ok", "rate_limited", "spend_cap"]
 
@@ -63,17 +71,43 @@ def rates_for_model(model: str | None, default: Prices) -> tuple[float, float]:
 class Admission:
     outcome: Outcome
     retry_after_s: int = 0
+    limit: int = 0
+    """The tier limit that applied (anonymous or account)."""
+    used: int = 0
+    """Questions already counted for this visitor today (0 when the guard refused early)."""
 
 
 class Guard(Protocol):
-    def admit(self, client_ip: str, *, brand: str = "b2c") -> Admission: ...
+    def admit(
+        self,
+        client_ip: str,
+        now: datetime | None = None,
+        *,
+        brand: str = "b2c",
+        user_id: str | None = None,
+    ) -> Admission: ...
+
+
+def daily_key(secret: bytes, day: date) -> bytes:
+    """The per-day HMAC salt shared by the visitor and account counter keys."""
+    return hmac.new(secret, day.isoformat().encode(), hashlib.sha256).digest()
 
 
 def visitor_hash(client_ip: str, day: date, secret: bytes, brand: str = "b2c") -> str:
     """`brand` scopes the counter so B2B and B2C traffic never collide (D-030); only the
     HMAC is stored, never the brand id, the IP or the pair."""
-    daily_key = hmac.new(secret, day.isoformat().encode(), hashlib.sha256).digest()
-    return hmac.new(daily_key, f"{brand}:{client_ip}".encode(), hashlib.sha256).hexdigest()
+    message = f"{brand}:{client_ip}".encode()
+    return hmac.new(daily_key(secret, day), message, hashlib.sha256).hexdigest()
+
+
+def account_hash(user_id: str, day: date, secret: bytes, brand: str = "b2c") -> str:
+    """The logged-in account's counter key: day-salted exactly like `visitor_hash` (same
+    `daily_key`), so it is stable within the day and never linkable to an IP or across
+    days (rule 5) — an account id can never be correlated with a visitor hash. `user_id` is
+    the Supabase Auth `sub` (a UUID), verified from the Bearer JWT (D-044)."""
+    return hmac.new(
+        daily_key(secret, day), f"{brand}:user:{user_id}".encode(), hashlib.sha256
+    ).hexdigest()
 
 
 def month_start(now: datetime) -> datetime:
@@ -122,29 +156,66 @@ class DatabaseGuard:
     monthly_cap: float
     prices: Prices
     secret: bytes
+    account_limit: int
 
     def admit(
-        self, client_ip: str, now: datetime | None = None, *, brand: str = "b2c"
+        self,
+        client_ip: str,
+        now: datetime | None = None,
+        *,
+        brand: str = "b2c",
+        user_id: str | None = None,
     ) -> Admission:
         now = now or datetime.now(UTC)
         today = now.date()
         with Session(self.engine) as session, session.begin():
+            if user_id is None:
+                visitor = visitor_hash(client_ip, today, self.secret, brand)
+                limit = self.daily_limit
+            else:
+                # Day-salted per account, like the IP keys (rule 5): stable within the
+                # day, never linkable to an IP or across days.
+                visitor = account_hash(user_id, today, self.secret, brand)
+                limit = self.account_limit
             if month_spend(session, now, self.prices) >= self.monthly_cap:
-                return Admission("spend_cap", seconds_to_next_month(now))
+                # Refused before the visitor counter: count the refusal only.
+                _bump_analytics(session, today, refused=1)
+                return Admission("spend_cap", seconds_to_next_month(now), limit=limit, used=0)
             session.execute(delete(UsageCounter).where(UsageCounter.day < today))
             count = session.execute(
                 insert(UsageCounter)
-                .values(
-                    day=today,
-                    visitor=visitor_hash(client_ip, today, self.secret, brand),
-                    questions=1,
-                )
+                .values(day=today, visitor=visitor, questions=1)
                 .on_conflict_do_update(
                     index_elements=[UsageCounter.day, UsageCounter.visitor],
                     set_={"questions": UsageCounter.questions + 1},
                 )
                 .returning(UsageCounter.questions)
             ).scalar_one()
-        if count > self.daily_limit:
-            return Admission("rate_limited", seconds_to_next_day(now))
-        return Admission("ok")
+            outcome: Outcome = "ok" if count <= limit else "rate_limited"
+            _bump_analytics(
+                session,
+                today,
+                visitors=1 if count == 1 else 0,
+                questions=1 if outcome == "ok" else 0,
+                refused=1 if outcome == "rate_limited" else 0,
+            )
+        retry = seconds_to_next_day(now) if outcome == "rate_limited" else 0
+        return Admission(outcome, retry, limit=limit, used=count)
+
+
+def _bump_analytics(
+    session: Session, day: date, visitors: int = 0, questions: int = 0, refused: int = 0
+) -> None:
+    """Upsert today's aggregate-only `analytics_daily` row (never any visitor identity)."""
+    session.execute(
+        insert(AnalyticsDaily)
+        .values(day=day, visitors=visitors, questions=questions, refused=refused)
+        .on_conflict_do_update(
+            index_elements=[AnalyticsDaily.day],
+            set_={
+                "visitors": AnalyticsDaily.visitors + visitors,
+                "questions": AnalyticsDaily.questions + questions,
+                "refused": AnalyticsDaily.refused + refused,
+            },
+        )
+    )

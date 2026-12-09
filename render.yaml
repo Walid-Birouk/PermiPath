@@ -19,6 +19,12 @@ services:
         - sources/regimes.yaml
         - infra/backend.Dockerfile
     envVars:
+      # The frontend service (Vercel / Render) separately needs: NEXT_PUBLIC_SUPABASE_URL and
+      # NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY (same Supabase project as SUPABASE_URL below),
+      # the shared group below via `fromGroup: permipath-shared` (so INTERNAL_PROXY_SECRET is
+      # ONE value on both services), FORWARD_CLIENT_IP="true" and API_URL.
+      # --- shared with the frontend service via the env var group -------------------------
+      - fromGroup: permipath-shared
       # --- secrets: entered in the Dashboard -------------------------------------------
       - key: DATABASE_URL # Supabase session pooler URL, with ?sslmode=require
         sync: false
@@ -36,6 +42,8 @@ services:
         sync: false
       - key: BRAND_API_KEYS # e.g. permipath:<secret>; set the raw <secret> as PERMIPATH_API_KEY on the frontend
         sync: false
+      - key: SUPABASE_URL # Supabase project URL (Project Settings > API); the backend verifies Auth JWTs against its JWKS — must match the frontend's NEXT_PUBLIC_SUPABASE_URL
+        sync: false
       # --- generated once by Render ------------------------------------------------------
       - key: IP_HASH_SECRET
         generateValue: true
@@ -50,9 +58,23 @@ services:
         value: https://cloud.langfuse.com
       - key: LANGFUSE_ENVIRONMENT
         value: production
-      - key: DAILY_QUESTION_LIMIT
-        value: "20"
+      - key: DAILY_QUESTION_LIMIT # anonymous visitors per UTC day; accounts get ACCOUNT_DAILY_QUESTION_LIMIT
+        value: "10"
+      - key: ACCOUNT_DAILY_QUESTION_LIMIT # questions per UTC day for a logged-in account (D-020)
+        value: "100"
       - key: MONTHLY_SPEND_CAP_EUR
         value: "5"
       - key: ENABLED_TOPICS # indexed Phase 2 topics unlocked (D-029, D-032): visiteur, VPF, regroupement familial, naturalisation
         value: "naturalisation,family_reunification,other_permit"
+
+# Shared environment variable group: ONE value per key, attached to every service that needs
+# it via `- fromGroup: permipath-shared` in its envVars. INTERNAL_PROXY_SECRET lives here so
+# the backend and the Next.js frontend share the exact same value. Never set
+# `generateValue: true` for it on both services: Render would generate two DIFFERENT secrets,
+# the backend would reject every X-Proxy-Secret, and proxy IP forwarding would silently fall
+# back to the rightmost X-Forwarded-For entry.
+envVarGroups:
+  - name: permipath-shared
+    envVars:
+      - key: INTERNAL_PROXY_SECRET # the Next.js proxy sends it as X-Proxy-Secret; the backend compares it (constant-time) to trust X-Client-IP
+        sync: false # enter ONCE in the Render Dashboard; both services attach this group

@@ -61,7 +61,14 @@ def test_ask_returns_503_on_upstream_error_without_leaking_question(
     from app.limits import Admission
 
     class Allow:
-        def admit(self, client_ip: str, *, brand: str = "b2c") -> Admission:
+        def admit(
+            self,
+            client_ip: str,
+            now: Any = None,
+            *,
+            brand: str = "b2c",
+            user_id: str | None = None,
+        ) -> Admission:
             return Admission("ok")
 
     def boom(_: dict[str, Any]) -> dict[str, Any]:
@@ -126,3 +133,29 @@ def test_jev_enabled_reads_settings_when_no_os_env(monkeypatch: pytest.MonkeyPat
 
     assert enabled() is True
     get_settings.cache_clear()
+
+
+def test_supabase_url_is_loaded_and_trailing_slash_stripped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """D-044: SUPABASE_URL drives the backend's JWKS verification of Supabase Auth JWTs."""
+    monkeypatch.setenv("SUPABASE_URL", "https://abc123.supabase.co/")
+    settings = Settings(_env_file=None, database_url="postgresql://u:p@h/d")
+    assert settings.supabase_url == "https://abc123.supabase.co"
+
+
+def test_supabase_url_empty_counts_as_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SUPABASE_URL", "")
+    settings = Settings(_env_file=None, database_url="postgresql://u:p@h/d")
+    assert settings.supabase_url is None
+
+
+def test_trust_forwarded_for_needs_no_local_secret(monkeypatch: pytest.MonkeyPatch) -> None:
+    """D-044: accounts live in Supabase Auth, so TRUST_FORWARDED_FOR=true no longer requires
+    a local AUTH_SECRET — forwarded headers are gated by INTERNAL_PROXY_SECRET instead."""
+    monkeypatch.delenv("AUTH_SECRET", raising=False)
+    settings = Settings(
+        _env_file=None, database_url="postgresql://u:p@h/d", trust_forwarded_for=True
+    )
+    assert settings.trust_forwarded_for is True
+    assert settings.supabase_url is None

@@ -213,11 +213,11 @@ function checkLines(check: EligibilityResponse["checks"][number], lang: Lang): s
     }
   } else if (check.name === "tension") {
     if (str("arrete_date")) {
-      lines.push(`${lang === "fr" ? "Arrêté du" : "Order of"} ${str("arrete_date")}${str("arrete_nor") ? ` — NOR ${str("arrete_nor")}` : ""}`);
+      lines.push(`${lang === "fr" ? "Arrêté du" : "Order of"} ${str("arrete_date")}${str("arrete_nor") ? ` (NOR ${str("arrete_nor")})` : ""}`);
     }
     if (str("job_label")) lines.push(str("job_label")!);
   } else if (check.name === "employer") {
-    if (str("nom_complet")) lines.push(`${str("nom_complet")!} (SIREN ${str("siren") ?? "—"})`);
+    if (str("nom_complet")) lines.push(`${str("nom_complet")!} (SIREN ${str("siren") ?? "N/A"})`);
     if (str("source_url")) lines.push(str("source_url")!);
   } else if (check.name === "local_office") {
     if (str("office_name")) lines.push(str("office_name")!);
@@ -233,7 +233,7 @@ function PdfDocument({ response, lang }: { response: EligibilityResponse; lang: 
   const docLabel = `${copy.pdf.title} · ${copy.headerTitle}`;
 
   return (
-    <Document title={`${copy.pdf.title} — ${copy.pdf.subtitle}`} language={lang}>
+    <Document title={`${copy.pdf.title}: ${copy.pdf.subtitle}`} language={lang}>
       <Page size="A4" style={styles.page}>
         {/* Header — "PermiPath" appears exactly once, left; doc identity right */}
         <View style={styles.header} fixed>
@@ -271,7 +271,7 @@ function PdfDocument({ response, lang }: { response: EligibilityResponse; lang: 
             <View style={styles.summaryColumn}>
               <Text style={styles.summaryLabel}>{copy.pdf.recommendedLine.toUpperCase()}</Text>
               <Text style={styles.summaryValue}>
-                {response.recommended_permit ? permitLabel(response.recommended_permit, lang) : "—"}
+                {response.recommended_permit ? permitLabel(response.recommended_permit, lang) : "N/A"}
               </Text>
             </View>
           </View>
@@ -346,7 +346,7 @@ function PdfDocument({ response, lang }: { response: EligibilityResponse; lang: 
               <Text style={{ fontFamily: "Helvetica-Bold" }}>
                 [{c.n}]{isInternalCitationRef(c.ref) ? "" : ` ${c.ref}`}
               </Text>
-              {" — "}
+              {" · "}
               {c.title} ({copy.inForceDate} {c.in_force_date})
             </Text>
             {safeHref(c.url) ? (

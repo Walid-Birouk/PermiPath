@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { FormEvent, KeyboardEvent, ReactNode, useEffect, useRef, useState } from "react";
 
 import {
@@ -21,6 +22,7 @@ import {
 } from "./i18n";
 import { LocationPicker } from "./location-picker";
 import { ThemeToggle } from "./theme-toggle";
+import { AuthModal, AuthMode } from "./auth-modal";
 import { ContextPatch, ThreadTurn, TurnCard } from "./turn-card";
 import { BrandMark } from "../components/brand-mark";
 import { LangToggle } from "../components/lang-toggle";
@@ -28,6 +30,7 @@ import { ModeSwitcher } from "../components/mode-switcher";
 import { ModelSwitcher } from "../components/model-switcher";
 import { SourcesPill } from "../components/sources-pill";
 import { Select } from "../components/ui/select";
+import { createClient } from "../lib/supabase/client";
 
 // Fallback union of the backend catalog ids (`GET /models`): used to validate a
 // persisted model before the catalog arrives. The actual default comes from the
@@ -40,6 +43,12 @@ interface ModelsCatalog {
 }
 
 const STORAGE_KEY = "permipath:session:v1";
+
+/** True when the Supabase project env vars are set (build-time inlined NEXT_PUBLIC_*): without
+ * them there is no account UI and every request stays anonymous. */
+const SUPABASE_CONFIGURED = Boolean(
+  process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+);
 
 interface PersistedSession {
   lang: Lang;
@@ -85,6 +94,15 @@ interface Thread {
   location: CommuneOption | null;
   permitType: PermitType | "";
   turns: ThreadTurn[];
+}
+
+/** Daily question quota. `used`/`remaining` are null until the first /ask
+ *  response (200 body or 429 headers) reports them; the account tier applies
+ *  as soon as the Supabase session is forwarded by the /api/ask proxy. */
+interface QuotaState {
+  limit: number;
+  used: number | null;
+  remaining: number | null;
 }
 
 function makeId(): string {
@@ -190,10 +208,19 @@ export function AskClient({ statusSlot }: AskClientProps) {
   const [defaultModel, setDefaultModel] = useState<ModelId | null>(null);
   const [inputError, setInputError] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const pathname = usePathname();
   const [contextOpen, setContextOpen] = useState(false);
+  // Account state: the Supabase Auth session lives in SSR cookies (no token in JS or
+  // localStorage); only the e-mail is mirrored here for the account chip. Null until the
+  // session resolves: the initial render matches SSR.
+  const [accountEmail, setAccountEmail] = useState<string | null>(null);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authMode, setAuthMode] = useState<AuthMode>("login");
+  const [quota, setQuota] = useState<QuotaState | null>(null);
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const threadEndRef = useRef<HTMLDivElement | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
 
   const t = COPY[lang];
   const activeThread = threads.find((th) => th.id === activeThreadId) ?? null;
@@ -228,6 +255,43 @@ export function AskClient({ statusSlot }: AskClientProps) {
     }
     window.addEventListener("keydown", onGlobalKeyDown);
     return () => window.removeEventListener("keydown", onGlobalKeyDown);
+  }, []);
+
+  // Close the mobile drawer on every route change. The `/` shell stays mounted
+  // across client-side navigations (cacheComponents), so without this the open
+  // drawer would survive a / -> /check -> / round trip and, being z-40 over the
+  // z-20 header, would cover the navbar's hamburger on mobile.
+  useEffect(() => {
+    setSidebarOpen(false);
+  }, [pathname]);
+
+  // Mobile virtual keyboard: with interactive-widget=resizes-content the dvh shell
+  // already shrinks on Android Chrome; on iOS Safari the dynamic viewport does not
+  // follow the keyboard, so pin the app shell to visualViewport.height while it is
+  // smaller than the window (keyboard open). The composer then sits directly above
+  // the keyboard the moment the textarea is focused, with no jump on first keystroke.
+  useEffect(() => {
+    const visualViewport = window.visualViewport;
+    if (!visualViewport) return;
+    const vv: VisualViewport = visualViewport;
+    function applyViewportHeight() {
+      const el = rootRef.current;
+      if (!el) return;
+      if (vv.height < window.innerHeight - 1) {
+        el.style.height = `${vv.height}px`;
+      } else {
+        el.style.height = "";
+      }
+    }
+    applyViewportHeight();
+    vv.addEventListener("resize", applyViewportHeight);
+    vv.addEventListener("scroll", applyViewportHeight);
+    window.addEventListener("orientationchange", applyViewportHeight);
+    return () => {
+      vv.removeEventListener("resize", applyViewportHeight);
+      vv.removeEventListener("scroll", applyViewportHeight);
+      window.removeEventListener("orientationchange", applyViewportHeight);
+    };
   }, []);
 
   useEffect(() => {
@@ -277,6 +341,31 @@ export function AskClient({ statusSlot }: AskClientProps) {
       });
     return () => {
       cancelled = true;
+    };
+  }, []);
+
+  // Supabase Auth session (cookie-based SSR): resolve the current session once, then
+  // follow auth state changes (sign-in / sign-out / token refresh). Without the Supabase
+  // env vars (local dev without a project) the user simply stays anonymous.
+  useEffect(() => {
+    if (!SUPABASE_CONFIGURED) {
+      return;
+    }
+    const supabase = createClient();
+    let cancelled = false;
+    void supabase.auth.getSession().then(({ data }) => {
+      if (cancelled) return;
+      setAccountEmail(data.session?.user.email ?? null);
+    });
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      setAccountEmail(session?.user.email ?? null);
+      if (!session) setQuota(null); // signed out: the next /ask reports the anonymous quota
+    });
+    return () => {
+      cancelled = true;
+      subscription.unsubscribe();
     };
   }, []);
 
@@ -439,7 +528,12 @@ export function AskClient({ statusSlot }: AskClientProps) {
     try {
       const response = await fetch("/api/ask", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          // The /api/ask proxy reads the Supabase session from the cookies and forwards
+          // the access token as a Bearer header itself — signed-in users get the higher
+          // account daily limit without the client handling any token.
+        },
         body: JSON.stringify({
           question: cleaned,
           fallback_lang: currentLang,
@@ -457,6 +551,13 @@ export function AskClient({ statusSlot }: AskClientProps) {
 
       if (response.status === 429) {
         const hint = formatRetryAfter(response.headers.get("retry-after"), currentLang);
+        // The proxy copies the backend's quota counters onto the 429 too: keep the
+        // pill accurate even on the refusal (remaining is typically 0 here).
+        const remaining = Number.parseInt(response.headers.get("x-quota-remaining") ?? "", 10);
+        const limit = Number.parseInt(response.headers.get("x-quota-limit") ?? "", 10);
+        if (Number.isFinite(remaining) && Number.isFinite(limit) && limit > 0) {
+          setQuota({ limit, used: null, remaining });
+        }
         updateTurn({ status: "error", error: copy.errors.rateLimited(hint) });
         return;
       }
@@ -488,6 +589,19 @@ export function AskClient({ statusSlot }: AskClientProps) {
       }
 
       const data = (await response.json()) as AskResponse;
+      // Track the daily quota for the pill next to the composer (best effort:
+      // older backends simply omit the field).
+      if (
+        data.quota &&
+        typeof data.quota.limit === "number" &&
+        typeof data.quota.remaining === "number"
+      ) {
+        setQuota({
+          limit: data.quota.limit,
+          used: typeof data.quota.used === "number" ? data.quota.used : null,
+          remaining: data.quota.remaining,
+        });
+      }
       // Switch UI language to match the detected prompt language
       if (data.lang_detected !== false && data.lang !== lang) {
         setLang(data.lang);
@@ -579,6 +693,35 @@ export function AskClient({ statusSlot }: AskClientProps) {
     void runTurn(turn.question, nat, turn.stage, permit, turn.lang, activeThread.id, turn.id, loc);
   }
 
+  /** Thumbs feedback on a turn's logged query (POST /feedback, optimistic — the first
+   *  vote wins server-side; the local state records it for this visit). */
+  function handleFeedback(turn: ThreadTurn, value: "up" | "down") {
+    const queryLogId = turn.response?.query_log_id;
+    if (!queryLogId || turn.feedback) return;
+    setThreads((prev) =>
+      prev.map((th) => ({
+        ...th,
+        turns: th.turns.map((t) => (t.id === turn.id ? { ...t, feedback: value } : t)),
+      })),
+    );
+    fetch("/api/feedback", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query_log_id: queryLogId, feedback: value }),
+    }).catch(() => {
+      // Non-fatal: the vote stays local for this visit.
+    });
+  }
+
+  /** Sign out of Supabase Auth; the session cookies are cleared and the account chip
+   *  disappears via the auth-state listener. */
+  function handleSignOut() {
+    if (!SUPABASE_CONFIGURED) {
+      return;
+    }
+    void createClient().auth.signOut();
+  }
+
   async function handleLocationChange(commune: CommuneOption | null, targetTurnId?: string) {
     setLocation(commune);
     if (!activeThread) return;
@@ -631,6 +774,17 @@ export function AskClient({ statusSlot }: AskClientProps) {
     }
   }
 
+  /** Small pill with the daily question quota, shown above the composer once the
+   *  backend has reported counters (200 body or 429 headers). */
+  const quotaPill =
+    quota && quota.remaining !== null && quota.limit > 0 ? (
+      <div className="flex justify-center">
+        <span className="inline-flex items-center rounded-full border border-black/[0.07] bg-white/80 px-2.5 py-0.5 text-[11px] text-[#5F6368] dark:border-zinc-800 dark:bg-zinc-900/80 dark:text-zinc-400">
+          {t.quotaRemaining(quota.remaining, quota.limit)}
+        </span>
+      </div>
+    ) : null;
+
   function renderComposer(mode: "hero" | "docked") {
     const isHero = mode === "hero";
     return (
@@ -659,6 +813,11 @@ export function AskClient({ statusSlot }: AskClientProps) {
               autoResize(e.target);
             }}
             onKeyDown={handleKeyDown}
+            onFocus={(e) => {
+              // Fallback for browsers where the shell did not resize with the
+              // keyboard: make sure the input itself is on screen immediately.
+              e.currentTarget.scrollIntoView({ block: "nearest" });
+            }}
             placeholder={isHero ? t.questionPlaceholder : t.followUpPlaceholder}
             disabled={isBusy}
             aria-label={isHero ? t.questionPlaceholder : t.followUpPlaceholder}
@@ -709,7 +868,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
   }
 
   return (
-    <div className="flex h-dvh overflow-hidden bg-background text-foreground">
+    <div ref={rootRef} className="flex h-dvh overflow-hidden bg-background text-foreground">
       {/* Mobile sidebar backdrop */}
       {sidebarOpen && (
         <button
@@ -1016,10 +1175,54 @@ export function AskClient({ statusSlot }: AskClientProps) {
           )}
         </div>
 
-        {/* Sidebar Footer — strictly Métriques + API status pill on one row.
-            The local-storage privacy note lives as a tooltip on the lock icon
-            next to the HISTORIQUE heading. */}
-        <div className="flex items-center justify-between gap-2 border-t border-black/[0.06] p-3 dark:border-zinc-800/80">
+        {/* Sidebar Footer — account row (sign in / create account, or account chip
+            + sign-out) above the Métriques + API status row. The local-storage
+            privacy note lives as a tooltip on the lock icon next to HISTORIQUE. */}
+        <div className="flex flex-col gap-2 border-t border-black/[0.06] p-3 dark:border-zinc-800/80">
+          {SUPABASE_CONFIGURED &&
+            (accountEmail ? (
+            <div className="flex items-center justify-between gap-2">
+              <span
+                title={accountEmail ?? t.account.accountTitle}
+                className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-black/[0.07] bg-white/80 px-2.5 py-1 text-[11px] text-[#1F1F1F] dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200"
+              >
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="h-3 w-3 shrink-0"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="8" r="4" />
+                  <path d="M4 21c.8-4 4-6.5 8-6.5s7.2 2.5 8 6.5" />
+                </svg>
+                <span className="truncate">{accountEmail ?? t.account.accountTitle}</span>
+              </span>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="shrink-0 rounded-lg px-2 py-1.5 text-xs font-medium text-[#5F6368] transition-colors hover:bg-black/[0.04] hover:text-[#1F1F1F] dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
+              >
+                {t.account.signOut}
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMode("login");
+                setAuthModalOpen(true);
+              }}
+              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-black/[0.07] bg-white/80 px-3 py-2 text-xs font-medium text-[#1F1F1F] transition-all hover:bg-white hover:shadow-sm dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+            >
+              {t.account.signIn} / {t.account.createAccount}
+            </button>
+          ))}
+          <div className="flex items-center justify-between gap-2">
           <Link
             href="/metrics"
             className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-medium text-[#5F6368] transition-colors hover:bg-black/[0.04] hover:text-[#1F1F1F] dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
@@ -1041,6 +1244,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
             {lang === "fr" ? "Métriques" : "Metrics"}
           </Link>
           <div className="flex shrink-0 items-center whitespace-nowrap">{statusSlot}</div>
+          </div>
         </div>
       </aside>
 
@@ -1118,10 +1322,13 @@ export function AskClient({ statusSlot }: AskClientProps) {
         </header>
 
         {/* Home / Empty State: viewport-locked (h-dvh), the middle column scrolls
-            only if it overflows, and the composer is docked at the bottom */}
+            only if it overflows, and the composer is docked at the bottom. On md+
+            the column is a flex column and the hero block carries auto margins,
+            so it centers vertically between the top bar and the composer; below
+            md the block layout (top-aligned) is unchanged. */}
         {!activeThread ? (
           <>
-            <main className="min-h-0 flex-1 overflow-y-auto">
+            <main className="min-h-0 flex-1 overflow-y-auto md:flex md:flex-col">
               <div className="m-auto flex w-full max-w-3xl flex-col gap-8 px-4 py-10 sm:px-6 sm:py-12">
                 <div className="flex flex-col items-center gap-2.5 text-center">
                   <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-[#5F6368] dark:text-zinc-500">
@@ -1176,7 +1383,11 @@ export function AskClient({ statusSlot }: AskClientProps) {
                 aria-hidden="true"
               />
               <div className="relative mx-auto flex w-full max-w-3xl flex-col gap-1.5">
+                {quotaPill}
                 {renderComposer("hero")}
+                <p className="text-center text-[11px] text-[#5F6368] dark:text-zinc-500">
+                  {t.privacyNotice}
+                </p>
                 <p className="text-center text-[11px] text-[#5F6368] dark:text-zinc-500">
                   {t.licenceFooter}
                 </p>
@@ -1198,6 +1409,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
                     onFollowUp={handleFollowUp}
                     onRetry={handleRetry}
                     onRerunWithContext={handleRerunWithContext}
+                    onFeedback={handleFeedback}
                     collapseOfficeCard={Boolean(
                       currentKey &&
                         activeThread.turns
@@ -1218,7 +1430,11 @@ export function AskClient({ statusSlot }: AskClientProps) {
                 aria-hidden="true"
               />
               <div className="relative mx-auto flex w-full max-w-3xl flex-col gap-1.5">
+                {quotaPill}
                 {renderComposer("docked")}
+                <p className="text-center text-[11px] text-[#5F6368] dark:text-zinc-500">
+                  {t.privacyNotice}
+                </p>
                 <p className="text-center text-[11px] text-[#5F6368] dark:text-zinc-500">
                   {t.licenceFooter}
                 </p>
@@ -1228,6 +1444,15 @@ export function AskClient({ statusSlot }: AskClientProps) {
         )}
 
       </div>
+
+      {/* Sign-in / create-account / reset-password dialog (Supabase Auth) */}
+      <AuthModal
+        lang={lang}
+        open={authModalOpen}
+        mode={authMode}
+        onClose={() => setAuthModalOpen(false)}
+        onModeChange={setAuthMode}
+      />
     </div>
   );
 }

@@ -2,7 +2,7 @@
  * FR/EN copy for the /check Hiring Pre-Check (Phase 4).
  *
  * Isolated from the main app copy (`src/app/i18n.ts`) so the route can be extracted into
- * a standalone brand later. Rule 6 (AGENTS.md): no legal figure ever appears in this copy —
+ * a standalone brand later. Rule 6 (AGENTS.md): no legal figure ever appears in this copy:
  * thresholds, salaries, dates and list references all come from the API response.
  * No PII is persisted: the language lives in React state only.
  */
@@ -143,7 +143,7 @@ const PERMIT_LABELS_FR: Record<string, string> = {
   cst_salarie: "Carte de séjour « salarié » (CESEDA)",
   cst_travailleur_temporaire: "Carte de séjour « travailleur temporaire » (CESEDA)",
   cr_salarie: "Certificat de résidence « salarié » (accord franco-algérien)",
-  talent_salarie_qualifie: "Passeport talent — salarié qualifié",
+  talent_salarie_qualifie: "Passeport talent (salarié qualifié)",
   talent: "Passeport talent",
   carte_bleue_europeenne: "Carte bleue européenne",
   rece: "Carte « recherche d'emploi / création d'entreprise » (RECE)",
@@ -154,7 +154,7 @@ const PERMIT_LABELS_EN: Record<string, string> = {
   cst_salarie: "« Salaried worker » residence permit (CESEDA)",
   cst_travailleur_temporaire: "« Temporary worker » residence permit (CESEDA)",
   cr_salarie: "« Salaried worker » residence certificate (Franco-Algerian agreement)",
-  talent_salarie_qualifie: "Talent passport — qualified employee",
+  talent_salarie_qualifie: "Talent passport (qualified employee)",
   talent: "Talent passport",
   carte_bleue_europeenne: "EU Blue Card",
   rece: "Job-search / business-creation (RECE) permit",
@@ -164,14 +164,14 @@ const PERMIT_LABELS_EN: Record<string, string> = {
 const THRESHOLD_LABELS_FR: Record<string, string> = {
   smic_salarie: "SMIC mensuel brut (salarié)",
   rece_master_exemption: "Seuil RECE / dispense master",
-  talent_salarie_qualifie: "Seuil talent — salarié qualifié",
+  talent_salarie_qualifie: "Seuil talent (salarié qualifié)",
   carte_bleue_europeenne: "Seuil carte bleue européenne",
 };
 
 const THRESHOLD_LABELS_EN: Record<string, string> = {
   smic_salarie: "Gross monthly minimum wage (SMIC)",
   rece_master_exemption: "RECE / master exemption threshold",
-  talent_salarie_qualifie: "Talent — qualified employee threshold",
+  talent_salarie_qualifie: "Talent threshold (qualified employee)",
   carte_bleue_europeenne: "EU Blue Card threshold",
 };
 
@@ -220,7 +220,7 @@ export const CHECK_COPY: Record<Lang, CheckCopy> = {
       jobTitle: "Intitulé du poste",
       jobTitlePlaceholder: "Data engineer",
       romeCode: "Code ROME (optionnel)",
-      romeHint: "Format : une lettre A–N puis 4 chiffres",
+      romeHint: "Lettre de A à N, puis 4 chiffres",
       location: "Ville, code postal ou région",
       locationPlaceholder: "Lyon, 69003…",
       employerSiren: "SIREN de l'employeur (optionnel)",
@@ -251,13 +251,13 @@ export const CHECK_COPY: Record<Lang, CheckCopy> = {
     },
     verdictNotes: {
       eligible:
-        "Les vérifications déterministes indiquent que l'offre remplit les conditions publiées pour le titre recommandé.",
+        "L'offre remplit les conditions publiées pour le titre recommandé.",
       conditional:
-        "L'offre remplit une partie des conditions ; la décision dépend de conditions complémentaires détaillées dans les sources citées (régime applicable, situation de l'emploi, conditions propres au titre).",
+        "Certaines conditions sont remplies. La décision dépend des conditions détaillées dans les sources citées.",
       ineligible:
-        "Au moins une condition officielle n'est pas remplie — voir les vérifications ci-dessous.",
+        "Une condition officielle au moins n'est pas remplie. Voir les vérifications ci-dessous.",
       needs_review:
-        "Les critères de base ont été vérifiés, mais ce dossier nécessite un examen au cas par cas.",
+        "Ce dossier nécessite un examen au cas par cas.",
     },
     regimeLabel: "Régime applicable",
     overrideNotes: {
@@ -271,7 +271,7 @@ export const CHECK_COPY: Record<Lang, CheckCopy> = {
     },
     recommendedPermit: "Titre recommandé",
     nonApplicableWarning: (permits) =>
-      `Attention : le régime applicable n'a pas d'équivalent pour le(s) titre(s) CESEDA suivant(s), qui ne peuvent pas être attribués : ${permits}.`,
+      `Le régime applicable n'a pas d'équivalent pour ces titres CESEDA : ${permits}. Ils ne peuvent pas être attribués.`,
     permitLabels: PERMIT_LABELS_FR,
     checkTitles: {
       salary: "Salaire & seuils",
@@ -287,13 +287,13 @@ export const CHECK_COPY: Record<Lang, CheckCopy> = {
       skipped: "Non renseigné",
     },
     notListedNote:
-      "Le métier ne figure pas sur la liste officielle des métiers en tension — information neutre, pas une disqualification.",
+      "Métier absent de la liste officielle des métiers en tension. Ce n'est pas une disqualification.",
     skippedNote: "Non applicable : information non fournie dans la requête.",
-    unavailableNote: "Service officiel momentanément indisponible — vérifiez la source citée.",
-    employerSkippedNote: "SIREN non renseigné — vérification employeur ignorée.",
+    unavailableNote: "Service officiel indisponible. Consultez la source citée.",
+    employerSkippedNote: "SIREN non renseigné. Vérification employeur ignorée.",
     employerNotListedNote:
       "Aucun établissement trouvé pour ce SIREN dans l'Annuaire des Entreprises.",
-    officeSkippedNote: "Ville non renseignée — préfecture non identifiée.",
+    officeSkippedNote: "Ville non renseignée. Préfecture non identifiée.",
     salaryCard: {
       annualGross: "Salaire annuel brut",
       monthlyGross: "Salaire mensuel brut",
@@ -318,7 +318,7 @@ export const CHECK_COPY: Record<Lang, CheckCopy> = {
     employerCard: {
       active: "Entreprise active",
       inactive: "Entreprise cessée",
-      jeiBadge: "JEI — jeune entreprise innovante",
+      jeiBadge: "JEI (jeune entreprise innovante)",
       naf: "Code NAF",
       idcc: "Conventions collectives (IDCC)",
       idccNone: "non renseigné",
@@ -409,7 +409,7 @@ export const CHECK_COPY: Record<Lang, CheckCopy> = {
       jobTitle: "Job title",
       jobTitlePlaceholder: "Data engineer",
       romeCode: "ROME code (optional)",
-      romeHint: "Format: one letter A–N then 4 digits",
+      romeHint: "One letter A to N, then 4 digits",
       location: "City, postal code or region",
       locationPlaceholder: "Lyon, 69003…",
       employerSiren: "Employer SIREN (optional)",
@@ -439,13 +439,13 @@ export const CHECK_COPY: Record<Lang, CheckCopy> = {
     },
     verdictNotes: {
       eligible:
-        "The deterministic checks indicate the offer meets the published conditions for the recommended permit.",
+        "The offer meets the published conditions for the recommended permit.",
       conditional:
-        "The offer meets some conditions; the outcome depends on further conditions detailed in the cited sources (governing regime, labour-market situation, permit-specific rules).",
+        "Some conditions are met. The decision depends on further conditions in the cited sources.",
       ineligible:
-        "At least one official condition is not met — see the checks below.",
+        "At least one official condition is not met. See the checks below.",
       needs_review:
-        "The basic criteria have been checked, but this case needs an individual review.",
+        "This case needs an individual review.",
     },
     regimeLabel: "Governing regime",
     overrideNotes: {
@@ -459,7 +459,7 @@ export const CHECK_COPY: Record<Lang, CheckCopy> = {
     },
     recommendedPermit: "Recommended permit",
     nonApplicableWarning: (permits) =>
-      `Warning: the governing regime has no equivalent for the following CESEDA permit(s), which cannot be granted: ${permits}.`,
+      `The governing regime has no equivalent for these CESEDA permits: ${permits}. They cannot be granted.`,
     permitLabels: PERMIT_LABELS_EN,
     checkTitles: {
       salary: "Salary & thresholds",
@@ -475,13 +475,13 @@ export const CHECK_COPY: Record<Lang, CheckCopy> = {
       skipped: "Skipped",
     },
     notListedNote:
-      "The occupation is not on the official shortage list — neutral information, not a disqualification.",
+      "Occupation not on the official shortage list. Not a disqualification.",
     skippedNote: "Not applicable: the field was not provided in the request.",
-    unavailableNote: "Official service temporarily unavailable — check the cited source.",
-    employerSkippedNote: "No SIREN provided — employer check skipped.",
+    unavailableNote: "Official service unavailable. Check the cited source.",
+    employerSkippedNote: "No SIREN provided. Employer check skipped.",
     employerNotListedNote:
       "No company found for this SIREN in the official French business registry.",
-    officeSkippedNote: "No location provided — competent prefecture not identified.",
+    officeSkippedNote: "No location provided. Competent prefecture not identified.",
     salaryCard: {
       annualGross: "Gross annual salary",
       monthlyGross: "Gross monthly salary",
@@ -506,7 +506,7 @@ export const CHECK_COPY: Record<Lang, CheckCopy> = {
     employerCard: {
       active: "Company active",
       inactive: "Company closed",
-      jeiBadge: "JEI — innovative young company",
+      jeiBadge: "JEI (innovative young company)",
       naf: "NAF code",
       idcc: "Collective agreements (IDCC)",
       idccNone: "not specified",

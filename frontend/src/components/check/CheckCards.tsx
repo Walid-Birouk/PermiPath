@@ -27,17 +27,18 @@ const STATUS_STYLES: Record<CheckStatus, string> = {
 const STATUS_ICONS: Record<CheckStatus, string> = {
   pass: "✓",
   fail: "✕",
-  not_listed: "—",
+  not_listed: "",
   unavailable: "!",
   skipped: "·",
 };
 
 function StatusBadge({ copy, status }: { copy: CheckCopy; status: CheckStatus }) {
+  const icon = STATUS_ICONS[status];
   return (
     <span
       className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ${STATUS_STYLES[status]}`}
     >
-      <span aria-hidden="true">{STATUS_ICONS[status]}</span>
+      {icon && <span aria-hidden="true">{icon}</span>}
       {copy.statusLabels[status]}
     </span>
   );
@@ -176,7 +177,7 @@ function SalaryCard({
                 </div>
                 {muted ? (
                   <span className="shrink-0 whitespace-nowrap rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-500 dark:bg-zinc-800 dark:text-zinc-500">
-                    <span aria-hidden="true">—</span> {copy.salaryCard.notApplicable}
+                    {copy.salaryCard.notApplicable}
                   </span>
                 ) : (
                   <span
@@ -236,7 +237,7 @@ function TensionCard({ copy, check }: { copy: CheckCopy; check: CheckOut }) {
         {arreteDate && (
           <p className="text-[#5F6368] dark:text-zinc-500">
             {copy.tensionCard.arrete} {arreteDate}
-            {arreteNor && ` — NOR ${arreteNor}`}
+            {arreteNor && ` (NOR ${arreteNor})`}
           </p>
         )}
       </div>
@@ -306,7 +307,7 @@ function EmployerCard({ copy, check }: { copy: CheckCopy; check: CheckOut }) {
       <div className="flex flex-col gap-1.5">
         <DataRow
           label={checkDataString(check, "siren") ?? copy.employerCard.profile}
-          value={checkDataString(check, "nom_complet") ?? "—"}
+          value={checkDataString(check, "nom_complet") ?? "N/A"}
         />
         <p
           className={`text-xs font-semibold ${

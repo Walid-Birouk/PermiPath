@@ -30,10 +30,17 @@ EXPECTED_TABLES = {
 
 
 def test_schema_has_expected_tables(migrated_engine: Engine) -> None:
-    assert EXPECTED_TABLES.issubset(inspect(migrated_engine).get_table_names())
+    tables = inspect(migrated_engine).get_table_names()
+    assert EXPECTED_TABLES.issubset(tables)
+    # Accounts live in Supabase Auth now (D-044): no local `users` table.
+    assert "users" not in tables
 
 
-def test_query_logs_has_no_free_text_columns(migrated_engine: Engine) -> None:
+def test_query_logs_column_set(migrated_engine: Engine) -> None:
+    """D-044: query_logs carries the product-debugging columns (question text, rewritten
+    query, top score, cited sources, outcome, feedback — 30-day rolling retention) next to
+    the original metadata columns. A test asserts the exact set so no column is added or
+    dropped unnoticed."""
     columns = {c["name"] for c in inspect(migrated_engine).get_columns("query_logs")}
     assert columns == {
         "id",
@@ -44,7 +51,49 @@ def test_query_logs_has_no_free_text_columns(migrated_engine: Engine) -> None:
         "prompt_tokens",
         "completion_tokens",
         "eval_flags",
+        "tier",
+        "question_text",
+        "rewritten_query",
+        "top_score",
+        "cited_sources",
+        "outcome",
+        "feedback",
     }
+
+
+@pytest.mark.parametrize(
+    ("column", "value", "constraint"),
+    [
+        ("tier", "bogus", "ck_query_logs_tier"),
+        ("outcome", "bogus", "ck_query_logs_outcome"),
+        ("feedback", "meh", "ck_query_logs_feedback"),
+    ],
+)
+def test_query_logs_enforces_tier_outcome_feedback_constraints(
+    migrated_engine: Engine, column: str, value: str, constraint: str
+) -> None:
+    with pytest.raises(Exception, match=constraint), migrated_engine.begin() as conn:
+        conn.execute(text(f"INSERT INTO query_logs ({column}) VALUES (:v)"), {"v": value})
+
+
+def test_query_logs_accepts_the_full_debugging_row(migrated_engine: Engine) -> None:
+    with migrated_engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO query_logs (tier, question_text, rewritten_query, top_score,"
+                " cited_sources, outcome, feedback, journey_stage)"
+                " VALUES ('account', 'Ma question ?', 'question réécrite', 0.87,"
+                ' \'[{"n": 1, "ref": "law:L1", "title": "CESEDA", "url": "https://x"}]\'::jsonb,'
+                " 'ok', 'up', 'renewing')"
+            )
+        )
+        row = conn.execute(
+            text(
+                "SELECT tier, question_text, top_score, outcome, feedback,"
+                " jsonb_array_length(cited_sources) FROM query_logs"
+            )
+        ).one()
+    assert tuple(row) == ("account", "Ma question ?", 0.87, "ok", "up", 1)
 
 
 def test_chunk_tsv_is_generated_with_language_config(migrated_engine: Engine) -> None:

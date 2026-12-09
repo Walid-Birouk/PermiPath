@@ -1,8 +1,11 @@
+from datetime import date
+
 from fastapi.testclient import TestClient
 
 from app.main import create_app
 from app.usage import (
     CostBreakdownOut,
+    DailyUsageOut,
     PeriodUsageOut,
     PricingOut,
     UsageResponse,
@@ -17,7 +20,8 @@ def test_usage_endpoint_returns_aggregate_cost_summary() -> None:
         prompt_version="answer.v7",
         pricing=PricingOut(chat_input_per_m=1.5, chat_output_per_m=7.5, embed_input_per_m=0.1),
         monthly_cap_eur=5.0,
-        daily_question_limit=20,
+        daily_question_limit=10,
+        account_daily_question_limit=100,
         cap_used_pct=2.5,
         estimated_queries_remaining=487,
         month=PeriodUsageOut(
@@ -46,6 +50,11 @@ def test_usage_endpoint_returns_aggregate_cost_summary() -> None:
             ),
             avg_cost_per_query_usd=0.009639,
         ),
+        today=DailyUsageOut(day=date(2026, 12, 8), visitors=9, questions=21, refused=2),
+        last_30_days=[
+            DailyUsageOut(day=date(2026, 11, 27), visitors=5, questions=18, refused=1),
+            DailyUsageOut(day=date(2026, 12, 8), visitors=9, questions=21, refused=2),
+        ],
     )
     app = create_app()
     app.dependency_overrides[get_usage_provider] = lambda: lambda: sample
@@ -58,3 +67,14 @@ def test_usage_endpoint_returns_aggregate_cost_summary() -> None:
     assert body["month"]["queries"] == 13
     assert body["month"]["cost_usd"] == 0.125307
     assert body["estimated_queries_remaining"] == 487
+    # Two-tier limits and aggregate-only daily counters (D-020).
+    assert body["daily_question_limit"] == 10
+    assert body["account_daily_question_limit"] == 100
+    assert body["today"] == {
+        "day": "2026-12-08",
+        "visitors": 9,
+        "questions": 21,
+        "refused": 2,
+    }
+    assert [d["day"] for d in body["last_30_days"]] == ["2026-11-27", "2026-12-08"]
+    assert body["last_30_days"][-1] == body["today"]

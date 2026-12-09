@@ -9,7 +9,7 @@ a superseded decision is marked as such and references the entry that replaces i
 | D-002 | Database schema ownership and migrations | Accepted | 2026-11-25 |
 | D-003 | Chunk identity and versioning | Accepted | 2026-11-25 |
 | D-004 | Lexical search configuration | Accepted | 2026-11-25 |
-| D-005 | Query log contents | Accepted | 2026-11-25 |
+| D-005 | Query log contents | Superseded by D-044 | 2026-11-25 |
 | D-006 | Local stack composition | Accepted | 2026-11-25 |
 | D-007 | Dependency introduction policy | Accepted | 2026-11-25 |
 | D-008 | Own thin Légifrance client instead of pylegifrance | Accepted | 2026-11-26 |
@@ -30,6 +30,25 @@ a superseded decision is marked as such and references the entry that replaces i
 | D-023 | Backend host: Render free web service in Frankfurt | Accepted | 2026-11-27 |
 | D-024 | Agent built at server start (`WARM_START`) | Accepted | 2026-11-28 |
 | D-025 | Faithfulness judge: an LLM check of each sentence against its cited sources | Accepted | 2026-11-28 |
+| D-026 | Prompt `answer.v5`, judge `reasoning_effort="low"`, and answer-model comparison | Accepted | — |
+| D-027 | Permit-aware rules matching (`rag.rules`) and public `/metrics` export | Accepted | — |
+| D-028 | Production RAG hardening: trust boundaries, excerpt alignment, PII scrubbing, HNSW recall and eval CIs | Accepted | — |
+| D-029 | Expansion roadmap, held-out golden v2 split, and cross-family judge calibration | Accepted | — |
+| D-030 | Multi-brand engine readiness: `POST /eligibility/check`, brand API keys, brand-scoped rate limits | Accepted | — |
+| D-031 | Conversational intake: structured `missing_context`, user-voice `follow_ups`, inline context chips | Accepted | — |
+| D-032 | Scope widening to the indexed residence-permit perimeter | Accepted | — |
+| D-033 | Provider-outage resilience: lexical-only retrieval + optional fallback answerer | Accepted | — |
+| D-034 | Urgent handoff recourse links, bilingual retrieval precision, and UI/default-model alignment | Accepted | — |
+| D-035 | Default model `zai-glm-5-3` (reasoning `low`) and public model benchmark | Accepted | — |
+| D-036 | Governing-source-first precedence, faithfulness guard, and SQL rule prefiltering | Accepted | — |
+| D-037 | Corpus expansion, lexical SQL CTE materialization, and Step B isolated retrieval | Accepted | 2026-12-07 |
+| D-038 | Dual-vector query translation, balanced partial-regime retrieval, LLM intent topic, and eval observability | Accepted | 2026-12-07 |
+| D-039 | Ingestion-time Contextual Retrieval prefixes and Pure-SQL Okapi BM25 | Accepted | 2026-12-07 |
+| D-040 | Jev System One control loop: dual-regime retrieval, Noul reranker, 1-retry evidence gate, lazy-prompt triage | Accepted | 2026-12-08 |
+| D-041 | DeepSeek (CN, direct API) as default answerer, `GET /models` catalog with EU/CN region badges | Accepted | 2026-12-08 |
+| D-042 | Two-tier daily question limit and minimal accounts | Superseded by D-044 | 2026-12-09 |
+| D-043 | Aggregate-only usage analytics (visits, prompts) | Accepted | 2026-12-09 |
+| D-044 | Supabase Auth, 30-day query_logs and thumbs feedback | Accepted | 2026-12-09 |
 
 ---
 
@@ -85,6 +104,10 @@ and `french` otherwise. It is indexed with GIN.
 (`plainto_tsquery('french', …)` for French chunks).
 
 ## D-005 — Query log contents
+
+> **Superseded by D-044** (2026-12-09): AGENTS.md rule 5 was amended to allow user prompts and
+> feedback in `query_logs` on a 30-day rolling retention; the column set is now the one in
+> D-044, still asserted by a migration test.
 
 **Context.** AGENTS.md rule 5 limits logs to timestamp, journey stage, retrieved chunk IDs,
 latency, token counts and eval flags.
@@ -461,11 +484,11 @@ rate limiting and spend tracking in Postgres (no Redis) and no stored personal d
 
 | Topic | Rule |
 |---|---|
-| Visitor | `HMAC(HMAC(IP_HASH_SECRET, day), client IP)`, hex. The raw IP is never stored; the hash changes every day; rows of past days are deleted on every write (table `usage_counters`, migration 0006). Behind a proxy, `TRUST_FORWARDED_FOR=true` reads the first `X-Forwarded-For` entry. |
+| Visitor | `HMAC(HMAC(IP_HASH_SECRET, day), client IP)`, hex. The raw IP is never stored; the hash changes every day; rows of past days are deleted on every write (table `usage_counters`, migration 0006). Behind a proxy, `TRUST_FORWARDED_FOR=true` reads the RIGHTMOST `X-Forwarded-For` entry (the proxy-appended one; amended by D-042 item 9, kept by D-044 item 6 — the left entries are client-spoofable). |
 | Daily limit | `DAILY_QUESTION_LIMIT` questions per visitor per UTC day; one atomic `INSERT ... ON CONFLICT DO UPDATE ... RETURNING`. Over the limit: HTTP 429 `rate_limited`, `Retry-After` until midnight UTC. |
 | Spend | Month-to-date tokens in `query_logs` (prompt, completion, query embedding) times the configured prices. Mistral list prices in USD per million tokens, read on 2026-11-27 from docs.mistral.ai/inference/pricing and the model cards: Mistral Small 4 input 0.15, output 0.6; Mistral Embed 0.1. Counted 1:1 as EUR, which overestimates while 1 USD < 1 EUR. |
 | Spend cap | Estimated spend ≥ `MONTHLY_SPEND_CAP_EUR`: HTTP 503 `spend_cap`, `Retry-After` until the next month. The check runs before the counter, so a paused service counts no question. |
-| Order | Guard first; a refused request runs no model and writes no log. |
+| Order | Guard first; a refused request runs no model. Amended by D-044: refusals and upstream errors ARE written to `query_logs` now, with `outcome` `rate_limited`/`refused`/`error` (30-day retention). |
 
 **Consequences.** The spend is an estimate at list prices: the project's Mistral key is on a Pro
 subscription (see `.env.example`), whose billing may differ. Evaluation runs (`evals.agent`) call
@@ -1350,3 +1373,151 @@ transparency: immigration status is sensitive data, AGENTS.md rule 5).
 unset keeps the EU-hosted Mistral default. `mistral-medium-2604` keeps its historical
 pricing for past `query_logs` rows. Eval cross-checks (`--provider deepseek`,
 `--judge` on DeepSeek) continue to work offline comparisons aside.
+
+## D-042 - Two-tier daily question limit and minimal accounts (2026-12-09)
+
+> **Superseded by D-044** (2026-12-09): the custom stdlib accounts (`backend/app/auth.py`,
+> `/auth/*` routes, the `users` table) are replaced by Supabase Auth; the two-tier limits,
+> the spend cap and the trusted-proxy client-IP rule are kept unchanged by D-044.
+
+**Context.** The anonymous daily limit was 20 questions (`DAILY_QUESTION_LIMIT`, D-020), a
+single tier for every visitor. The product wants 10 questions per day for anonymous visitors
+and a higher tier for registered users, which requires accounts. AGENTS.md rule 5 said
+"no accounts"; this entry records the user-approved amendment: accounts are allowed, but
+every privacy invariant of rule 5 is preserved — no user text is persisted, no raw IP, the
+email is stored only as an HMAC, the anonymous identity remains the daily-salted IP HMAC,
+and all new tables carry RLS (D-022).
+
+**Decision.**
+
+1. **Two tiers.** `DAILY_QUESTION_LIMIT=10` questions per anonymous visitor per UTC day
+   (default changed from 20); `ACCOUNT_DAILY_QUESTION_LIMIT=100` per registered user per
+   UTC day, keyed by `HMAC(secret, "{brand}:user:{id}")` instead of the IP hash
+   (`backend/app/limits.py`, `config.py`, migration 0013).
+2. **Minimal accounts.** Email + password only, stdlib only: scrypt password hashing and
+   HMAC-SHA256 signed bearer tokens (30-day TTL, secret `AUTH_SECRET`). The email is
+   persisted only as `HMAC-SHA256(secret, normalized email)` in the `users` table — never
+   the raw email, never user text. Endpoints: `POST /auth/register`, `POST /auth/login`,
+   `GET /auth/me` (`backend/app/auth.py`).
+3. **`POST /ask`** accepts an optional `Authorization: Bearer` header and returns the quota
+   `{limit, used, remaining}` on 200; on 429/503 it returns `X-Quota-Limit`,
+   `X-Quota-Used` and `X-Quota-Remaining` headers.
+4. **Global backstop unchanged.** The monthly spend cap (`MONTHLY_SPEND_CAP_EUR`, D-020)
+   still applies to everyone, anonymous and registered alike.
+5. **Account tier scope.** The account tier applies to `POST /ask` only;
+   `/eligibility/check` keeps its per brand+IP daily counter (D-030).
+6. **Accepted enumeration trade-off on register.** Login is non-enumerable by body and
+   timing (unknown email and wrong password are indistinguishable), but register
+   necessarily returns 409 `email_taken` when an email already exists, so account
+   existence is enumerable by design. The mitigation is a per-IP throttle of 20 auth
+   attempts / 15 min on `/auth/register` and `/auth/login`.
+7. **`AUTH_SECRET` in production.** `AUTH_SECRET` must be set in production
+   (`render.yaml` `generateValue`); when unset it is derived from `IP_HASH_SECRET`, so a
+   holder of `IP_HASH_SECRET` could forge bearer tokens. Rotating `IP_HASH_SECRET`
+   without `AUTH_SECRET` also orphans accounts (tokens and the account email HMAC stop
+   verifying). The config validator fails closed: with `TRUST_FORWARDED_FOR=true` the
+   service refuses to start without `AUTH_SECRET` instead of deriving one.
+8. **Account counter keys.** Account counter keys are day-salted HMACs of the user id,
+   never linkable across days or to an IP.
+9. **Trusted-proxy client IP, no hop counting.** Instead of counting proxy hops, the
+   frontend proxy authenticates itself with a shared secret: it sends
+   `X-Proxy-Secret: INTERNAL_PROXY_SECRET` (`generateValue` in `render.yaml`; the SAME
+   value is set on the frontend service) plus `X-Client-IP` (the rightmost inbound XFF
+   entry). The backend trusts `X-Client-IP` only on a constant-time (`compare_digest`)
+   match of the secret and a value that parses as an IP address; otherwise it falls back
+   to the rightmost `X-Forwarded-For` entry (when `TRUST_FORWARDED_FOR=true`) or the peer
+   host, so a direct caller can never spoof its client IP.
+
+**Consequences.** `render.yaml` and `.env.example` are updated (daily limit "10", account
+limit "100", `AUTH_SECRET` `generateValue`). The frontend stores only the bearer token in
+localStorage and shows the remaining questions. Rotating `AUTH_SECRET` invalidates all
+tokens. Login is non-enumerable by body and timing (unknown email and wrong password are
+indistinguishable); register necessarily returns 409 `email_taken` for an existing email, so
+account existence is enumerable by design — the mitigation is a per-IP throttle of 20 auth
+attempts / 15 min on `/auth/register` and `/auth/login`.
+
+## D-043 - Aggregate-only usage analytics (visits, prompts) (2026-12-09)
+
+**Context.** `GET /usage` already aggregated `query_logs`, but nothing measured distinct
+daily visitors or refusals: 429/503 refusals were invisible to the public metrics, so there
+was no way to see traffic levels or the effect of limit changes.
+
+**Decision.**
+
+1. **New table `analytics_daily`** (`day` primary key, columns `visitors`, `questions`,
+   `refused`; `backend/db/models.py`, migration 0013), upserted by `backend/app/limits.py`
+   in the same transaction as the rate-limit admission check: `visitors` +1 on a visitor's
+   first question of the day, `questions` +1 when admitted, `refused` +1 on
+   `rate_limited` or `spend_cap`.
+2. **Exposure.** `GET /usage` (`backend/app/usage.py`) returns
+   `account_daily_question_limit`, `today` (`{day, visitors, questions, refused}`) and
+   `last_30_days` (the last 29 days plus today); the frontend `/metrics` page renders a
+   "Visitors & questions (last 30 days)" section.
+3. **Strategy.** What is collected, the metric definitions and how each metric is used are
+   documented in `docs/analytics.md`.
+
+**Consequences.** The table is aggregate-only: no visitor hashes or any per-visitor row are
+persisted, and the `/usage` privacy contract is unchanged. The new table carries RLS per the
+migration test policy (D-022).
+
+## D-044 - Supabase Auth, 30-day query_logs and thumbs feedback (2026-12-09)
+
+**Context.** D-042 shipped custom stdlib accounts (scrypt hashes, HMAC-signed bearer tokens, a
+local `users` table) to give signed-in users a higher daily limit. AGENTS.md rule 5 was amended
+again: accounts and billing are delegated to Supabase Auth (Stripe-ready), and `query_logs` may
+store user prompts, rewritten retrieval queries, retrieval diagnostics and thumbs up/down
+feedback for product debugging on a **30-day rolling retention**, auto-purged, with a clear UI
+notice. That amendment supersedes D-005's metadata-only `query_logs` stance and D-042's custom
+account stack.
+
+**Decision.**
+
+1. **Supabase Auth replaces the custom accounts.** The frontend uses `@supabase/ssr`
+   (cookie-based SSR for the App Router: `src/lib/supabase/client.ts`, `server.ts`,
+   `proxy.ts` + `src/proxy.ts`, the Next 16 proxy convention) configured with
+   `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. The auth modal
+   supports sign-up, sign-in, sign-out and password reset. Removed: `backend/app/auth.py`,
+   the `/auth/*` routes, the `users` table (migration 0013) and all localStorage token
+   plumbing — no token is handled in browser JS and no account PII is stored locally.
+   In `frontend/src/app/api/ask/route.ts` the Supabase server client reads the session from
+   the cookies and forwards `Authorization: Bearer <access_token>` to FastAPI.
+2. **The backend verifies the JWT against the project JWKS.** `backend/app/supabase_auth.py`
+   checks the Bearer token against `{SUPABASE_URL}/auth/v1/.well-known/jwks.json`
+   (RS256/ES256, `aud=authenticated`, `iss={SUPABASE_URL}/auth/v1`, 30 s leeway) with a
+   process-local JWKS cache (1 h TTL, one forced refetch on an unknown `kid`, stale keys served
+   if the endpoint is down); `sub` becomes the account user id. Any verification failure
+   resolves to the anonymous tier — fail closed, never a 500. `SUPABASE_URL` is a backend env
+   var (`.env.example`, `render.yaml`); unset means a presented token is unverifiable and
+   treated as anonymous.
+3. **Limits keep their shape.** Anonymous visitors get `DAILY_QUESTION_LIMIT=10` per UTC day,
+   verified accounts `ACCOUNT_DAILY_QUESTION_LIMIT=100` (day-salted HMAC counter keys,
+   `app/limits.py`), and `MONTHLY_SPEND_CAP_EUR=5` remains the global backstop for both tiers.
+4. **30-day `query_logs`.** Migration 0013 extends `query_logs` with `tier` (`anon`/`account`),
+   `question_text`, `rewritten_query`, `top_score`, `cited_sources` (JSONB), `outcome`
+   (`ok`/`refused`/`rate_limited`/`error`) and `feedback` (`up`/`down`/NULL), guarded by check
+   constraints; the table keeps RLS enabled and `REVOKE ALL` from `anon`, `authenticated` and
+   `service_role` (D-022 policy, asserted by the migration tests). `app/retention.py` runs
+   `DELETE FROM query_logs WHERE created_at < now() - interval '30 days'` once at startup and
+   then every 6 h. `analytics_daily`, `GET /usage`, `/metrics` and `docs/analytics.md` keep
+   their aggregate-only contract.
+5. **Feedback.** `POST /feedback {query_log_id, feedback}` records the first vote on a log row
+   (409 `already_voted` on a repeat, 404 `not_found` on an unknown or already-purged id);
+   `POST /ask` responses carry `query_log_id`, and the `/ask` UI shows minimal thumbs up/down
+   buttons on each answer. A short notice under the composer reads: "Queries are kept for 30
+   days to improve accuracy. Avoid entering full names or ID numbers."
+6. **Two-edge anonymous IP forwarding (kept from D-042 item 9).** `INTERNAL_PROXY_SECRET`
+   (documented in `.env.example`, `generateValue` in `render.yaml`, the SAME value on the
+   frontend service): with `FORWARD_CLIENT_IP=true` the Next.js proxy sends `X-Proxy-Secret`
+   plus `X-Client-IP` (the rightmost inbound `X-Forwarded-For` entry); `app.ask.client_ip`
+   honours `X-Client-IP` only when the secret matches via `hmac.compare_digest` and the value
+   parses as an IP, otherwise it falls back to the rightmost `X-Forwarded-For`. Unit tests
+   cover the valid proxy secret + `X-Client-IP`, a forged `X-Client-IP` with a missing or
+   wrong secret, and a direct caller spoofing `X-Forwarded-For`.
+
+**Consequences.** `AUTH_SECRET` is gone from `.env.example` and `render.yaml` (replaced by
+`SUPABASE_URL` on the backend and the two `NEXT_PUBLIC_SUPABASE_*` vars on the frontend);
+rotating the Supabase project keys means updating both services. The `users` table disappears,
+so deleting a user in the Supabase dashboard removes their account tier (the day-salted counter
+key is simply never used again — no local cleanup needed). Question text is now persisted for up
+to 30 days: the UI notice and the startup/scheduled purge are the GDPR/CNIL mitigation, and the
+migration tests pin the exact column set and the RLS/revoke posture.

@@ -66,7 +66,7 @@ per request and listed with EU/CN region badges via `GET /models` (D-041).
 | `infra/` | Docker Compose stack and Dockerfiles |
 | `sources/` | Source manifest (`manifest.yaml`), bilateral/EU regime precedence (`regimes.yaml`), treaty consolidations, verified rules (`rules.yaml`) |
 | `evals/` | Golden set, retrieval/agent/judge runners, `export_metrics.py`, archived reports (`results/`) |
-| `docs/` | Architecture (`architecture.md`), decision log (`decisions.md`, D-001–D-031), evaluation results (`eval-results.md`) |
+| `docs/` | Architecture (`architecture.md`), decision log (`decisions.md`, D-001–D-044), evaluation results (`eval-results.md`) |
 | `.github/workflows/` | CI (`ci.yml`), nightly source refresh + smoke eval (`nightly.yml`), Render keepalive (`keepalive.yml`) |
 
 ## Local development
@@ -86,7 +86,8 @@ docker compose up --build
 | URL | Service |
 |-----|---------|
 | http://localhost:8000/health | API health check |
-| `POST http://localhost:8000/ask` | Agent: `{"question": "...", "lang": "fr", "stage": "renewing", "nationality": "unknown"}` (only `question` required). 429 when the visitor's daily limit is reached, 503 when the monthly spend cap is reached (D-020). Architecture: `docs/architecture.md`. |
+| `POST http://localhost:8000/ask` | Agent: `{"question": "...", "lang": "fr", "stage": "renewing", "nationality": "unknown"}` (only `question` required). Optional `Authorization: Bearer <supabase-jwt>` header selects the tier: anonymous `DAILY_QUESTION_LIMIT=10` per UTC day, account `ACCOUNT_DAILY_QUESTION_LIMIT=100` (D-044; the frontend's `/api/ask` proxy forwards the Supabase session token automatically). A 200 body carries an optional `quota` field `{limit, used, remaining}` and `query_log_id`; 429/503 keep `{"detail": outcome}` and add `X-Quota-Limit`/`X-Quota-Used`/`X-Quota-Remaining`. 429 when the daily limit is reached, 503 when the monthly spend cap is reached (D-020). Architecture: `docs/architecture.md`. |
+| `POST http://localhost:8000/feedback` | Thumbs vote on a `query_logs` row: `{"query_log_id": 1, "feedback": "up"|"down"}`; first vote wins (409 `already_voted`), 404 `not_found` on unknown/purged ids (D-044). |
 | `POST http://localhost:8000/eligibility/check` | Brand-scoped structured eligibility verdict (D-030); requires a valid `X-API-Key` when `BRAND_API_KEYS` is set (local dev runs as `brand_id="dev"` without one). |
 | http://localhost:8000/docs | OpenAPI documentation |
 | http://localhost:3000 | Frontend (`/` conversational advisor, `/check` Hiring Pre-Check, `/metrics`) |
@@ -212,15 +213,18 @@ where its value comes from and where it is set. Empty values count as unset.
 | Variable | Set on | Required | Description |
 |----------|--------|----------|-------------|
 | `DATABASE_URL` | local, backend, GitHub | Yes | Postgres URL. `postgresql://` URLs are converted to the psycopg 3 driver. Production: Supabase session pooler. |
+| `SUPABASE_URL` | backend | Production | Supabase project URL; the backend verifies Auth Bearer JWTs against its JWKS (`app/supabase_auth.py`, D-044). Must match the frontend's `NEXT_PUBLIC_SUPABASE_URL`. |
 | `SUPABASE_DATABASE_URL` | local | No | Production database, for deliberate local loads (migrations, ingestion, rules). Not read by the application. |
 | `TEST_DATABASE_URL` | local | No | Disposable database for `db`-marked tests. |
 | `MISTRAL_API_KEY` | local, backend, GitHub | Yes | Generation and embeddings. The project uses a Mistral Pro subscription; a key without a billing plan is refused with HTTP 402. |
 | `PISTE_CLIENT_ID`, `PISTE_CLIENT_SECRET` | local, GitHub | For ingestion | PISTE OAuth credentials for the Légifrance API. |
 | `PISTE_ENV` | local, GitHub | No | `sandbox` (default) or `prod`. `PISTE_OAUTH_URL` / `PISTE_API_URL` override the hosts. |
-| `DAILY_QUESTION_LIMIT` | backend | No | Questions per visitor per day (D-020). |
+| `DAILY_QUESTION_LIMIT` | backend | No | Questions per anonymous visitor per UTC day (D-020); account holders get `ACCOUNT_DAILY_QUESTION_LIMIT` instead. |
+| `ACCOUNT_DAILY_QUESTION_LIMIT` | backend | No | Questions per UTC day for a logged-in account (two-tier limit, D-020). |
 | `MONTHLY_SPEND_CAP_EUR` | backend | No | Estimated monthly spend at which `/ask` pauses (D-020). |
 | `IP_HASH_SECRET` | backend | Production | Secret for the daily visitor hash. |
-| `TRUST_FORWARDED_FOR` | backend | Production | `true` behind the host's proxy. |
+| `INTERNAL_PROXY_SECRET` | backend, frontend | Production | Shared secret between the Next.js proxy and the backend: with `FORWARD_CLIENT_IP=true` the proxy sends `X-Proxy-Secret` + `X-Client-IP` (rightmost inbound XFF entry); the backend honours `X-Client-IP` only on a constant-time match (D-044). Same value on both services. |
+| `TRUST_FORWARDED_FOR` | backend | Production | `true` behind the host's proxy (rightmost `X-Forwarded-For` entry). |
 | `PRICE_CHAT_INPUT_PER_M`, `PRICE_CHAT_OUTPUT_PER_M`, `PRICE_EMBED_INPUT_PER_M` | backend | No | Mistral list prices (USD per million tokens) for the spend cap and trace costs. |
 | `CORS_ORIGINS` | backend | Production | JSON list or comma-separated allowed browser origins (the Render frontend origin). |
 | `BRAND_API_KEYS` | backend | Production | Comma-separated `brand:<secret>` pairs. When set, brand-scoped routes (`POST /eligibility/check`) require a valid `X-API-Key` (constant-time compare); empty (local dev) runs them as `brand_id="dev"` (D-030). |
@@ -231,6 +235,8 @@ where its value comes from and where it is set. Empty values count as unset.
 | `DEEPSEEK_API_KEY` | local, backend | No | DeepSeek API key (platform.deepseek.com). When set, the direct DeepSeek API (CN) becomes the DEFAULT answerer; the Mistral EU models stay selectable (`GET /models`, D-041). Also usable as the `FALLBACK_ANSWER_MODEL` target (D-033). |
 | `BACKEND_URL` | frontend | Production | Backend API base URL on Render (server side only; takes precedence over `API_URL`). |
 | `API_URL` | local, frontend | Fallback | Fallback backend URL when `BACKEND_URL` is unset (server side only). |
+| `NEXT_PUBLIC_SUPABASE_URL` | frontend | Production | Supabase project URL, exposed to the browser for `@supabase/ssr` (sign-up/sign-in/reset; the `/api/ask` proxy reads the session cookies and forwards the access token as `Authorization: Bearer`, D-044). |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | frontend | Production | Supabase publishable (anon) key — the only key the browser may hold; the service_role key is never used by the frontend. |
 
 ## Deployment and scheduled jobs
 

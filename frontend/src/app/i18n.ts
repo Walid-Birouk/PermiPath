@@ -146,6 +146,10 @@ export interface AskResponse {
   regime_id?: string | null;
   reason: string | null;
   abstain_reason: string | null;
+  /** Daily question quota, present when the backend tracks it (anonymous or account). */
+  quota?: { limit: number; used: number; remaining: number } | null;
+  /** The `query_logs` row id for this answer, so the UI can attach feedback (POST /feedback). */
+  query_log_id?: number | null;
 }
 
 export interface StarterExample {
@@ -231,6 +235,8 @@ export interface Copy {
   hideSources: string;
   copyAnswer: string;
   copied: string;
+  feedbackUp: string;
+  feedbackDown: string;
   verifiedRuleBadge: string;
   inForceOn: string;
   checkedAt: string;
@@ -250,7 +256,32 @@ export interface Copy {
   };
   licenceFooter: string;
   licenceFooterCompact: string;
+  /** 30-day query retention notice shown under the composer (AGENTS.md rule 5). */
+  privacyNotice: string;
   metricsLabel: string;
+  quotaRemaining: (remaining: number, limit: number) => string;
+  account: {
+    accountTitle: string;
+    signIn: string;
+    createAccount: string;
+    signOut: string;
+    email: string;
+    password: string;
+    passwordHint: string;
+    authSubmit: string;
+    resetTitle: string;
+    resetPassword: string;
+    resetSubmit: string;
+    resetHint: string;
+    resetSent: string;
+    confirmEmail: string;
+    backToSignIn: string;
+    authErrors: {
+      emailTaken: string;
+      invalidCredentials: string;
+      generic: string;
+    };
+  };
 }
 
 export const COPY: Record<Lang, Copy> = {
@@ -403,6 +434,8 @@ export const COPY: Record<Lang, Copy> = {
     hideSources: "Masquer le détail des sources",
     copyAnswer: "Copier",
     copied: "Copié",
+    feedbackUp: "Cette réponse vous a été utile",
+    feedbackDown: "Cette réponse ne vous a pas été utile",
     verifiedRuleBadge: "Règle vérifiée",
     inForceOn: "En vigueur au",
     checkedAt: "Vérifiée le",
@@ -473,6 +506,8 @@ export const COPY: Record<Lang, Copy> = {
     licenceFooter:
       "Sources publiques sous Licence Ouverte 2.0 : Service-Public.gouv.fr / DILA, Légifrance / DILA et Annuaire de l'administration / DILA.",
     licenceFooterCompact: "Service-Public · Légifrance / DILA · Licence Ouverte 2.0",
+    privacyNotice:
+      "Vos questions sont conservées 30 jours pour améliorer la qualité des réponses. Évitez d’y saisir un nom complet ou un numéro d’identité.",
     metricsLabel: "Métriques",
     cityLabel: "Ville",
     cityPlaceholder: "Ville ou code postal…",
@@ -509,6 +544,33 @@ export const COPY: Record<Lang, Copy> = {
       private_family: "Vie privée et familiale",
       receipt: "Récépissé",
       other: "Autre",
+    },
+    quotaRemaining: (remaining, limit) =>
+      `${remaining}/${limit} question${remaining > 1 ? "s" : ""} restante${remaining > 1 ? "s" : ""} aujourd’hui`,
+    account: {
+      accountTitle: "Compte",
+      signIn: "Se connecter",
+      createAccount: "Créer un compte",
+      signOut: "Se déconnecter",
+      email: "Adresse e-mail",
+      password: "Mot de passe",
+      passwordHint: "Au moins 12 caractères.",
+      authSubmit: "Continuer",
+      resetTitle: "Réinitialiser le mot de passe",
+      resetPassword: "Mot de passe oublié ?",
+      resetSubmit: "Envoyer le lien de réinitialisation",
+      resetHint:
+        "Saisissez votre adresse e-mail : nous vous envoyons un lien pour choisir un nouveau mot de passe.",
+      resetSent:
+        "Si un compte existe pour cette adresse, un e-mail de réinitialisation vient d’être envoyé.",
+      confirmEmail:
+        "Compte créé : confirmez votre adresse e-mail via le lien envoyé, puis connectez-vous.",
+      backToSignIn: "Retour à la connexion",
+      authErrors: {
+        emailTaken: "Cette adresse e-mail est déjà utilisée.",
+        invalidCredentials: "E-mail ou mot de passe incorrect.",
+        generic: "Une erreur est survenue. Veuillez réessayer.",
+      },
     },
   },
   en: {
@@ -659,6 +721,8 @@ export const COPY: Record<Lang, Copy> = {
     hideSources: "Hide full source details",
     copyAnswer: "Copy",
     copied: "Copied",
+    feedbackUp: "This answer was helpful",
+    feedbackDown: "This answer was not helpful",
     verifiedRuleBadge: "Verified rule",
     inForceOn: "In force on",
     checkedAt: "Checked",
@@ -729,6 +793,8 @@ export const COPY: Record<Lang, Copy> = {
     licenceFooter:
       "Public sources under Licence Ouverte 2.0: Service-Public.gouv.fr / DILA, Légifrance / DILA, and Annuaire de l'administration / DILA.",
     licenceFooterCompact: "Service-Public · Légifrance / DILA · Licence Ouverte 2.0",
+    privacyNotice:
+      "Queries are kept for 30 days to improve accuracy. Avoid entering full names or ID numbers.",
     metricsLabel: "Metrics",
     cityLabel: "City",
     cityPlaceholder: "City or postal code…",
@@ -765,6 +831,30 @@ export const COPY: Record<Lang, Copy> = {
       private_family: "Private and family life",
       receipt: "Receipt",
       other: "Other",
+    },
+    quotaRemaining: (remaining, limit) =>
+      `${remaining}/${limit} question${remaining === 1 ? "" : "s"} left today`,
+    account: {
+      accountTitle: "Account",
+      signIn: "Sign in",
+      createAccount: "Create account",
+      signOut: "Sign out",
+      email: "Email address",
+      password: "Password",
+      passwordHint: "At least 12 characters.",
+      authSubmit: "Continue",
+      resetTitle: "Reset your password",
+      resetPassword: "Forgot password?",
+      resetSubmit: "Send reset link",
+      resetHint: "Enter your email address and we will send you a link to choose a new password.",
+      resetSent: "If an account exists for this address, a reset email has just been sent.",
+      confirmEmail: "Account created: confirm your email via the link we sent, then sign in.",
+      backToSignIn: "Back to sign in",
+      authErrors: {
+        emailTaken: "This email address is already registered.",
+        invalidCredentials: "Incorrect email or password.",
+        generic: "Something went wrong. Please try again.",
+      },
     },
   },
 };

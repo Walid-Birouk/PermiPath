@@ -82,7 +82,7 @@ export function NationalitySelect({ lang, copy, value, invalid, onChange }: Nati
         className={`pp-field flex h-11 items-center gap-2 rounded-xl border bg-white pl-3 pr-3 focus-within:border-[#1A56DB] focus-within:ring-[3px] focus-within:ring-[#1A56DB]/25 focus-within:outline-none dark:bg-zinc-950 ${
           invalid
             ? "border-red-500/70"
-            : "border-black/10 dark:border-white/10"
+            : "border-black/[0.08] dark:border-white/10"
         }`}
       >
         <input

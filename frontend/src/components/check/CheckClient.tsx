@@ -75,13 +75,19 @@ export function CheckClient() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-background text-foreground">
-      {/* Standalone-feeling header: back-link, focused title, FR/EN toggle */}
-      <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-black/[0.05] bg-background/85 px-4 backdrop-blur-md sm:px-6 dark:border-white/[0.06]">
-        <div className="flex min-w-0 items-center gap-3">
+    <div className="flex min-h-dvh flex-col bg-background text-foreground">
+      {/* Google-style top app bar: a strict 3-slot grid (left | center | right) so
+          nothing ever overlaps. On mobile the left slot collapses to a back icon +
+          brand mark (no text), the center keeps only the compact segmented control,
+          and the right slot holds the language/theme controls with shrink-0. */}
+      <header className="sticky top-0 z-20 grid h-14 grid-cols-[minmax(0,1fr)_auto_minmax(auto,1fr)] items-center gap-1 border-b border-black/[0.05] bg-background/85 px-3 backdrop-blur-md sm:gap-3 sm:px-6 dark:border-white/[0.06]">
+        {/* Left slot: back navigation + brand */}
+        <div className="flex min-w-0 items-center gap-1.5 justify-self-start">
           <Link
             href="/"
-            className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium text-[#5F6368] transition-colors hover:bg-black/[0.04] hover:text-[#1F1F1F] dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
+            aria-label={copy.backToPermiPath}
+            title={copy.backToPermiPath}
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[#5F6368] transition-colors hover:bg-black/[0.04] hover:text-[#1F1F1F] sm:h-9 sm:w-auto sm:gap-1.5 sm:px-2 sm:py-1.5 sm:text-xs sm:font-medium dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
           >
             <svg
               xmlns="http://www.w3.org/2000/svg"
@@ -91,15 +97,15 @@ export function CheckClient() {
               strokeWidth="2"
               strokeLinecap="round"
               strokeLinejoin="round"
-              className="h-3.5 w-3.5"
+              className="h-4 w-4"
               aria-hidden="true"
             >
               <path d="m15 18-6-6 6-6" />
             </svg>
-            {copy.backToPermiPath}
+            <span className="hidden sm:inline">{copy.backToPermiPath}</span>
           </Link>
-          <span className="hidden h-5 w-px bg-black/[0.08] sm:block dark:bg-zinc-700" aria-hidden="true" />
-          <span className="flex items-center gap-2">
+          <span className="hidden h-5 w-px shrink-0 bg-black/[0.08] lg:block dark:bg-zinc-700" aria-hidden="true" />
+          <span className="hidden min-w-0 items-center gap-2 lg:flex">
             <BrandMark size={20} />
             <span className="truncate text-sm font-semibold tracking-tight text-[#1F1F1F] dark:text-zinc-100">
               {copy.headerTitle}
@@ -107,9 +113,13 @@ export function CheckClient() {
           </span>
         </div>
 
-        <ModeSwitcher lang={lang} />
+        {/* Center slot: mode switcher, always exactly centered */}
+        <div className="min-w-0 justify-self-center">
+          <ModeSwitcher lang={lang} />
+        </div>
 
-        <div className="flex items-center gap-2">
+        {/* Right slot: language + theme, never shrinking */}
+        <div className="flex shrink-0 items-center gap-1 justify-self-end">
           <LangToggle lang={lang} onChange={setLang} />
           <ThemeToggle />
         </div>
@@ -117,7 +127,7 @@ export function CheckClient() {
 
       {/* Wider canvas for the 2-column compliance brief; the form itself stays
           in a focused column so inputs never stretch too wide. */}
-      <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-8 px-4 py-10 sm:px-6 sm:py-14">
+      <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-10 px-4 py-12 sm:px-6 sm:py-16">
         {!response && (
           <div className="mx-auto flex w-full max-w-2xl flex-col gap-3 text-center">
             <h1 className="text-2xl font-medium tracking-[-0.02em] text-[#1F1F1F] sm:text-[28px] dark:text-zinc-50">
@@ -149,7 +159,7 @@ export function CheckClient() {
             }}
           />
         ) : (
-          <div className="mx-auto flex w-full max-w-2xl flex-col items-center gap-6">
+          <div className="mx-auto flex w-full max-w-3xl flex-col items-center gap-6">
             <div className="w-full">
               <CheckForm key={formKey} lang={lang} copy={copy} disabled={busy} onSubmit={handleSubmit} />
             </div>

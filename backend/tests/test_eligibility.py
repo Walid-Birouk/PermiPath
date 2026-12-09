@@ -246,7 +246,14 @@ class CaptureGuard:
     outcome: Outcome = "ok"
     seen: list[tuple[str, str]] = field(default_factory=list)
 
-    def admit(self, client_ip: str, *, brand: str = "b2c") -> Admission:
+    def admit(
+        self,
+        client_ip: str,
+        now: Any = None,
+        *,
+        brand: str = "b2c",
+        user_id: int | None = None,
+    ) -> Admission:
         self.seen.append((client_ip, brand))
         return Admission(self.outcome, 3600)
 

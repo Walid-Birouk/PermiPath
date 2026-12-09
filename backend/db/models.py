@@ -204,7 +204,11 @@ class ChangelogEntry(Base):
 
 
 class QueryLog(Base):
-    """Per-request operational log. By design it holds no question or answer text."""
+    """Per-request log on a 30-day rolling retention (purged by `app.retention`; AGENTS.md
+    rule 5 as amended, D-044): the question text, rewritten retrieval query, top retrieval
+    score, cited sources, outcome and thumbs feedback are kept for product debugging and
+    auto-purged after 30 days. The table stays RLS-locked and unreachable from Supabase
+    client roles (D-022); the raw IP and the account id are never stored here."""
 
     __tablename__ = "query_logs"
     __table_args__ = (
@@ -212,12 +216,30 @@ class QueryLog(Base):
             f"journey_stage IS NULL OR journey_stage ~ '{_SLUG_RE}'",
             name="ck_query_logs_stage",
         ),
+        CheckConstraint(_in("tier", ("anon", "account")), name="ck_query_logs_tier"),
+        CheckConstraint(
+            _in("outcome", ("ok", "refused", "rate_limited", "error")),
+            name="ck_query_logs_outcome",
+        ),
+        CheckConstraint(
+            "feedback IS NULL OR feedback IN ('up', 'down')", name="ck_query_logs_feedback"
+        ),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), index=True
     )
+    tier: Mapped[str] = mapped_column(Text, server_default="anon")
+    """Which rate-limit tier answered: `anon` or `account` (Supabase Auth user)."""
+    question_text: Mapped[str | None] = mapped_column(Text)
+    rewritten_query: Mapped[str | None] = mapped_column(Text)
+    top_score: Mapped[float | None] = mapped_column(Double)
+    cited_sources: Mapped[list[Any]] = mapped_column(JSONB, server_default="[]")
+    outcome: Mapped[str] = mapped_column(Text, server_default="ok")
+    """`ok` | `refused` (spend cap) | `rate_limited` | `error`."""
+    feedback: Mapped[str | None] = mapped_column(Text)
+    """Thumbs up/down from `POST /feedback`; first vote wins, NULL until voted."""
     journey_stage: Mapped[str | None] = mapped_column(Text)
     retrieved_chunk_ids: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
     latency_ms: Mapped[int | None] = mapped_column(Integer)
@@ -272,6 +294,19 @@ class UsageCounter(Base):
     day: Mapped[date] = mapped_column(Date, primary_key=True)
     visitor: Mapped[str] = mapped_column(Text, primary_key=True)
     questions: Mapped[int] = mapped_column(Integer, server_default="0")
+
+
+class AnalyticsDaily(Base):
+    """Aggregate-only daily analytics for `/usage`: distinct visitors, questions served and
+    refusals. No visitor hash, IP, account id or any user text is ever stored in it
+    (AGENTS.md, rule 5)."""
+
+    __tablename__ = "analytics_daily"
+
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    visitors: Mapped[int] = mapped_column(Integer, server_default="0")
+    questions: Mapped[int] = mapped_column(Integer, server_default="0")
+    refused: Mapped[int] = mapped_column(Integer, server_default="0")
 
 
 class OfficeCache(Base):
