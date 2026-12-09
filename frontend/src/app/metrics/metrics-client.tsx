@@ -294,6 +294,12 @@ function pct(value: number | null): string {
   return `${(value * 100).toFixed(1)}%`;
 }
 
+// Locale-pinned integer formatting: a bare toLocaleString() renders differently on the
+// server (Node ICU default) and in the browser, which breaks hydration (6,081 vs 6.081).
+function fmtInt(value: number, lang: Lang): string {
+  return value.toLocaleString(lang === "fr" ? "fr-FR" : "en-US");
+}
+
 function fmtMs(ms: number | null): string {
   if (ms === null) return "—";
   if (ms >= 1000) return `${(ms / 1000).toFixed(2)} s`;
@@ -454,7 +460,7 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
     [...data.retrieval].reverse().find((r) => r.chunks != null)?.chunks ??
     null;
   const chunksLabel =
-    corpusChunks !== null ? corpusChunks.toLocaleString(lang === "fr" ? "fr-FR" : "en-US") : "—";
+    corpusChunks !== null ? fmtInt(corpusChunks, lang) : "—";
   const judgeModel = prodAgent.judge_model ?? "mistral-large-4-0";
 
   const verifiedRules = data.corpus?.verified_rules ?? 0;
@@ -667,7 +673,7 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
                   {t.queriesThisMonth}
                 </div>
                 <div className="mt-1 font-mono text-lg font-semibold text-slate-950 dark:text-zinc-50">
-                  {usage ? usage.month.queries.toLocaleString() : "—"}
+                  {usage ? fmtInt(usage.month.queries, lang) : "—"}
                 </div>
               </div>
               <div className="rounded-xl bg-slate-50 p-3 dark:bg-zinc-950/60">
@@ -675,7 +681,7 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
                   {t.allTimeQueries}
                 </div>
                 <div className="mt-1 font-mono text-lg font-semibold text-slate-950 dark:text-zinc-50">
-                  {usage ? usage.all_time.queries.toLocaleString() : "—"}
+                  {usage ? fmtInt(usage.all_time.queries, lang) : "—"}
                 </div>
                 {usage && (
                   <div className="font-mono text-[11px] text-slate-700 dark:text-zinc-500">
@@ -688,10 +694,10 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
                   {t.avgTokensLabel}
                 </div>
                 <div className="mt-1 font-mono text-sm font-semibold text-slate-950 dark:text-zinc-50">
-                  {avgPromptTokens.toLocaleString()} in
+                  {fmtInt(avgPromptTokens, lang)} in
                 </div>
                 <div className="font-mono text-[11px] text-slate-700 dark:text-zinc-400">
-                  {avgCompletionTokens.toLocaleString()} out · {avgEmbedTokens} emb
+                  {fmtInt(avgCompletionTokens, lang)} out · {fmtInt(avgEmbedTokens, lang)} emb
                 </div>
               </div>
               <div className="rounded-xl bg-slate-50 p-3 dark:bg-zinc-950/60">
@@ -770,7 +776,7 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
                         : "border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-400 dark:hover:bg-zinc-800"
                     }`}
                   >
-                    {vol.toLocaleString()}
+                    {fmtInt(vol, lang)}
                   </button>
                 ))}
               </div>
@@ -779,10 +785,10 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
             <div className="flex flex-col gap-1.5">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-mono font-semibold text-slate-900 dark:text-zinc-100">
-                  {monthlyVolume.toLocaleString()} {t.questionsPerMonth}
+                  {fmtInt(monthlyVolume, lang)} {t.questionsPerMonth}
                 </span>
                 <span className="font-mono text-slate-700 dark:text-zinc-400">
-                  ~{Math.max(1, Math.round(monthlyVolume / 30)).toLocaleString()} {t.perDay}
+                  ~{fmtInt(Math.max(1, Math.round(monthlyVolume / 30)), lang)} {t.perDay}
                 </span>
               </div>
               <input
