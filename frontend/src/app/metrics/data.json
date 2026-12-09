@@ -81,36 +81,36 @@
   ],
   "agent": [
     {
-      "id": "v3-agent-jev-triage-final",
+      "id": "v3-agent-jev-polished",
       "step": "Production",
       "label_fr": "Agent bout en bout deepseek-flash + triage Jev (reranker off) · golden_v3 56 q.",
       "label_en": "End-to-end agent, deepseek-flash + Jev triage (reranker off) · golden_v3 56",
-      "report": "current/2026-12-08-v3-final-ship.json",
-      "date": "2026-12-08",
+      "report": "current/2026-12-09-v3-polished.json",
+      "date": "2026-12-09",
       "production": true,
       "eval_only": false,
       "model": "deepseek-flash",
       "prompt": "answer",
-      "judge_model": "mistral-large-4-0",
+      "judge_model": "deepseek-flash",
       "items": 56,
-      "prompt_tokens": 334075,
-      "completion_tokens": 185525,
-      "embedding_tokens": 3319,
-      "behaviour_accuracy": 0.964,
+      "prompt_tokens": 340512,
+      "completion_tokens": 209689,
+      "embedding_tokens": 3362,
+      "behaviour_accuracy": 1.0,
       "expected_source_cited": 1.0,
-      "citation_precision": 0.513,
-      "key_fact_figure_recall": 0.772,
+      "citation_precision": 0.461,
+      "key_fact_figure_recall": 0.787,
       "follow_up_voice": 1.0,
-      "items_citing_rules": 8,
-      "removed_sentence_rate": 0.003,
-      "faithfulness": 0.935,
-      "sentences_supported": 348,
-      "sentences_judged": 372,
-      "items_with_unsupported": 18,
-      "items_judged": 46,
-      "latency_ms_p50": 12609.6,
-      "latency_ms_p95": 36426.5,
-      "judge_completion_tokens": 164099,
+      "items_citing_rules": 11,
+      "removed_sentence_rate": 0.008,
+      "faithfulness": 0.891,
+      "sentences_supported": 320,
+      "sentences_judged": 359,
+      "items_with_unsupported": 22,
+      "items_judged": 48,
+      "latency_ms_p50": 16001.8,
+      "latency_ms_p95": 67411.3,
+      "judge_completion_tokens": 243998,
       "by_category": {
         "adversarial": {
           "items": 8,
@@ -120,27 +120,27 @@
         },
         "core": {
           "items": 16,
-          "behaviour_accuracy": 0.938,
+          "behaviour_accuracy": 1.0,
           "expected_source_cited": 1.0,
-          "faithfulness": 0.927
+          "faithfulness": 0.917
         },
         "expanded_immigration": {
           "items": 12,
           "behaviour_accuracy": 1.0,
           "expected_source_cited": 1.0,
-          "faithfulness": 0.944
+          "faithfulness": 0.94
         },
         "multi_regime": {
           "items": 11,
-          "behaviour_accuracy": 0.909,
+          "behaviour_accuracy": 1.0,
           "expected_source_cited": 1.0,
-          "faithfulness": 0.898
+          "faithfulness": 0.816
         },
         "tool_verification": {
           "items": 9,
           "behaviour_accuracy": 1.0,
           "expected_source_cited": 1.0,
-          "faithfulness": 1.0
+          "faithfulness": 0.854
         }
       }
     },
