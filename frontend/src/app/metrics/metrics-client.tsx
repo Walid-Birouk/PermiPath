@@ -75,39 +75,6 @@ export interface AgentRun {
 export interface CorpusStats {
   chunks: number | null;
   verified_rules: number;
-  v1_verified_items: number;
-  v2_verified_items: number;
-}
-
-export interface ModelBenchmarkRow {
-  model: string;
-  reasoning_effort: string | null;
-  status: "default" | "available" | "judge_only" | "retired";
-  behaviour: number;
-  faithfulness: number | null;
-  faithfulness_detail: string | null;
-  expected_source: number;
-  governing_first: number;
-  citation_precision: number;
-  figure_recall: number;
-  removed_rate: number;
-  p50_ms: number;
-  p95_ms: number;
-  completion_tokens: number;
-  input_usd_per_m: number;
-  output_usd_per_m: number;
-  doc_url?: string | null;
-}
-
-export interface ModelBenchmark {
-  suite: string;
-  items: number;
-  answer_items: number;
-  chunks: number;
-  verified_rules: number;
-  evaluated_at: string;
-  judge: string;
-  rows: ModelBenchmarkRow[];
 }
 
 export interface MetricsSnapshot {
@@ -116,7 +83,6 @@ export interface MetricsSnapshot {
   corpus?: CorpusStats;
   retrieval: RetrievalRun[];
   agent: AgentRun[];
-  model_benchmark?: ModelBenchmark;
 }
 
 interface PeriodUsage {
@@ -167,15 +133,23 @@ const COPY = {
     stackBadge: "Production UE · answer.md · Zéro requête stockée",
     title: "Qualité vérifiée & coûts réels",
     subtitle:
-      "Ce que PermiPath garantit (fidélité aux textes officiels, préséance des accords bilatéraux Algérie/Tunisie/Maroc, outils connectés) et ce que coûte réellement son exécution sur les modèles hébergés UE de l’API Mistral (prompt consolidé answer.md).",
-    kpiFaithfulness: "Fidélité vérifiée",
+      "Fidélité article par article, préséance des accords bilatéraux DZ/TN/MA, coûts réels d’exécution (API Mistral UE, answer.md).",
+    kpiBehaviour: "Réponses au bon comportement",
+    kpiBehaviourHint: (items: number) => `${items} questions vérifiées · golden_v3`,
+    kpiBehaviourInfo:
+      "Sur les questions vérifiées (golden_v3), part où le comportement attendu est obtenu : répondre, refuser, orienter ou s’abstenir. Agent deepseek-flash + triage Jev, run du 2026-12-09.",
+    kpiFaithfulness: "Fidélité des phrases",
     kpiFaithfulnessHint: (sup: number, tot: number, judge: string) =>
-      `${sup}/${tot} phrases validées par ${judge} (juge indépendant)`,
-    kpiPrecedence: "Source gagnante (préséance)",
-    kpiPrecedenceHint: () =>
-      "Le traité bilatéral compétent (ex. accord de 1968) arrive en tête quand il doit primer",
-    kpiRecall: "Rappel officiel @10",
-    kpiRecallHint: () => "La bonne source officielle est retrouvée dans le top 10",
+      `${sup}/${tot} phrases validées (juge ${judge})`,
+    kpiFaithfulnessInfo:
+      "Chaque phrase affichée est contrôlée par un juge distinct du modèle de production, face à l’extrait officiel cité. golden_v3, run du 2026-12-09.",
+    kpiPrecedence: "Bonne source classée n°1",
+    kpiPrecedenceInfo:
+      "Part des questions où la source qui prime (accord bilatéral compétent, sinon fiche officielle) arrive première de la recherche hybride (BM25 + vecteur + préséance). golden_v3, run du 2026-12-09.",
+    kpiRecall: "Source officielle retrouvée",
+    kpiRecallInfo:
+      "Part des questions où la bonne source officielle figure dans les 10 extraits retenus (rappel @10), avant génération. golden_v3, run du 2026-12-09.",
+    kpiRunNote: "golden_v3 · run 2026-12-09",
     kpiUnitCost: "Coût moyen / question",
     kpiUnitCostLive: (cap: number, rem: number | null) =>
       rem !== null
@@ -185,7 +159,7 @@ const COPY = {
 
     costSectionTitle: "1. Coûts d’exécution en direct (Mistral API)",
     costSectionSub:
-      "Calculés en temps réel à partir des compteurs de tokens agrégés dans Postgres (sans jamais stocker les questions). Tarifs officiels Mistral en USD, comptés 1:1 en EUR pour le plafond de sécurité.",
+      "Compteurs de tokens agrégés dans Postgres (aucune question stockée). Tarifs officiels Mistral en USD, comptés 1:1 en EUR pour le plafond.",
     liveBadge: "En direct (Postgres)",
     offlineBadge: "Estimation locale (backend hors ligne)",
     refresh: "Actualiser",
@@ -203,7 +177,7 @@ const COPY = {
 
     calcTitle: "Simulateur de coût mensuel",
     calcSub:
-      "Comparez les deux modèles autorisés hébergés sur l’API Mistral UE au volume de questions choisi, à partir de l’empreinte moyenne observée.",
+      "Coût mensuel estimé des deux modèles autorisés (API Mistral UE) au volume choisi, sur l’empreinte moyenne observée.",
     questionsPerMonth: "questions / mois",
     perDay: "/ jour",
     optFlash: "DeepSeek V4.1 Flash · deepseek-v4-1-flash-1017 · $0.30 / $1.20 / M",
@@ -214,13 +188,13 @@ const COPY = {
     exceedsCap: (cap: number) => `Dépasse le plafond actuel de ${cap.toFixed(0)} €/mois`,
     withinCap: (cap: number) => `Sous le plafond de ${cap.toFixed(0)} €/mois`,
 
-    qualitySectionTitle: (items: number, chunks: string) =>
-      `2. Benchmarks corpus actuel & bout en bout (Golden v2 · ${items} questions vérifiées · ${chunks} extraits)`,
-    qualitySectionSub:
-      "Recherche hybride de production et agent bout en bout sur le jeu golden_v2 : parcours étudiant, immigration élargie, régimes bilatéraux DZ/TN/MA/UE, vérifications d’outils et adversarial.",
-    retrievalCardTitle: "Recherche hybride de production (golden_v2)",
+    qualitySectionTitle: (setName: string, items: number, chunks: string) =>
+      `2. Benchmarks corpus actuel & bout en bout (${setName} · ${items} questions vérifiées · ${chunks} extraits)`,
+    qualitySectionSub: (setName: string) =>
+      `Recherche hybride de production et agent bout en bout sur le jeu ${setName}.`,
+    retrievalCardTitle: "Recherche hybride de production",
     agentCardTitle: (model: string) => `Agent bout en bout (${model} · answer.md)`,
-    sliceTitle: "Par tranche golden_v2",
+    sliceTitle: (setName: string) => `Par tranche ${setName}`,
     sliceBehaviour: "comportement",
     sliceFaithfulness: "fidélité",
     prodBadge: "Production UE",
@@ -234,50 +208,14 @@ const COPY = {
     footerRules: (cited: number, judged: number) => `Règles citées : ${cited}/${judged}`,
     footerGate: (rate: string) => `Porte de citation : ${rate} de phrases retirées`,
     footerLatency: (lat: string) => `Latence p50 : ${lat}`,
-    showTables: "Afficher le tableau détaillé (evals/results/)",
-    hideTables: "Masquer le tableau détaillé",
-    colRun: "Version",
-    colRecall5: "Rappel@5",
-    colRecall10: "Rappel@10",
-    colMrr: "MRR",
-    colRightSource: "Source gagnante",
-    colLatency: "Latence p50",
-
-    benchmarkTitle: "3. Benchmark des modèles de réponse",
-    benchmarkMeta: (items: number, chunks: string, rules: number, date: string, judge: string) =>
-      `Suite ${items} questions golden_v2 · ${chunks} extraits / ${rules} règles vérifiées · ${date} · juge cross-famille ${judge}`,
-    benchmarkInterpTitle: "Interprétation",
-    benchmarkNotes: [
-      "zai-glm-5-3 (reasoning_effort=low) est le modèle par défaut : il mène sur la priorité à la source gouvernante (66,7 %), la précision de citation (57,7 %) et la latence (p50 4,3 s, p95 6,3 s), avec 99,3 % de fidélité vérifiée. L’effort de raisonnement « low » évite les dérives de raisonnement non contraintes (190 s et plus).",
-      "deepseek-v4-1-flash-1017 reste sélectionnable : fidélité la plus haute (99,7 %) et meilleur rappel des chiffres clés (77,3 %), pour un coût par token environ 4,5× inférieur.",
-      "mistral-large-4-0 reste réservé au juge : p95 de 49,1 s et environ 5× plus de tokens générés. mistral-medium-2604 est retiré : 90,5 % de source officielle attendue citée, 52,8 % de rappel des chiffres clés, à $1.50/$7.50 par million de tokens.",
-      "Plafond partagé recherche/génération : la question F16922 reste manquée sur v2_020 malgré une récupération au rang 3 — les prochains gains visent le reranking et l’ordre des citations.",
-    ],
-    colModel: "Modèle",
-    colEffort: "Raisonnement",
-    colStatus: "Statut",
-    colBehaviour: "Comportement",
-    colFaithfulness: "Fidélité",
-    colExpectedSource: "Source attendue",
-    colGoverningFirst: "Source gouvernante en tête",
-    colCitation: "Précision de citation",
-    colFigures: "Rappel des chiffres",
-    colRemoved: "Phrases retirées",
-    colLatencyPair: "Latence p50 / p95",
-    colTokens: "Tokens générés",
-    colPrice: "Prix $/M (in / out)",
-    statusDefault: "Défaut",
-    statusAvailable: "Disponible",
-    statusJudgeOnly: "Juge seul",
-    statusRetired: "Retiré",
 
     methodTitle: "Méthodologie, garde-fous & confidentialité",
-    methodCorpusItem: (chunks: string, rules: number, items: number) =>
-      `Corpus actuel : ${chunks} extraits officiels (fiches, lois, traités, jurisprudence) et ${rules} règles vérifiées, évalués sur le jeu de référence v1 (${items} questions vérifiées).`,
+    methodCorpusItem: (chunks: string, rules: number, setName: string, items: number) =>
+      `Corpus : ${chunks} extraits officiels, ${rules} règles vérifiées, jeu ${setName} (${items} questions vérifiées).`,
     methodItems: [
-      "Juge indépendant : chaque phrase est contrôlée par mistral-large-4-0 face aux extraits officiels cités (modèle distinct du modèle de production).",
-      "Garde-fous déterministes : outils officiels connectés + porte de citation mécanique — toute phrase non soutenue par une source citée est retirée avant affichage.",
-      "Confidentialité & coûts : aucune question ni réponse stockée (zéro PII), limite quotidienne par visiteur (hash salé de l’IP) et plafond de dépense mensuel.",
+      "Juge distinct du modèle de production : chaque phrase est vérifiée face aux extraits officiels cités.",
+      "Porte de citation mécanique : toute phrase non soutenue par une source citée est retirée avant affichage.",
+      "Aucune question stockée (zéro PII), limite quotidienne par visiteur (hash salé de l’IP), plafond de dépense mensuel.",
     ],
   },
   en: {
@@ -286,15 +224,23 @@ const COPY = {
     stackBadge: "EU Production · answer.md · Zero stored queries",
     title: "Verified quality & real running costs",
     subtitle:
-      "What PermiPath guarantees (article-level faithfulness, Algeria/Tunisia/Morocco bilateral-agreement precedence, connected tools) and what it actually costs to run on the EU-hosted Mistral API models (consolidated answer.md prompt).",
-    kpiFaithfulness: "Verified faithfulness",
+      "Article-level faithfulness, DZ/TN/MA bilateral-agreement precedence, real running costs (Mistral EU API, answer.md).",
+    kpiBehaviour: "Correct behaviour",
+    kpiBehaviourHint: (items: number) => `${items} verified questions · golden_v3`,
+    kpiBehaviourInfo:
+      "Across the verified questions (golden_v3), the share where the expected behaviour is produced: answer, refuse, orient or abstain. deepseek-flash agent + Jev triage, 2026-12-09 run.",
+    kpiFaithfulness: "Sentence faithfulness",
     kpiFaithfulnessHint: (sup: number, tot: number, judge: string) =>
-      `${sup}/${tot} sentences verified by ${judge} (independent judge)`,
-    kpiPrecedence: "Right source wins (precedence)",
-    kpiPrecedenceHint: () =>
-      "The competent bilateral treaty (e.g. the 1968 agreement) ranks first when it must govern",
-    kpiRecall: "Official source recall @10",
-    kpiRecallHint: () => "The right official source is found in the top 10",
+      `${sup}/${tot} sentences verified (${judge} judge)`,
+    kpiFaithfulnessInfo:
+      "Every shown sentence is checked by a judge separate from the production model against the official excerpt it cites. golden_v3, 2026-12-09 run.",
+    kpiPrecedence: "Right source ranked first",
+    kpiPrecedenceInfo:
+      "Share of questions where the source that must govern (competent bilateral treaty, else the official fact sheet) ranks first in hybrid retrieval (BM25 + vector + precedence). golden_v3, 2026-12-09 run.",
+    kpiRecall: "Official source retrieved",
+    kpiRecallInfo:
+      "Share of questions where the right official source appears among the 10 kept chunks (recall@10), before any generation. golden_v3, 2026-12-09 run.",
+    kpiRunNote: "golden_v3 · 2026-12-09 run",
     kpiUnitCost: "Avg cost / question",
     kpiUnitCostLive: (cap: number, rem: number | null) =>
       rem !== null
@@ -304,7 +250,7 @@ const COPY = {
 
     costSectionTitle: "1. Live running costs (Mistral API)",
     costSectionSub:
-      "Computed live from aggregate token counters in Postgres (zero user queries stored). Official Mistral USD list rates, counted 1:1 as EUR for the safety cap.",
+      "Aggregate token counters from Postgres (zero stored queries). Official Mistral USD list rates, counted 1:1 as EUR for the safety cap.",
     liveBadge: "Live (Postgres)",
     offlineBadge: "Local estimate (backend offline)",
     refresh: "Refresh",
@@ -322,7 +268,7 @@ const COPY = {
 
     calcTitle: "Monthly cost simulator",
     calcSub:
-      "Compare PermiPath's two EU-hosted allowed models at any question volume, using the observed average token footprint.",
+      "Estimated monthly cost of the two allowed models (Mistral EU API) at the chosen volume, on the observed average token footprint.",
     questionsPerMonth: "questions / month",
     perDay: "/ day",
     optFlash: "DeepSeek V4.1 Flash · deepseek-v4-1-flash-1017 · $0.30 / $1.20 / M",
@@ -333,13 +279,13 @@ const COPY = {
     exceedsCap: (cap: number) => `Exceeds current €${cap.toFixed(0)}/mo cap`,
     withinCap: (cap: number) => `Within €${cap.toFixed(0)}/mo cap`,
 
-    qualitySectionTitle: (items: number, chunks: string) =>
-      `2. Current corpus & end-to-end benchmarks (Golden v2 · ${items} verified items · ${chunks} chunks)`,
-    qualitySectionSub:
-      "Production hybrid retrieval and end-to-end agent on the golden_v2 set: student journey, expanded immigration, DZ/TN/MA/EU regimes, tool checks and adversarial items.",
-    retrievalCardTitle: "Production hybrid retrieval (golden_v2)",
+    qualitySectionTitle: (setName: string, items: number, chunks: string) =>
+      `2. Current corpus & end-to-end benchmarks (${setName} · ${items} verified items · ${chunks} chunks)`,
+    qualitySectionSub: (setName: string) =>
+      `Production hybrid retrieval and end-to-end agent on the ${setName} set.`,
+    retrievalCardTitle: "Production hybrid retrieval",
     agentCardTitle: (model: string) => `End-to-end agent (${model} · answer.md)`,
-    sliceTitle: "By slice (golden_v2)",
+    sliceTitle: (setName: string) => `By slice (${setName})`,
     sliceBehaviour: "behaviour",
     sliceFaithfulness: "faithfulness",
     prodBadge: "EU Production",
@@ -353,50 +299,14 @@ const COPY = {
     footerRules: (cited: number, judged: number) => `Rules cited: ${cited}/${judged}`,
     footerGate: (rate: string) => `Citation gate: ${rate} of sentences removed`,
     footerLatency: (lat: string) => `Latency p50: ${lat}`,
-    showTables: "Show detailed benchmark table (evals/results/)",
-    hideTables: "Hide detailed benchmark table",
-    colRun: "Run",
-    colRecall5: "Recall@5",
-    colRecall10: "Recall@10",
-    colMrr: "MRR",
-    colRightSource: "Right source wins",
-    colLatency: "Latency p50",
-
-    benchmarkTitle: "3. Answer model benchmark",
-    benchmarkMeta: (items: number, chunks: string, rules: number, date: string, judge: string) =>
-      `${items}-item golden_v2 suite · ${chunks} chunks / ${rules} verified rules · ${date} · cross-family judge ${judge}`,
-    benchmarkInterpTitle: "Interpretation",
-    benchmarkNotes: [
-      "zai-glm-5-3 (reasoning_effort=low) is the default model: it leads on governing-source-first (66.7%), citation precision (57.7%) and latency (p50 4.3 s, p95 6.3 s), with 99.3% verified faithfulness. The low reasoning effort prevents unconstrained reasoning drift (190 s and above).",
-      "deepseek-v4-1-flash-1017 remains selectable: highest faithfulness (99.7%) and key-fact recall (77.3%), at roughly 4.5x lower token cost.",
-      "mistral-large-4-0 stays judge-only: a 49.1 s p95 and about 5x the completion tokens. mistral-medium-2604 is retired: 90.5% expected-source recall, 52.8% figure recall, at $1.50/$7.50 per million tokens.",
-      "Shared retrieval/generation ceiling: F16922 is still missed on v2_020 despite rank-3 retrieval — remaining gains target reranking and citation ordering.",
-    ],
-    colModel: "Model",
-    colEffort: "Reasoning",
-    colStatus: "Status",
-    colBehaviour: "Behaviour",
-    colFaithfulness: "Faithfulness",
-    colExpectedSource: "Expected source",
-    colGoverningFirst: "Governing source first",
-    colCitation: "Citation precision",
-    colFigures: "Figure recall",
-    colRemoved: "Sentences removed",
-    colLatencyPair: "Latency p50 / p95",
-    colTokens: "Completion tokens",
-    colPrice: "Price $/M (in / out)",
-    statusDefault: "Default",
-    statusAvailable: "Available",
-    statusJudgeOnly: "Judge only",
-    statusRetired: "Retired",
 
     methodTitle: "Methodology, guardrails & privacy",
-    methodCorpusItem: (chunks: string, rules: number, items: number) =>
-      `Current corpus: ${chunks} official chunks (fact sheets, laws, treaties, case law) and ${rules} verified rules, evaluated on golden set v1 (${items} verified questions).`,
+    methodCorpusItem: (chunks: string, rules: number, setName: string, items: number) =>
+      `Corpus: ${chunks} official chunks, ${rules} verified rules, ${setName} set (${items} verified items).`,
     methodItems: [
-      "Independent judge: every answer sentence is checked by mistral-large-4-0 against the exact official excerpts it cites (separate from the production model).",
-      "Deterministic guardrails: connected official tools + mechanical citation gate — any sentence not supported by a cited source is removed before display.",
-      "Privacy & costs: no question or answer text stored (zero PII), daily per-visitor question limit (salted IP hash) and monthly spend cap.",
+      "Judge separate from the production model: every sentence is checked against the official excerpts it cites.",
+      "Mechanical citation gate: any sentence not supported by a cited source is removed before display.",
+      "No queries stored (zero PII), daily per-visitor limit (salted IP hash), monthly spend cap.",
     ],
   },
 } as const;
@@ -404,6 +314,32 @@ const COPY = {
 function pct(value: number | null): string {
   if (value === null) return "—";
   return `${(value * 100).toFixed(1)}%`;
+}
+
+// Locale-pinned integer formatting: a bare toLocaleString() renders differently on the
+// server (Node ICU default) and in the browser, which breaks hydration (6,081 vs 6.081).
+function fmtInt(value: number, lang: Lang): string {
+  return value.toLocaleString(lang === "fr" ? "fr-FR" : "en-US");
+}
+
+// Pure-CSS hover/focus tooltip (no JS state, SSR-safe): the "i" badge reveals a short
+// explanation card on hover, so KPI labels stay plain and the detail is one glance away.
+function Info({ text }: { text: string }) {
+  return (
+    <span className="group relative inline-flex shrink-0">
+      <span
+        tabIndex={0}
+        role="note"
+        aria-label={text}
+        className="flex h-3.5 w-3.5 cursor-help items-center justify-center rounded-full border border-slate-400/70 text-[9px] leading-none text-slate-500 outline-none focus-visible:border-slate-600 dark:border-zinc-600 dark:text-zinc-400"
+      >
+        i
+      </span>
+      <span className="pointer-events-none absolute left-1/2 top-full z-20 mt-1.5 w-60 -translate-x-1/2 rounded-lg border border-slate-300 bg-white p-2.5 text-[11px] leading-snug text-slate-700 opacity-0 shadow-lg transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300">
+        {text}
+      </span>
+    </span>
+  );
 }
 
 function fmtMs(ms: number | null): string {
@@ -460,7 +396,6 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
   const [usage, setUsage] = useState<UsageSummary | null>(null);
   const [usageLoading, setUsageLoading] = useState(true);
   const [monthlyVolume, setMonthlyVolume] = useState<number>(500);
-  const [showTables, setShowTables] = useState(false);
 
   const t = COPY[lang];
 
@@ -567,15 +502,10 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
     [...data.retrieval].reverse().find((r) => r.chunks != null)?.chunks ??
     null;
   const chunksLabel =
-    corpusChunks !== null ? corpusChunks.toLocaleString(lang === "fr" ? "fr-FR" : "en-US") : "—";
+    corpusChunks !== null ? fmtInt(corpusChunks, lang) : "—";
   const judgeModel = prodAgent.judge_model ?? "mistral-large-4-0";
 
-  // Methodology counts: from the exported corpus key, with the legacy hardcoded values kept
-  // only as fallbacks for a data.json generated before the key existed.
-  const verifiedRules = data.corpus?.verified_rules ?? 27;
-  const v1VerifiedItems = data.corpus?.v1_verified_items ?? 32;
-  const legacyChunksLabel = lang === "fr" ? "1 315" : "1,315";
-  const methodChunksLabel = chunksLabel === "—" ? legacyChunksLabel : chunksLabel;
+  const verifiedRules = data.corpus?.verified_rules ?? 0;
 
   function retrievalBarRow(
     run: { id: string; label_fr: string; label_en: string; production: boolean },
@@ -664,11 +594,25 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
           </p>
         </header>
 
-        {/* 4 Value KPI Cards */}
-        <section className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+        {/* Performance at a glance: 4 quality KPIs + cost, hover the ⓘ for what each measures */}
+        <section className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-5">
           <div className="flex flex-col justify-between gap-2 rounded-2xl border border-slate-300 bg-white p-5 shadow-xs dark:border-zinc-800 dark:bg-zinc-900/70">
-            <span className="text-xs font-medium text-slate-700 dark:text-zinc-400">
+            <span className="flex items-center gap-1 text-xs font-medium text-slate-700 dark:text-zinc-400">
+              {t.kpiBehaviour}
+              <Info text={t.kpiBehaviourInfo} />
+            </span>
+            <span className="font-mono text-3xl font-semibold tracking-tight text-slate-950 dark:text-zinc-50">
+              {pct(prodAgent.behaviour_accuracy)}
+            </span>
+            <span className="text-xs leading-snug text-emerald-700 dark:text-emerald-400">
+              {t.kpiBehaviourHint(data.golden_set.verified_items)}
+            </span>
+          </div>
+
+          <div className="flex flex-col justify-between gap-2 rounded-2xl border border-slate-300 bg-white p-5 shadow-xs dark:border-zinc-800 dark:bg-zinc-900/70">
+            <span className="flex items-center gap-1 text-xs font-medium text-slate-700 dark:text-zinc-400">
               {t.kpiFaithfulness}
+              <Info text={t.kpiFaithfulnessInfo} />
             </span>
             <span className="font-mono text-3xl font-semibold tracking-tight text-slate-950 dark:text-zinc-50">
               {pct(prodAgent.faithfulness)}
@@ -683,31 +627,33 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
           </div>
 
           <div className="flex flex-col justify-between gap-2 rounded-2xl border border-slate-300 bg-white p-5 shadow-xs dark:border-zinc-800 dark:bg-zinc-900/70">
-            <span className="text-xs font-medium text-slate-700 dark:text-zinc-400">
+            <span className="flex items-center gap-1 text-xs font-medium text-slate-700 dark:text-zinc-400">
               {t.kpiPrecedence}
+              <Info text={t.kpiPrecedenceInfo} />
             </span>
             <span className="font-mono text-3xl font-semibold tracking-tight text-slate-950 dark:text-zinc-50">
               {pct(prodRet.right_source_wins)}
             </span>
-            <span className="text-xs leading-snug text-emerald-700 dark:text-emerald-400">
-              {t.kpiPrecedenceHint()}
+            <span className="text-xs leading-snug text-slate-500 dark:text-zinc-500">
+              {t.kpiRunNote}
             </span>
           </div>
 
           <div className="flex flex-col justify-between gap-2 rounded-2xl border border-slate-300 bg-white p-5 shadow-xs dark:border-zinc-800 dark:bg-zinc-900/70">
-            <span className="text-xs font-medium text-slate-700 dark:text-zinc-400">
+            <span className="flex items-center gap-1 text-xs font-medium text-slate-700 dark:text-zinc-400">
               {t.kpiRecall}
+              <Info text={t.kpiRecallInfo} />
             </span>
             <span className="font-mono text-3xl font-semibold tracking-tight text-slate-950 dark:text-zinc-50">
               {pct(prodRet.recall_at_10)}
             </span>
-            <span className="text-xs leading-snug text-emerald-700 dark:text-emerald-400">
-              {t.kpiRecallHint()}
+            <span className="text-xs leading-snug text-slate-500 dark:text-zinc-500">
+              {t.kpiRunNote}
             </span>
           </div>
 
           <div className="flex flex-col justify-between gap-2 rounded-2xl border border-blue-200/90 bg-blue-50/40 p-5 shadow-xs dark:border-blue-900/70 dark:bg-blue-950/25">
-            <span className="text-xs font-medium text-blue-700 dark:text-blue-300">
+            <span className="flex items-center gap-1 text-xs font-medium text-blue-700 dark:text-blue-300">
               {t.kpiUnitCost}
             </span>
             <span className="font-mono text-3xl font-semibold tracking-tight text-slate-950 dark:text-zinc-50">
@@ -791,7 +737,7 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
                   {t.queriesThisMonth}
                 </div>
                 <div className="mt-1 font-mono text-lg font-semibold text-slate-950 dark:text-zinc-50">
-                  {usage ? usage.month.queries.toLocaleString() : "—"}
+                  {usage ? fmtInt(usage.month.queries, lang) : "—"}
                 </div>
               </div>
               <div className="rounded-xl bg-slate-50 p-3 dark:bg-zinc-950/60">
@@ -799,7 +745,7 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
                   {t.allTimeQueries}
                 </div>
                 <div className="mt-1 font-mono text-lg font-semibold text-slate-950 dark:text-zinc-50">
-                  {usage ? usage.all_time.queries.toLocaleString() : "—"}
+                  {usage ? fmtInt(usage.all_time.queries, lang) : "—"}
                 </div>
                 {usage && (
                   <div className="font-mono text-[11px] text-slate-700 dark:text-zinc-500">
@@ -812,10 +758,10 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
                   {t.avgTokensLabel}
                 </div>
                 <div className="mt-1 font-mono text-sm font-semibold text-slate-950 dark:text-zinc-50">
-                  {avgPromptTokens.toLocaleString()} in
+                  {fmtInt(avgPromptTokens, lang)} in
                 </div>
                 <div className="font-mono text-[11px] text-slate-700 dark:text-zinc-400">
-                  {avgCompletionTokens.toLocaleString()} out · {avgEmbedTokens} emb
+                  {fmtInt(avgCompletionTokens, lang)} out · {fmtInt(avgEmbedTokens, lang)} emb
                 </div>
               </div>
               <div className="rounded-xl bg-slate-50 p-3 dark:bg-zinc-950/60">
@@ -894,7 +840,7 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
                         : "border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-400 dark:hover:bg-zinc-800"
                     }`}
                   >
-                    {vol.toLocaleString()}
+                    {fmtInt(vol, lang)}
                   </button>
                 ))}
               </div>
@@ -903,10 +849,10 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
             <div className="flex flex-col gap-1.5">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-mono font-semibold text-slate-900 dark:text-zinc-100">
-                  {monthlyVolume.toLocaleString()} {t.questionsPerMonth}
+                  {fmtInt(monthlyVolume, lang)} {t.questionsPerMonth}
                 </span>
                 <span className="font-mono text-slate-700 dark:text-zinc-400">
-                  ~{Math.max(1, Math.round(monthlyVolume / 30)).toLocaleString()} {t.perDay}
+                  ~{fmtInt(Math.max(1, Math.round(monthlyVolume / 30)), lang)} {t.perDay}
                 </span>
               </div>
               <input
@@ -985,13 +931,19 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
         <section className="flex flex-col gap-5">
           <div>
             <h2 className="text-lg font-semibold text-slate-950 dark:text-zinc-50">
-              {t.qualitySectionTitle(data.golden_set.verified_items, chunksLabel)}
+              {t.qualitySectionTitle(
+                data.golden_set.name,
+                data.golden_set.verified_items,
+                chunksLabel,
+              )}
             </h2>
-            <p className="text-sm text-slate-700 dark:text-zinc-400">{t.qualitySectionSub}</p>
+            <p className="text-sm text-slate-700 dark:text-zinc-400">
+              {t.qualitySectionSub(data.golden_set.name)}
+            </p>
           </div>
 
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            {/* Card 1: Production hybrid retrieval on the golden_v2 set */}
+            {/* Card 1: Production hybrid retrieval (run labels carry set + item counts) */}
             <div className="flex flex-col gap-4 rounded-2xl border border-slate-300 bg-white p-5 shadow-xs dark:border-zinc-800 dark:bg-zinc-900/70">
               <h3 className="text-sm font-semibold text-slate-950 dark:text-zinc-50">
                 {t.retrievalCardTitle}
@@ -1081,7 +1033,7 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
               {prodAgent.by_category && (
                 <div className="flex flex-col gap-1 border-t border-slate-200 pt-3 text-[11px] text-slate-700 dark:border-zinc-800/80 dark:text-zinc-400">
                   <span className="font-semibold text-slate-900 dark:text-zinc-100">
-                    {t.sliceTitle}
+                    {t.sliceTitle(data.golden_set.name)}
                   </span>
                   {Object.entries(prodAgent.by_category).map(([cat, s]) => (
                     <span key={cat}>
@@ -1102,189 +1054,22 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
             </div>
           </div>
 
-          {/* Collapsible detailed retrieval table */}
-          <div>
-            <button
-              type="button"
-              onClick={() => setShowTables((v) => !v)}
-              aria-expanded={showTables}
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
-            >
-              <span>{showTables ? "▾" : "▸"}</span>
-              <span>{showTables ? t.hideTables : t.showTables}</span>
-            </button>
-          </div>
-
-          {showTables && (
-            <div className="overflow-x-auto rounded-2xl border border-slate-300 bg-white dark:border-zinc-800 dark:bg-zinc-900/60">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-300 bg-slate-50 text-slate-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
-                  <tr>
-                    <th className="px-4 py-3 font-semibold">{t.colRun}</th>
-                    <th className="px-3 py-3 font-semibold">{t.colRecall5}</th>
-                    <th className="px-3 py-3 font-semibold">{t.colRecall10}</th>
-                    <th className="px-3 py-3 font-semibold">{t.colMrr}</th>
-                    <th className="px-3 py-3 font-semibold">{t.colRightSource}</th>
-                    <th className="px-3 py-3 font-semibold">{t.colLatency}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-zinc-800/80">
-                  {data.retrieval.map((run) => (
-                    <tr
-                      key={run.id}
-                      className={
-                        run.production
-                          ? "bg-blue-50/40 text-slate-950 dark:bg-blue-950/25 dark:text-zinc-50"
-                          : "text-slate-800 dark:text-zinc-200"
-                      }
-                    >
-                      <td className="px-4 py-3 font-medium">
-                        {lang === "fr" ? run.label_fr : run.label_en}
-                      </td>
-                      <td className="px-3 py-3 font-mono">{pct(run.recall_at_5)}</td>
-                      <td className="px-3 py-3 font-mono">{pct(run.recall_at_10)}</td>
-                      <td className="px-3 py-3 font-mono">{pct(run.mrr)}</td>
-                      <td className="px-3 py-3 font-mono">{pct(run.right_source_wins)}</td>
-                      <td className="px-3 py-3 font-mono">{fmtMs(run.latency_ms_p50)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
         </section>
 
-        {/* Section 3: Answer model benchmark (always visible, D-035) */}
-        {data.model_benchmark && (
-          <section id="model-benchmark" className="scroll-mt-20 flex flex-col gap-5">
-            <div>
-              <h2 className="text-lg font-semibold text-slate-950 dark:text-zinc-50">
-                {t.benchmarkTitle}
-              </h2>
-              <p className="text-sm text-slate-700 dark:text-zinc-400">
-                {t.benchmarkMeta(
-                  data.model_benchmark.items,
-                  data.model_benchmark.chunks.toLocaleString(
-                    lang === "fr" ? "fr-FR" : "en-US",
-                  ),
-                  data.model_benchmark.verified_rules,
-                  data.model_benchmark.evaluated_at,
-                  data.model_benchmark.judge,
-                )}
-              </p>
-            </div>
-
-            <div className="overflow-x-auto rounded-2xl border border-slate-300 bg-white dark:border-zinc-800 dark:bg-zinc-900/60">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-300 bg-slate-50 text-slate-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
-                  <tr>
-                    <th className="px-4 py-3 font-semibold">{t.colModel}</th>
-                    <th className="px-3 py-3 font-semibold">{t.colEffort}</th>
-                    <th className="px-3 py-3 font-semibold">{t.colStatus}</th>
-                    <th className="px-3 py-3 font-semibold">{t.colBehaviour}</th>
-                    <th className="px-3 py-3 font-semibold">{t.colFaithfulness}</th>
-                    <th className="px-3 py-3 font-semibold">{t.colExpectedSource}</th>
-                    <th className="px-3 py-3 font-semibold">{t.colGoverningFirst}</th>
-                    <th className="px-3 py-3 font-semibold">{t.colCitation}</th>
-                    <th className="px-3 py-3 font-semibold">{t.colFigures}</th>
-                    <th className="px-3 py-3 font-semibold">{t.colRemoved}</th>
-                    <th className="px-3 py-3 font-semibold">{t.colLatencyPair}</th>
-                    <th className="px-3 py-3 font-semibold">{t.colTokens}</th>
-                    <th className="px-3 py-3 font-semibold">{t.colPrice}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-zinc-800/80">
-                  {data.model_benchmark.rows.map((row) => (
-                    <tr
-                      key={row.model}
-                      className={
-                        row.status === "default"
-                          ? "bg-blue-50/40 text-slate-950 dark:bg-blue-950/20 dark:text-zinc-50"
-                          : "text-slate-800 dark:text-zinc-200"
-                      }
-                    >
-                      <td className="px-4 py-3 font-medium">
-                        {row.doc_url ? (
-                          <a
-                            href={row.doc_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-blue-700 underline decoration-blue-300 underline-offset-2 hover:text-blue-900 dark:text-blue-300 dark:decoration-blue-700 dark:hover:text-blue-200"
-                          >
-                            {row.model} ↗
-                          </a>
-                        ) : (
-                          row.model
-                        )}
-                      </td>
-                      <td className="px-3 py-3 font-mono">
-                        {row.reasoning_effort ?? "—"}
-                      </td>
-                      <td className="px-3 py-3">
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                            row.status === "default"
-                              ? "bg-blue-700 text-white dark:bg-blue-600"
-                              : row.status === "available"
-                                ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
-                                : row.status === "judge_only"
-                                  ? "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
-                                  : "bg-slate-200 text-slate-700 dark:bg-zinc-800 dark:text-zinc-400"
-                          }`}
-                        >
-                          {row.status === "default"
-                            ? t.statusDefault
-                            : row.status === "available"
-                              ? t.statusAvailable
-                              : row.status === "judge_only"
-                                ? t.statusJudgeOnly
-                                : t.statusRetired}
-                        </span>
-                      </td>
-                      <td className="px-3 py-3 font-mono">{pct(row.behaviour)}</td>
-                      <td className="px-3 py-3 font-mono">
-                        {row.faithfulness === null
-                          ? "—"
-                          : `${pct(row.faithfulness)} (${row.faithfulness_detail ?? ""})`}
-                      </td>
-                      <td className="px-3 py-3 font-mono">{pct(row.expected_source)}</td>
-                      <td className="px-3 py-3 font-mono">{pct(row.governing_first)}</td>
-                      <td className="px-3 py-3 font-mono">{pct(row.citation_precision)}</td>
-                      <td className="px-3 py-3 font-mono">{pct(row.figure_recall)}</td>
-                      <td className="px-3 py-3 font-mono">{pct(row.removed_rate)}</td>
-                      <td className="px-3 py-3 font-mono">
-                        {fmtMs(row.p50_ms)} / {fmtMs(row.p95_ms)}
-                      </td>
-                      <td className="px-3 py-3 font-mono">
-                        {row.completion_tokens.toLocaleString()}
-                      </td>
-                      <td className="px-3 py-3 font-mono">
-                        ${row.input_usd_per_m.toFixed(2)} / ${row.output_usd_per_m.toFixed(2)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="flex flex-col gap-1.5 rounded-2xl border border-slate-300 bg-slate-50 p-5 text-xs leading-relaxed text-slate-700 dark:border-zinc-800 dark:bg-zinc-900/60 dark:text-zinc-400">
-              <span className="font-semibold text-slate-900 dark:text-zinc-100">
-                {t.benchmarkInterpTitle}
-              </span>
-              {t.benchmarkNotes.map((note) => (
-                <p key={note}>{note}</p>
-              ))}
-            </div>
-          </section>
-        )}
-
-        {/* Section 4: Methodology, Guardrails & Privacy */}
+        {/* Methodology, Guardrails & Privacy */}
         <section className="rounded-2xl border border-slate-300 bg-slate-100 p-5 text-xs leading-relaxed text-slate-700 dark:border-zinc-800 dark:bg-zinc-900/50 dark:text-zinc-400">
           <h2 className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-zinc-300">
             {t.methodTitle}
           </h2>
           <ul className="flex list-disc flex-col gap-1.5 pl-4">
-            <li>{t.methodCorpusItem(methodChunksLabel, verifiedRules, v1VerifiedItems)}</li>
+            <li>
+              {t.methodCorpusItem(
+                chunksLabel,
+                verifiedRules,
+                data.golden_set.name,
+                data.golden_set.verified_items,
+              )}
+            </li>
             {t.methodItems.map((item) => (
               <li key={item}>{item}</li>
             ))}

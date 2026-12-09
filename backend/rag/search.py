@@ -14,9 +14,25 @@ from rag.retrieval import Filters, RetrievalResult, RetrievedChunk
 
 DEPTH = 10
 MAX_PER_SOURCE = 4
-"""At most this many chunks from one source (`source_ref`) in the final pool when other sources
-are available: prevents large fact sheets (e.g. F2728, 55 chunks) from crowding out other
-relevant sheets."""
+"""Default cap: at most this many chunks from one source (`source_ref`) in the final pool when
+other sources are available. Legal texts (`treaty`, `law`, `case_law`) keep this cap — a
+complete-exclusivity treaty or a multi-article legal answer needs several chunks from one
+source."""
+MAX_PER_FACT_SHEET = 2
+"""Service-Public fact sheets can be very large (F2208 alone has 94 chunks): they are capped
+lower than legal texts so one sheet cannot crowd the final pool (golden_v3 governing-first
+regressions on 10-year-card queries)."""
+SOURCE_TYPE_MAX_PER_SOURCE: dict[str, int] = {
+    "fact_sheet": MAX_PER_FACT_SHEET,
+    "treaty": MAX_PER_SOURCE,
+    "law": MAX_PER_SOURCE,
+    "case_law": MAX_PER_SOURCE,
+}
+TREATY_FLOOR = 3
+"""When a bilateral treaty regime governs (complete or partial exclusivity) and treaty chunks
+are present in the candidate pool, at least this many treaty chunks are kept at the head of
+the final pool, ahead of general `fact_sheet`/`law` chunks, so `precedence.order` holds
+structurally for any treaty instead of depending on fusion rank."""
 MAX_PER_TREATY = 3
 """At most this many chunks from one treaty instrument (the agreement a `treaty:` chunk's
 `source_id` starts with, e.g. `accord:article-7`) in the final pool when other sources are
@@ -37,34 +53,47 @@ def _treaty_instrument_key(chunk: RetrievedChunk) -> str | None:
     return chunk.source_id.split(":", 1)[0]
 
 
+def _cap_for(source_type: str, default: int) -> int:
+    """Per-source-type chunk cap: `SOURCE_TYPE_MAX_PER_SOURCE` when listed, else `default`."""
+    return SOURCE_TYPE_MAX_PER_SOURCE.get(source_type, default)
+
+
 def diversify(
     chunks: Sequence[RetrievedChunk],
     limit: int,
     max_per_source: int = MAX_PER_SOURCE,
     *,
     max_per_treaty: int | None = None,
+    treaty_floor: int = 0,
 ) -> list[RetrievedChunk]:
-    """Keep at most `max_per_source` chunks per `source_ref` and, when `max_per_treaty` is set,
-    at most that many chunks per treaty instrument, preserving rank order; backfill from
-    overflow only if fewer than `limit` chunks pass the caps."""
+    """Keep at most `max_per_source` chunks per `source_ref` (source-type-aware: fact sheets are
+    capped at `MAX_PER_FACT_SHEET`) and, when `max_per_treaty` is set, at most that many chunks
+    per treaty instrument, preserving rank order; backfill from overflow only if fewer than
+    `limit` chunks pass the caps. When `treaty_floor` > 0, up to that many `treaty` chunks (in
+    rank order, respecting the caps) are additionally kept at the head of the result, ahead of
+    `fact_sheet`/`law` chunks."""
     kept: list[RetrievedChunk] = []
     overflow: list[RetrievedChunk] = []
+    floor: list[RetrievedChunk] = []
     counts: dict[str, int] = {}
     treaty_counts: dict[str, int] = {}
     for chunk in chunks:
         instrument = _treaty_instrument_key(chunk)
-        if counts.get(chunk.source_ref, 0) >= max_per_source or (
+        if counts.get(chunk.source_ref, 0) >= _cap_for(chunk.source_type, max_per_source) or (
             max_per_treaty is not None
             and instrument is not None
             and treaty_counts.get(instrument, 0) >= max_per_treaty
         ):
             overflow.append(chunk)
             continue
-        kept.append(chunk)
+        if treaty_floor > 0 and chunk.source_type == "treaty" and len(floor) < treaty_floor:
+            floor.append(chunk)
+        else:
+            kept.append(chunk)
         counts[chunk.source_ref] = counts.get(chunk.source_ref, 0) + 1
         if instrument is not None:
             treaty_counts[instrument] = treaty_counts.get(instrument, 0) + 1
-    return [*kept, *overflow][:limit]
+    return [*floor, *kept, *overflow][:limit]
 
 
 def _balanced_dual_bucket(
@@ -73,13 +102,19 @@ def _balanced_dual_bucket(
     residual_source_id: str | None = None,
     *,
     max_per_source: int = MAX_PER_SOURCE,
+    treaty_floor: int = 0,
 ) -> list[RetrievedChunk]:
     """Balanced dual-bucket selection for a partial-exclusivity regime: `PARTIAL_TREATY_SLOTS`
     treaty chunks (the residual non-impediment clause always among them) plus general chunks
-    fill the rest, backfilling from the overflow only when a bucket runs short."""
+    fill the rest, backfilling from the overflow only when a bucket runs short. The treaty
+    bucket always keeps at least `treaty_floor` chunks when that many are available."""
     if limit <= 0:
         return []
-    treaty_slots = min(PARTIAL_TREATY_SLOTS, max(1, limit // 2))
+    # The floor only raises the bucket up to half the limit, so the depth scaling
+    # (e.g. 2 treaty slots at depth 5) is preserved at small depths.
+    treaty_slots = max(
+        min(PARTIAL_TREATY_SLOTS, max(1, limit // 2)), min(treaty_floor, max(1, limit // 2))
+    )
 
     def _split(
         pool: list[RetrievedChunk],
@@ -88,7 +123,7 @@ def _balanced_dual_bucket(
         unused: list[RetrievedChunk] = []
         counts: dict[str, int] = {}
         for chunk in pool:
-            if counts.get(chunk.source_ref, 0) >= max_per_source:
+            if counts.get(chunk.source_ref, 0) >= _cap_for(chunk.source_type, max_per_source):
                 unused.append(chunk)
             else:
                 kept.append(chunk)
@@ -282,12 +317,23 @@ def search(
         tokens += treaty.embedding_tokens + case_law.embedding_tokens
     pool_chunks = tuple(chunks)
     ordered = _filter_eu_out_of_regime(precedence.order(chunks, decision), decision)
+    # A governing bilateral treaty (complete or partial exclusivity) always keeps a floor of
+    # treaty chunks at the head of the final pool when treaty chunks were retrieved.
+    treaty_floor = (
+        TREATY_FLOOR
+        if decision.exclusivity in ("complete", "partial")
+        and decision.governing == "agreement"
+        and any(c.source_type == "treaty" for c in chunks)
+        else 0
+    )
     if decision.exclusivity == "partial" and decision.governing == "agreement":
         # Balanced dual bucket: a few agreement articles (residual clause guaranteed) plus
         # the CESEDA/Service-Public chunks governing the points the agreement leaves to
         # French law.
         residual_id = precedence.get_regime(decision.regime_id).residual_clause_source_id
-        final = _balanced_dual_bucket(ordered, depth, residual_id, max_per_source=MAX_PER_SOURCE)
+        final = _balanced_dual_bucket(
+            ordered, depth, residual_id, max_per_source=MAX_PER_SOURCE, treaty_floor=treaty_floor
+        )
     else:
         # Complete-exclusivity treaties (e.g. the Algerian agreement) flood the pool with
         # many articles of one instrument: cap them so procedure sheets keep slots.
@@ -297,5 +343,6 @@ def search(
             depth,
             max_per_source=MAX_PER_SOURCE,
             max_per_treaty=max_per_treaty,
+            treaty_floor=treaty_floor,
         )
     return SearchResult(final, decision, tokens, pool_chunks=pool_chunks)
