@@ -206,7 +206,7 @@ class QueryLog(Base):
 
 
 class Rule(Base):
-    """One sourced fact of the journey (`sources/rules.yaml`, build step 5). `quote` is verbatim
+    """One sourced fact of the journey (`sources/rules.yaml`, D-019). `quote` is verbatim
     from the source; the agent uses only rows with `verified_at` set."""
 
     __tablename__ = "rules"

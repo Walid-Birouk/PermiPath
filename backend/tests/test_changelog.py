@@ -1,4 +1,4 @@
-"""Tests for `GET /changelog` (Phase 3).
+"""Tests for `GET /changelog`.
 
 The `changelog` table holds only ingestion metadata about official sources (never user
 data, AGENTS.md, rule 5), so the fixtures are invented source-change records. The DB

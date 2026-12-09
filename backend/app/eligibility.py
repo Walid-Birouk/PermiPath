@@ -1,4 +1,4 @@
-"""`POST /eligibility/check`: structured, machine-readable eligibility verdicts (Phase 3, D-030).
+"""`POST /eligibility/check`: structured, machine-readable eligibility verdicts (D-030).
 
 One engine, two surfaces: this endpoint reuses the same building blocks as `POST /ask` —
 regime resolution from `sources/regimes.yaml`, the same deterministic zero-auth tools, the same

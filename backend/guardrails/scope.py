@@ -174,7 +174,7 @@ def classify(question: str, *, enabled_topics: Collection[str] = ()) -> ScopeDec
     """Route a question before retrieval.
 
     `enabled_topics` lifts specific `OUT_OF_SCOPE` categories once their official sources are
-    indexed (e.g. `{"family_reunification", "naturalisation", "other_permit"}` in Phase 2).
+    indexed (e.g. `{"family_reunification", "naturalisation", "other_permit"}`).
     `prompt_injection`, `IMMUTABLE_REFUSE` and `HANDOFF` (art. 54 loi 1971 / urgent cases) can
     never be disabled.
     """

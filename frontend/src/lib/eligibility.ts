@@ -1,5 +1,5 @@
 /**
- * Typed contract of `POST /eligibility/check` (Phase 4, PLAN.md; backend D-030).
+ * Typed contract of `POST /eligibility/check` (backend D-030).
  *
  * These types mirror `backend/app/schemas/eligibility.py` exactly — the request is strict
  * (`extra="forbid"`) on the backend, so the proxy and the form must never add fields.

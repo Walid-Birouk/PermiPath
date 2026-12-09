@@ -105,7 +105,7 @@ def test_quote_comparison_ignores_spacing_and_apostrophes() -> None:
     "rules",
     [
         [_rule(), _rule()],  # duplicate id
-        [_rule(verified_by="Walid")],  # verified_at missing
+        [_rule(verified_by="maintainer")],  # verified_at missing
         [_rule(topic="weather")],
         [_rule(id="Not Kebab")],
     ],
@@ -384,7 +384,7 @@ def test_sync_loads_checked_rows_and_the_tool_reads_only_verified_ones(
         )
     rules = _file(
         _rule(),
-        _rule(id="fictive-hours-2", verified_by="Walid", verified_at="2026-11-27"),
+        _rule(id="fictive-hours-2", verified_by="maintainer", verified_at="2026-11-27"),
     )
     with Session(migrated_engine) as session, session.begin():
         assert sync_rules(session, rules, NOW) == (2, [])
@@ -502,7 +502,7 @@ def test_lookup_sql_prefilter_has_parity_with_the_python_doctrine(migrated_engin
                     source_title="Titre F1",
                     url="https://example.test/F1",
                     source_checked_at=NOW,
-                    verified_by="Walid",
+                    verified_by="maintainer",
                     verified_at=date(2026, 11, 27),
                     loaded_at=NOW,
                 )

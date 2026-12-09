@@ -1,4 +1,4 @@
-"""Read-only deterministic public API tools (Phase 3, D-029)."""
+"""Read-only deterministic public API tools (D-029)."""
 
 from tools.runtime import (
     PostgresToolCache,

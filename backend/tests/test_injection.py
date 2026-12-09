@@ -1,4 +1,4 @@
-"""Prompt-injection and out-of-scope permit CI test suite (AGENTS.md, rule 10; build step 7)."""
+"""Prompt-injection and out-of-scope permit CI test suite (AGENTS.md, rule 10)."""
 
 from datetime import date
 

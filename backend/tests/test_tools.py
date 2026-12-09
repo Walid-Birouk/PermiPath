@@ -1,4 +1,4 @@
-"""Unit tests for Phase 3 read-only public API tools (`backend/tools/`, D-029).
+"""Unit tests for read-only public API tools (`backend/tools/`, D-029).
 
 All external HTTP is mocked with `httpx2.MockTransport`; zero real credentials or network calls.
 """

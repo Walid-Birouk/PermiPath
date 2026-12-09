@@ -18,7 +18,7 @@ class PisteEndpoints:
     api_url: str
 
 
-# Sandbox: OAuth URL and API host are from Walid's PISTE app page; the API host is also the
+# Sandbox: OAuth URL and API host are from the PISTE portal app page; the API host is also the
 # "URL de base" on data.gouv.fr/dataservices/legifrance. The base path
 # `/dila/legifrance/lf-engine-app` (from the pylegifrance client, v1.7.2) was confirmed by a live
 # sandbox run on 2026-11-27.

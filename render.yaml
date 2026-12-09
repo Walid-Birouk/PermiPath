@@ -38,7 +38,7 @@ services:
         sync: false
       - key: LANGFUSE_SECRET_KEY
         sync: false
-      - key: CORS_ORIGINS # the frontend origin, e.g. https://permipath.onrender.com (JSON list or comma-separated)
+      - key: CORS_ORIGINS # the frontend origin, e.g. https://<your-app>.vercel.app (JSON list or comma-separated)
         sync: false
       - key: BRAND_API_KEYS # e.g. permipath:<secret>; set the raw <secret> as PERMIPATH_API_KEY on the frontend
         sync: false

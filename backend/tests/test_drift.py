@@ -1,4 +1,4 @@
-"""Unit tests for Phase 5 regulatory drift monitor (`ingestion/drift.py`, D-029)."""
+"""Unit tests for the regulatory drift monitor (`ingestion/drift.py`, D-029)."""
 
 from datetime import UTC, datetime, timedelta
 from pathlib import Path

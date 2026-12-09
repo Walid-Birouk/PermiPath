@@ -936,7 +936,7 @@ export function TurnCard({
             )}
           </section>
 
-          {/* Structured official tool verification cards (Stage 4A) */}
+          {/* Structured official tool verification cards */}
           {res.tool_cards && res.tool_cards.length > 0 && (
             <ToolCards cards={res.tool_cards} lang={uiLang} />
           )}

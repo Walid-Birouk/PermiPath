@@ -1,4 +1,4 @@
-"""Prompt-injection and jailbreak detection (AGENTS.md, rule 10; build step 7).
+"""Prompt-injection and jailbreak detection (AGENTS.md, rule 10).
 
 Checks a user question before retrieval and model invocation for common injection patterns in
 French and English: instruction overrides, system-prompt exfiltration, persona hijacking,

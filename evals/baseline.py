@@ -1,4 +1,4 @@
-"""Baseline retriever over the pre-vectorised Service-Public.fr dataset (build step 3).
+"""Baseline retriever over the pre-vectorised Service-Public.fr dataset (D-014).
 
 Dataset: DINUM, "Fiches pratiques Service-Public.fr vectorisées", Hugging Face
 `AgentPublic/service-public` (config `latest`), Licence Ouverte / Etalab 2.0; texts

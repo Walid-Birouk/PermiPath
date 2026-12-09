@@ -78,4 +78,4 @@ spend cap. Any change to what we track gets a D-### entry in `docs/decisions.md`
   must keep covering it.
 - Never add per-visitor rows, raw IPs, raw emails, or persisted cross-day linkable identifiers.
 - Any cross-day linkage proposal is a policy change: it requires a decision entry in
-  `docs/decisions.md` and Walid's sign-off (AGENTS.md rule 5, "Things only Walid does").
+  `docs/decisions.md` and maintainer sign-off (AGENTS.md rule 5).

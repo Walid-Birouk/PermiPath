@@ -3,7 +3,7 @@ import { proxyBackend, readJsonBody } from "@/app/api/_backend";
 import { forwardedClientIpHeaders } from "../proxy-client-ip";
 
 /**
- * Server-side proxy for the B2B eligibility check (Phase 4, PLAN.md).
+ * Server-side proxy for the B2B eligibility check (D-030).
  *
  * The brand API key never reaches the browser: `PERMIPATH_API_KEY` is a server-only env
  * var (never `NEXT_PUBLIC_*`). Privacy (AGENTS.md, rule 5): request payloads are never

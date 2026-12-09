@@ -1,4 +1,4 @@
-# Rules table (build step 5): figures, deadlines, fees and documents of the journey, one row per
+# Rules table (D-019): figures, deadlines, fees and documents of the journey, one row per
 # fact, each quoted verbatim from an indexed official source. Loaded by
 # `python -m ingestion run --source rules` into the `rules` table; the loader rejects a row whose
 # source is not indexed, whose quote is not in the source text, or whose value states a figure
@@ -35,7 +35,7 @@ rules:
     value: "964 heures par an maximum (60 % de la durée annuelle légale du travail)"
     quote: "L'étudiant peut travailler 964 heures par an maximum (60 % de la durée annuelle légale du travail) sans demander d’autorisation de travail."
     source: fact_sheet:F2713
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-11-27
   - id: student-work-share-ceseda
     permit: cst_etudiant
@@ -46,7 +46,7 @@ rules:
     value: "dans la limite de 60 % de la durée de travail annuelle"
     quote: "Cette carte donne droit à l'exercice, à titre accessoire, d'une activité professionnelle salariée dans la limite de 60 % de la durée de travail annuelle."
     source: law:LEGIARTI000042771654
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-11-27
   - id: algerian-student-work-share
     permit: cr_etudiant
@@ -57,7 +57,7 @@ rules:
     value: "au maximum 50 % de la durée annuelle de travail pratiquée dans la branche ou la profession concernée"
     quote: "Après avoir obtenu l’autorisation de travail, l'étudiant peut travailler au maximum 50 % de la durée annuelle de travail pratiquée dans la branche ou la profession concernée."
     source: fact_sheet:F2713
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-11-27
   - id: algerian-student-work-agreement
     permit: cr_etudiant
@@ -68,7 +68,7 @@ rules:
     value: "dans la limite d'un mi-temps annuel pour la branche ou la profession concernée"
     quote: "peuvent être autorisés à travailler dans la limite d'un mi-temps annuel pour la branche ou la profession concernée"
     source: treaty:accord-franco-algerien-1968:protocole-titre-3
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-11-27
   - id: student-resources
     permit: cst_etudiant
@@ -79,7 +79,7 @@ rules:
     value: "au moins égales à 891,8 € par mois"
     quote: "Vous devez pouvoir justifier de ressources au moins égales à 891,8 € par mois."
     source: fact_sheet:F2231
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-12-03
   - id: algerian-student-resources
     permit: cr_etudiant
@@ -90,7 +90,7 @@ rules:
     value: "au minimum 891,8 € par mois"
     quote: "Vous devez justifier de moyens d'existence suffisants (bourses ou autres ressources, d'au minimum 891,8 € par mois)."
     source: fact_sheet:F2215
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-12-03
   - id: vls-ts-validation-deadline
     permit: vls_ts_etudiant
@@ -101,7 +101,7 @@ rules:
     value: "dans les 3 mois suivant votre arrivée en France"
     quote: "Dans les 3 mois suivant votre arrivée en France, vous devez valider votre VLS-TS et payer une taxe qui s'ajoute aux droits de visa."
     source: fact_sheet:F2231
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-11-27
   - id: vls-ts-validation-tax
     permit: vls_ts_etudiant
@@ -112,7 +112,7 @@ rules:
     value: "100 €"
     quote: "Il faut payer 100 € ."
     source: fact_sheet:F2231
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-11-27
   - id: student-renewal-window
     permit: cst_etudiant
@@ -123,7 +123,7 @@ rules:
     value: "au plus tôt 4 mois et au plus tard 2 mois avant la fin de validité de votre document de séjour"
     quote: "Vous devez demander votre titre de séjour au plus tôt 4 mois et au plus tard 2 mois avant la fin de validité de votre document de séjour (visa, VLS-TS ou titre)."
     source: fact_sheet:F2231
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-11-27
   - id: student-multiyear-fee
     permit: csp_etudiant
@@ -134,7 +134,7 @@ rules:
     value: "150 € (100 € de taxe + 50 € de droit de timbre)"
     quote: "Vous devez régler 150 € (100 € de taxe + 50 € de droit de timbre) par timbres fiscaux."
     source: fact_sheet:F2231
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-11-27
   - id: late-renewal-fee
     permit: cst_etudiant
@@ -145,7 +145,7 @@ rules:
     value: "180 euros, sauf cas de force majeure ou présentation d'un visa en cours de validité"
     quote: "le renouvellement d'un titre de séjour demandé après l'expiration du délai requis pour le dépôt de la demande donne lieu, sauf cas de force majeure ou présentation d'un visa en cours de validité, à l'acquittement d'un droit de visa de régularisation de 180 euros."
     source: law:LEGIARTI000042772048
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-11-27
   - id: student-renewal-documents-grades
     permit: cst_etudiant
@@ -156,7 +156,7 @@ rules:
     value: "Relevés de notes de l'année écoulée"
     quote: "Relevés de notes de l'année écoulée"
     source: fact_sheet:F2231
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-11-27
   - id: student-renewal-documents-address
     permit: cst_etudiant
@@ -167,7 +167,7 @@ rules:
     value: "Justificatif de domicile datant de moins de 6 mois"
     quote: "Justificatif de domicile datant de moins de 6 mois"
     source: fact_sheet:F2231
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-11-27
   - id: student-renewal-documents-enrolment
     permit: cst_etudiant
@@ -178,7 +178,7 @@ rules:
     value: "Inscription produite par l'établissement d'enseignement ou préinscription"
     quote: "Inscription produite par l'établissement d'enseignement (qui peut être un établissement public ou privé d'enseignement supérieur) ou préinscription"
     source: fact_sheet:F2231
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-11-27
   - id: rece-duration
     permit: rece
@@ -189,7 +189,7 @@ rules:
     value: "valable 1 an"
     quote: "La carte de séjour ou le VLS-TS est valable 1 an."
     source: fact_sheet:F17319
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-11-27
   - id: rece-salary
     permit: rece
@@ -200,7 +200,7 @@ rules:
     value: "rémunération mensuelle brute supérieure à 2 846,02 €"
     quote: "Être assorti d’une rémunération mensuelle brute supérieure à 2 846,02 €."
     source: fact_sheet:F17319
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-12-03
   - id: rece-application-window
     permit: rece
@@ -211,7 +211,7 @@ rules:
     value: "dans les 2 mois précédant la date de fin de validité de votre carte étudiant"
     quote: "Vous devez déposer votre demande à la préfecture ou sous-préfecture de votre domicile, dans les 2 mois précédant la date de fin de validité de votre carte étudiant ou étudiant-programme de mobilité."
     source: fact_sheet:F17319
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-11-27
   - id: rece-from-abroad-deadline
     permit: rece
@@ -222,7 +222,7 @@ rules:
     value: "dans le délai maximal de 4 ans à compter de l'obtention de votre diplôme"
     quote: "Faire votre demande dans le délai maximal de 4 ans à compter de l’obtention de votre diplôme."
     source: fact_sheet:F17319
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-11-27
   - id: talent-salary
     permit: talent_salarie_qualifie
@@ -233,7 +233,7 @@ rules:
     value: "rémunération brute annuelle supérieure ou égale à 39 582 €, contrat de travail de plus de 3 mois"
     quote: "Avoir un contrat de travail de plus de 3 mois qui prévoit une rémunération brute annuelle supérieure ou égale à 39 582 €."
     source: fact_sheet:F16922
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-11-27
   - id: talent-duration
     permit: talent_salarie_qualifie
@@ -244,7 +244,7 @@ rules:
     value: "durée du contrat de travail, dans la limite de 4 ans"
     quote: "La carte est valable pour une durée identique à celle du contrat de travail dans la limite d'une durée maximale de 4 ans."
     source: fact_sheet:F16922
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-11-27
   - id: salarie-multiyear-duration
     permit: csp_salarie
@@ -255,7 +255,7 @@ rules:
     value: "4 ans, en principe"
     quote: "En principe, la carte de séjour pluriannuelle obtenue après une 1re année de séjour a une durée de validité de 4 ans."
     source: fact_sheet:F35799
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-11-27
   - id: employer-declaration-deadline
     permit: cst_etudiant
@@ -266,7 +266,7 @@ rules:
     value: "au moins 2 jours ouvrables avant la date d'effet de l'embauche"
     quote: "L'employeur doit accomplir cette formalité au moins 2 jours ouvrables avant la date d'effet de l'embauche par tout moyen permettant de donner date certaine à la réception de la déclaration."
     source: fact_sheet:F2713
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-11-27
   - id: internship-max-duration
     permit: stage_etudiant
@@ -277,7 +277,7 @@ rules:
     value: "6 mois maximum par organisme d'accueil et par année d'enseignement"
     quote: "La durée de formation effectuée en milieu professionnel est de 6 mois maximum par organisme d'accueil et par année d'enseignement."
     source: fact_sheet:F16734
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-11-27
   - id: internship-gratification
     permit: stage_etudiant
@@ -288,7 +288,7 @@ rules:
     value: "durée du stage supérieure à 2 mois consécutifs"
     quote: "Une gratification minimale est versée au stagiaire si la durée du stage est supérieure à 2 mois consécutifs (soit l'équivalent de 44 jours à 7 heures par jour) au cours de la même année scolaire ou universitaire."
     source: fact_sheet:F16734
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-11-27
   - id: algerian-student-renewal-fee
     permit: cr_etudiant
@@ -299,7 +299,7 @@ rules:
     value: "100 € (droit de timbre de 50 € + taxe de 50 €)"
     quote: "Vous devez payer 100 € (droit de timbre de 50 € + taxe de 50 € ) par timbres fiscaux."
     source: fact_sheet:F2215
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-11-27
   - id: algerian-status-change-fee
     permit: cr_salarie
@@ -310,7 +310,7 @@ rules:
     value: "250 € (taxe de 200 € + droit de timbre de 50 €)"
     quote: "Vous devez payer 250 €(taxe de 200 €+ droit de timbre de 50 €) par timbres fiscaux."
     source: fact_sheet:F2215
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-11-27
   - id: algerian-10-year-residence
     permit: cr_10_ans
@@ -321,7 +321,7 @@ rules:
     value: "résidence ininterrompue en France de 3 années"
     quote: "Les ressortissants algériens visés à l'article 7 peuvent obtenir un certificat de résidence de 10 ans s'ils justifient d'une résidence ininterrompue en France de 3 années."
     source: treaty:accord-franco-algerien-1968:article-7-bis
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-11-27
   # --- D-032/D-033 Wave 1 verified rows ---
   - id: blue-card-salary
@@ -333,7 +333,7 @@ rules:
     value: "rémunération annuelle brute supérieure ou égale à 1,5 fois le salaire brut moyen annuel de référence, soit 59 373,00 € brut annuel"
     quote: "Avoir une rémunération annuelle brute supérieure ou égale à 1,5 fois le salaire brut moyen annuel de référence, soit 59 373,00 € brut annuel."
     source: fact_sheet:F16922
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-12-06
   - id: blue-card-contract-min
     permit: carte_bleue_europeenne
@@ -344,7 +344,7 @@ rules:
     value: "contrat de travail de 6 mois minimum"
     quote: "Avoir un contrat de travail de 6 mois minimum"
     source: fact_sheet:F16922
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-12-06
   - id: blue-card-validity
     permit: carte_bleue_europeenne
@@ -355,7 +355,7 @@ rules:
     value: "durée égale à celle du contrat, dans la limite de 4 ans (contrat d'au moins 2 ans)"
     quote: "Lorsque le contrat de travail a une durée d'au moins 2 ans, la carte est délivrée pour une durée égale à celle du contrat, dans la limite de 4 ans"
     source: fact_sheet:F16922
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-12-06
   - id: talent-chercheur-salary
     permit: talent_chercheur
@@ -366,7 +366,7 @@ rules:
     value: "seuil de rémunération minimal de 2 200 € brut"
     quote: "Un seuil de rémunération minimal de 2 200 € brut s'applique pour le chercheur qui a signé une convention de séjour de recherche."
     source: fact_sheet:F16922
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-12-06
   - id: talent-chercheur-validity
     permit: talent_chercheur
@@ -377,7 +377,7 @@ rules:
     value: "durée identique à celle du contrat de travail dans la limite d'une durée maximale de 4 ans"
     quote: "La carte est valable pour une durée identique à celle du contrat de travail dans la limite d'une durée maximale de 4 ans."
     source: fact_sheet:F16922
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-12-06
   - id: visiteur-resources
     permit: visiteur
@@ -388,7 +388,7 @@ rules:
     value: "montant minimal des ressources de 18 023,34 € nets annuel pour une personne seule"
     quote: "Le montant minimal des ressources exigé pour une personne seule est de 18 023,34 € nets annuel."
     source: fact_sheet:F302
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-12-06
   - id: visiteur-duration
     permit: visiteur
@@ -399,7 +399,7 @@ rules:
     value: "valable 1 an maximum et renouvelable"
     quote: "Elle est valable 1 an maximum et est renouvelable."
     source: fact_sheet:F302
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-12-06
   - id: visiteur-fee
     permit: visiteur
@@ -410,7 +410,7 @@ rules:
     value: "350 € (taxe de 300 € + droit de timbre de 50 €)"
     quote: "Le coût de première délivrance est de 350 € (taxe de 300 € + droit de timbre de 50 €) par timbres fiscaux."
     source: fact_sheet:F302
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-12-06
   - id: vpf-spouse-duration
     permit: vpf
@@ -421,7 +421,7 @@ rules:
     value: "carte de séjour valide 1 an (si vous êtes entré en France avec un visa de court séjour)"
     quote: "Vous êtes entré en France avec un visa de court séjour La carte de séjour \"vie privée et familiale\" peut vous être délivrée si vous remplissez les conditions suivantes : - Vous ne vivez pas en état de polygamie - Vous êtes marié en France avec un ressortissant français avec lequel vous justifiez d'une vie commune et effective de 6 mois en France. La carte de séjour qui vous est délivrée est valide 1 an."
     source: fact_sheet:F2209
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-12-06
   - id: vpf-spouse-fee
     permit: vpf
@@ -432,7 +432,7 @@ rules:
     value: "350 € (droit de timbre de 50 € et taxe de 300 €)"
     quote: "Le coût de 1re délivrance est de 350 € (droit de timbre de 50 € et taxe de 300 €) par timbres fiscaux."
     source: fact_sheet:F2209
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-12-06
   - id: regroupement-residence
     permit: regroupement_familial
@@ -443,7 +443,7 @@ rules:
     value: "résider depuis 18 mois au moins en France"
     quote: "Vous devez également résider depuis 18 mois au moins en France."
     source: fact_sheet:F11166
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-12-06
   - id: regroupement-resources
     permit: regroupement_familial
@@ -454,7 +454,7 @@ rules:
     value: "2 ou 3 personnes : en moyenne 1 897,35 € sur les 12 derniers mois précédant la demande"
     quote: "2 ou 3 personnes : moyenne du salaire minimum de croissance (Smic) brut mensuel, soit en moyenne 1 897,35 €, sur les 12 derniers mois précédant la demande"
     source: fact_sheet:F11166
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-12-06
   - id: naturalisation-residence-5y
     permit: naturalisation
@@ -465,7 +465,7 @@ rules:
     value: "résidence habituelle en France pendant les cinq années qui précèdent le dépôt de la demande"
     quote: "la naturalisation ne peut être accordée qu'à l'étranger justifiant d'une résidence habituelle en France pendant les cinq années qui précèdent le dépôt de la demande."
     source: law:LEGIARTI000006419648
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-12-06
   - id: naturalisation-residence-2y-master
     permit: naturalisation
@@ -476,7 +476,7 @@ rules:
     value: "stage réduit à deux ans pour l'étranger qui a accompli avec succès deux années d'études supérieures en vue d'acquérir un diplôme délivré par une université ou un établissement d'enseignement supérieur français"
     quote: "Le stage mentionné à l'article 21-17 est réduit à deux ans : 1° Pour l'étranger qui a accompli avec succès deux années d'études supérieures en vue d'acquérir un diplôme délivré par une université ou un établissement d'enseignement supérieur français"
     source: law:LEGIARTI000006419649
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-12-06
   - id: naturalisation-language
     permit: naturalisation
@@ -487,7 +487,7 @@ rules:
     value: "niveau de langue permettant au moins de comprendre le contenu essentiel de sujets concrets ou abstraits dans un texte complexe, de communiquer avec spontanéité et de s'exprimer de façon claire et détaillée sur une grande variété de sujets"
     quote: "L'intéressé justifie d'un niveau de langue lui permettant au moins de comprendre le contenu essentiel de sujets concrets ou abstraits dans un texte complexe, de communiquer avec spontanéité, de s'exprimer de façon claire et détaillée sur une grande variété de sujets."
     source: law:LEGIARTI000006419880
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-12-06
   - id: naturalisation-fee
     permit: naturalisation
@@ -498,7 +498,7 @@ rules:
     value: "255 € (127,50 € en Guyane)"
     quote: "La démarche coûte 255 € (127,50 € en Guyane)."
     source: fact_sheet:F2213
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-12-06
   - id: cr-ld-ue-residence
     permit: cr_ld_ue
@@ -509,7 +509,7 @@ rules:
     value: "avoir séjourné au moins 5 ans en France"
     quote: "Vous devez avoir séjourné au moins 5 ans en France avec un ou plusieurs des titres de séjour suivants :"
     source: fact_sheet:F17359
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-12-06
   - id: cr-ld-ue-duration
     permit: cr_ld_ue
@@ -520,7 +520,7 @@ rules:
     value: "valable 10 ans et renouvelable"
     quote: "Elle est valable 10 ans et est renouvelable."
     source: fact_sheet:F17359
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-12-06
   - id: cr-ld-ue-fee
     permit: cr_ld_ue
@@ -531,7 +531,7 @@ rules:
     value: "350 € (droit de timbre de 50 € + taxe de 300 €)"
     quote: "Le coût de première délivrance est de 350 € ( droit de timbre de 50 € + taxe de 300 € ) à payer par timbres fiscaux."
     source: fact_sheet:F17359
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-12-06
   - id: entrepreneur-viability
     permit: entrepreneur
@@ -542,7 +542,7 @@ rules:
     value: "activité économiquement viable apportant des moyens d'existence suffisants"
     quote: "Votre activité doit être économiquement viable. Elle doit également vous apporter des moyens d'existence suffisants."
     source: fact_sheet:F35795
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-12-06
   - id: entrepreneur-duration
     permit: entrepreneur
@@ -553,7 +553,7 @@ rules:
     value: "carte de séjour temporaire valable 1 an au maximum"
     quote: "Cette carte est valable 1 an au maximum."
     source: fact_sheet:F35795
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-12-06
   - id: entrepreneur-fee
     permit: entrepreneur
@@ -564,7 +564,7 @@ rules:
     value: "350 € (droit de timbre de 50 € + taxe de 300 €)"
     quote: "Le coût de 1ère délivrance est de 350 € (droit de timbre de 50 € + taxe de 300 €) par timbres fiscaux."
     source: fact_sheet:F35795
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-12-06
   - id: tunisian-10y-spouse
     permit: cr_tunisien_10_ans
@@ -575,7 +575,7 @@ rules:
     value: "titre de séjour d'une durée de dix ans délivré de plein droit, sous réserve de la régularité du séjour, au conjoint tunisien d'un ressortissant français marié depuis au moins un an, à condition que la communauté de vie entre époux n'ait pas cessé, que le conjoint ait conservé sa nationalité française et, lorsque le mariage a été célébré à l'étranger, qu'il ait été transcrit préalablement sur les registres de l'état-civil français"
     quote: "Un titre de séjour d'une durée de dix ans, ouvrant droit à l'exercice d'une activité professionnelle, est délivré de plein droit, sous réserve de la régularité du séjour sur le territoire français : a) Au conjoint tunisien d'un ressortissant français, marié depuis au moins un an, à condition que la communauté de vie entre époux n'ait pas cessé, que le conjoint ait conservé sa nationalité française et, lorsque le mariage a été célébré à l'étranger, qu'il ait été transcrit préalablement sur les registres de l'état-civil français ;"
     source: treaty:accord-franco-tunisien-1988:article-10
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-12-06
   - id: moroccan-10y-salarie
     permit: cr_marocain_10_ans
@@ -586,7 +586,7 @@ rules:
     value: "après trois ans de séjour continu en France, titre de séjour de dix ans possible pour le salarié marocain"
     quote: "Après trois ans de séjour continu en France, les ressortissants marocains visés à l'alinéa précédent pourront obtenir un titre de séjour de dix ans."
     source: treaty:accord-franco-marocain-1987:article-3
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-12-06
   - id: eu-family-3-months
     permit: eu_family
@@ -597,7 +597,7 @@ rules:
     value: "demande dans les 3 mois de votre entrée en France"
     quote: "Vous devez faire votre demande sur le site de l'ANEF (Administration Numérique des Étrangers en France) dans les 3 mois de votre entrée en France."
     source: fact_sheet:F19315
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-12-06
   - id: travailleur-temporaire-cdd
     permit: cst_travailleur_temporaire
@@ -608,7 +608,7 @@ rules:
     value: "mention travailleur temporaire si vous avez un contrat à durée déterminée (CDD)"
     quote: "Elle porte la mention travailleur temporaire si vous avez un contrat à durée déterminée (CDD)."
     source: fact_sheet:F15898
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-12-06
   # --- Batch 2 verified rows ---
   - id: employer-work-auth-online
@@ -620,7 +620,7 @@ rules:
     value: "la demande d'autorisation de travail se fait uniquement en ligne, sur le téléservice ANEF (administration-etrangers-en-france.interieur.gouv.fr/immiprousager)"
     quote: "Que l'étranger soit en France ou à l'étranger, la demande d'autorisation de travail se fait uniquement sur internet"
     source: fact_sheet:F2728
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-12-08
   - id: talent-salarie-qualifie-fee
     permit: talent_salarie_qualifie
@@ -631,5 +631,5 @@ rules:
     value: "350 € (taxe de 300 € + droit de timbre de 50 €) en première délivrance ; 250 € (taxe de 200 € + droit de timbre de 50 €) si vous avez déjà un titre de séjour en cours de validité"
     quote: "Le coût de 1re délivrance est de 350 € (droit de timbre de 50 € et taxe de 300 €) par timbres fiscaux. Si vous avez déjà un titre de séjour en cours de validité, le coût est de 250 € (droit de timbre de 50 € + taxe de 200 €)."
     source: fact_sheet:F16922
-    verified_by: Walid
+    verified_by: maintainer
     verified_at: 2026-12-08

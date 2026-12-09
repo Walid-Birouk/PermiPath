@@ -1,4 +1,4 @@
-"""Rules table: sourced figures, deadlines, fees and documents (build step 5).
+"""Rules table: sourced figures, deadlines, fees and documents (D-019).
 
 Revision ID: 0005
 Revises: 0004

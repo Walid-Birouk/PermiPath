@@ -1,5 +1,5 @@
 /**
- * FR/EN copy for the /check Hiring Pre-Check (Phase 4).
+ * FR/EN copy for the /check Hiring Pre-Check (D-030).
  *
  * Isolated from the main app copy (`src/app/i18n.ts`) so the route can be extracted into
  * a standalone brand later. Rule 6 (AGENTS.md): no legal figure ever appears in this copy:

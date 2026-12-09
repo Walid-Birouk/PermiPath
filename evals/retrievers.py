@@ -1,10 +1,10 @@
 """Retrievers under evaluation. Each one returns ranked chunk hits for a question.
 
 - `vector`: pgvector cosine similarity over the embedded `chunks` (query embedded with the same
-  model as the passages, `rag.embeddings`). This is the index built in build step 2, without the
-  lexical search, fusion, filters or re-ranking planned for build step 4.
+  model as the passages, `rag.embeddings`). This is the D-013 embedding index, without the
+  lexical search, fusion, filters or re-ranking of the production retriever.
 - `hybrid`: full-text and vector rankings fused with RRF, with the metadata filters of the
-  app (`rag.retrieval`, build step 4).
+  app (`rag.retrieval`, D-016).
 """
 
 from collections import Counter

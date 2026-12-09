@@ -1,4 +1,4 @@
-"""Schemas of `POST /eligibility/check`: machine-readable eligibility verdicts (Phase 3, D-030).
+"""Schemas of `POST /eligibility/check`: machine-readable eligibility verdicts (D-030).
 
 The request is strict (`extra="forbid"`): it is a B2B contract, so unknown fields are rejected
 instead of silently ignored. Salary is required (at least one of annual/monthly) and normalised

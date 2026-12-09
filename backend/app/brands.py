@@ -1,4 +1,4 @@
-"""Per-brand API-key auth for B2B routes (Phase 3, D-030).
+"""Per-brand API-key auth for B2B routes (D-030).
 
 `BRAND_API_KEYS` maps brand ids to API keys. When it is configured, brand-scoped routes
 (`POST /eligibility/check`) require a valid `X-API-Key` header and run as the matching brand;
