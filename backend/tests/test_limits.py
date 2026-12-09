@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.limits import (
     DatabaseGuard,
     Prices,
+    QuotaSnapshot,
     account_hash,
     month_spend,
     rates_for_model,
@@ -87,6 +88,30 @@ def test_daily_limit_counts_per_visitor_and_drops_past_days(migrated_engine: Eng
         rows = session.execute(select(UsageCounter)).scalars().all()
         assert {r.day for r in rows} == {date(2026, 11, 27)}
         assert all("198.51.100" not in r.visitor for r in rows)
+
+
+@pytestmark_db
+def test_peek_is_read_only_and_resolves_the_tier(migrated_engine: Engine) -> None:
+    """`GET /quota` (peek) reports the counters without incrementing them and without
+    touching analytics or retention: repeated peeks return the same snapshot."""
+    guard = _guard(migrated_engine, limit=10, account_limit=100)
+    assert guard.peek("198.51.100.1", NOW) == QuotaSnapshot(limit=10, used=0, tier="anonymous")
+    guard.admit("198.51.100.1", NOW)
+    guard.admit("198.51.100.1", NOW)
+    first = guard.peek("198.51.100.1", NOW)
+    assert first == QuotaSnapshot(limit=10, used=2, tier="anonymous")
+    assert guard.peek("198.51.100.1", NOW) == first  # a read changes nothing
+    assert guard.peek("198.51.100.1", NOW, user_id="user-7") == QuotaSnapshot(
+        limit=100, used=0, tier="account"
+    )
+    guard.admit("198.51.100.1", NOW, user_id="user-7")
+    assert guard.peek("198.51.100.1", NOW, user_id="user-7").used == 1
+    with Session(migrated_engine) as session:
+        # Only the three admissions bumped analytics; the peeks added nothing.
+        row = session.execute(
+            select(AnalyticsDaily).where(AnalyticsDaily.day == TODAY)
+        ).scalar_one()
+        assert row.visitors == 2 and row.questions == 3 and row.refused == 0
 
 
 @pytestmark_db

@@ -57,6 +57,10 @@ _JSON_SYSTEM = (
     '{"declined": false, "sentences": [{"text": "One sentence.", "source_ids": ["S1"], '
     '"section": null, "style": "prose"}], "follow_ups": ["Short follow-up question?"], '
     '"missing_context": []}\n'
+    '"style" is "prose" for explanations and summaries, or "bullet" for checklists: required '
+    "documents, eligibility conditions and procedural steps each get their OWN sentence item "
+    'with "style": "bullet" (never several documents packed into one comma-separated prose '
+    'sentence); distinct permits or paths go under distinct "section" headings.\n'
     'When declining, return: {"declined": true, "sentences": [], "follow_ups": [], '
     '"missing_context": []}\n'
     '"missing_context" lists the context variables the answer needed but the user did not '

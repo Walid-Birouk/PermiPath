@@ -88,6 +88,32 @@ class Guard(Protocol):
     ) -> Admission: ...
 
 
+@dataclass(frozen=True)
+class QuotaSnapshot:
+    """Read-only view of one caller's daily counter (`GET /quota`): `peek` never writes it."""
+
+    limit: int
+    """The tier limit that applies (anonymous or account)."""
+    used: int
+    """Questions already counted for this caller today."""
+    tier: Literal["anonymous", "account"]
+
+    @property
+    def remaining(self) -> int:
+        return max(0, self.limit - self.used)
+
+
+class QuotaReader(Protocol):
+    def peek(
+        self,
+        client_ip: str,
+        now: datetime | None = None,
+        *,
+        brand: str = "b2c",
+        user_id: str | None = None,
+    ) -> QuotaSnapshot: ...
+
+
 def daily_key(secret: bytes, day: date) -> bytes:
     """The per-day HMAC salt shared by the visitor and account counter keys."""
     return hmac.new(secret, day.isoformat().encode(), hashlib.sha256).digest()
@@ -201,6 +227,36 @@ class DatabaseGuard:
             )
         retry = seconds_to_next_day(now) if outcome == "rate_limited" else 0
         return Admission(outcome, retry, limit=limit, used=count)
+
+    def peek(
+        self,
+        client_ip: str,
+        now: datetime | None = None,
+        *,
+        brand: str = "b2c",
+        user_id: str | None = None,
+    ) -> QuotaSnapshot:
+        """Read-only daily counter for `GET /quota`: resolves the tier exactly like `admit`
+        (same day-salted hash, same proxy-trusted client IP input) but never writes — no
+        counter upsert, no analytics bump, no retention purge (rule 5: a read mutates
+        nothing)."""
+        now = now or datetime.now(UTC)
+        today = now.date()
+        if user_id is None:
+            key = visitor_hash(client_ip, today, self.secret, brand)
+            limit = self.daily_limit
+            tier: Literal["anonymous", "account"] = "anonymous"
+        else:
+            key = account_hash(user_id, today, self.secret, brand)
+            limit = self.account_limit
+            tier = "account"
+        with Session(self.engine) as session:
+            used = session.execute(
+                select(UsageCounter.questions).where(
+                    UsageCounter.day == today, UsageCounter.visitor == key
+                )
+            ).scalar_one_or_none()
+        return QuotaSnapshot(limit=limit, used=int(used or 0), tier=tier)
 
 
 def _bump_analytics(

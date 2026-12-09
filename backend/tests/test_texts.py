@@ -1,8 +1,11 @@
-"""Official institutional recourse links attached to urgent handoff responses."""
+"""Official institutional recourse links attached to urgent handoff responses, and
+human-readable topic labels for every scope reason."""
+
+import re
 
 import pytest
 
-from guardrails import texts
+from guardrails import scope, texts
 
 OQTF_URL = "https://www.service-public.gouv.fr/particuliers/vosdroits/F18362"
 DEFAULT_URLS = [
@@ -33,3 +36,29 @@ def test_other_urgent_topics_get_the_shared_defaults_only(topic: str) -> None:
     links = texts.handoff_links(topic, "fr")
     assert [link["url"] for link in links] == DEFAULT_URLS
     assert all(link["url"] != OQTF_URL for link in links)
+
+
+# Every reason the backend can emit: the scope.py regex categories plus the Jev handoff
+# override hardcoded in rag/graph.py's route node ("jev_refusal_appeal").
+ALL_SCOPE_REASONS = (
+    *scope.HANDOFF.keys(),
+    *scope.OUT_OF_SCOPE.keys(),
+    *scope.IMMUTABLE_REFUSE.keys(),
+    "prompt_injection",
+    "jev_refusal_appeal",
+)
+SNAKE_CASE = re.compile(r"\b[a-z]+(?:_[a-z]+)+\b")
+
+
+@pytest.mark.parametrize("reason", ALL_SCOPE_REASONS)
+@pytest.mark.parametrize("lang", ["fr", "en"])
+def test_every_scope_reason_renders_a_human_label_not_a_raw_slug(
+    reason: str, lang: texts.Lang
+) -> None:
+    """`texts.response` falls back to the raw slug when `topics:` has no entry, so a missing
+    label would leak identifiers like `jev_refusal_appeal` into the user-facing handoff or
+    refuse sentence. Every emitted reason must resolve to a human label in both languages."""
+    for kind in ("handoff", "refuse"):
+        rendered = texts.response(kind, lang, reason)
+        assert not SNAKE_CASE.search(rendered), (kind, lang, reason, rendered)
+        assert "jev_" not in rendered, (kind, lang, reason, rendered)

@@ -1521,3 +1521,17 @@ so deleting a user in the Supabase dashboard removes their account tier (the day
 key is simply never used again — no local cleanup needed). Question text is now persisted for up
 to 30 days: the UI notice and the startup/scheduled purge are the GDPR/CNIL mitigation, and the
 migration tests pin the exact column set and the RLS/revoke posture.
+
+**Addendum (self-service account deletion, 2026-12-09).** The account dialog offers a two-step
+"delete my account" flow backed by `DELETE /api/account`
+(`frontend/src/app/api/account/route.ts`): the route verifies the caller from the SSR session
+cookies and calls `auth.admin.deleteUser(user.id)` through a server-only admin client built with
+the OPTIONAL `SUPABASE_SERVICE_ROLE_KEY` (a `[frontend]` server-only var in `.env.example`,
+never `NEXT_PUBLIC_*`, so the browser never sees it), then clears the session cookies. The
+backend itself stays JWKS-only (`SUPABASE_URL` + public JWKS, no service-role key, no stored
+PII — unchanged). When the service-role key is unset the route answers 501 and the UI disables
+the delete button with a note; deleting the user in the Supabase dashboard remains the fallback.
+A read-only `GET /quota` (backend `app/ask.py` + `app/limits.py` `DatabaseGuard.peek`, proxied by
+`frontend/src/app/api/quota/route.ts`) reports `{tier, limit, used, remaining}` without
+incrementing any counter, so the account dialog shows accurate daily usage before the first
+`/ask`.

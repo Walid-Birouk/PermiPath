@@ -5,8 +5,8 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from app.ask import AskResponse, get_agent, get_guard, get_query_logger
-from app.limits import Admission
+from app.ask import AskResponse, get_agent, get_guard, get_query_logger, get_quota_reader
+from app.limits import Admission, QuotaSnapshot
 from app.main import create_app
 from rag.graph import Deps, build_graph
 from tests.test_graph import SHEET, SHEET_2, SUPPORTED, FakeAnswerer, FakeRetriever
@@ -141,6 +141,56 @@ def test_account_token_switches_the_guard_tier(
     assert logs[0]["question_text"] == QUESTION
 
 
+class PeekReader:
+    """Fake `QuotaReader` for the `/quota` endpoint: records the resolved caller identity."""
+
+    def __init__(self) -> None:
+        self.seen: list[tuple[str, str | None]] = []
+
+    def peek(
+        self,
+        client_ip: str,
+        now: Any = None,
+        *,
+        brand: str = "b2c",
+        user_id: str | None = None,
+    ) -> QuotaSnapshot:
+        self.seen.append((client_ip, user_id))
+        if user_id is None:
+            return QuotaSnapshot(limit=10, used=4, tier="anonymous")
+        return QuotaSnapshot(limit=100, used=12, tier="account")
+
+
+def test_quota_endpoint_reports_the_anonymous_tier_without_consuming(
+    client: TestClient,
+) -> None:
+    """`GET /quota` is read-only: it resolves the anonymous tier from the (proxy-trusted)
+    client IP and reports limit/used/remaining plus the tier."""
+    reader = PeekReader()
+    client.app.dependency_overrides[get_quota_reader] = lambda: reader  # type: ignore[attr-defined]
+    response = client.get("/quota")
+    assert response.status_code == 200
+    assert response.json() == {"tier": "anonymous", "limit": 10, "used": 4, "remaining": 6}
+    assert reader.seen == [("testclient", None)]
+
+
+def test_quota_endpoint_resolves_the_account_tier_from_the_bearer_token(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Same seam as the /ask tier test: a verified Bearer token (stubbed here) selects the
+    account tier for /quota too, using the same proxy IP resolution."""
+    monkeypatch.setattr(
+        "app.ask.user_id_from_authorization",
+        lambda header: "auth-user-42" if header else None,
+    )
+    reader = PeekReader()
+    client.app.dependency_overrides[get_quota_reader] = lambda: reader  # type: ignore[attr-defined]
+    response = client.get("/quota", headers={"Authorization": "Bearer some.jwt.token"})
+    assert response.status_code == 200
+    assert response.json() == {"tier": "account", "limit": 100, "used": 12, "remaining": 88}
+    assert reader.seen == [("testclient", "auth-user-42")]
+
+
 def test_explicit_permit_type_is_accepted_and_wins_over_extraction(client: TestClient) -> None:
     """A vague renewal with the permit type set must NOT take the orientation branch (the
     explicit request field always wins), so the answer path runs and no context is requested."""
@@ -265,7 +315,7 @@ def test_guard_and_query_log_share_the_api_engine(monkeypatch: pytest.MonkeyPatc
         ask._write_log({"latency_ms": 2})
         guard = ask._default_guard()
         assert used == [ask.api_engine(), ask.api_engine()]
-        assert guard.engine is ask.api_engine()  # type: ignore[attr-defined]
+        assert guard.engine is ask.api_engine()
     finally:
         ask._default_guard.cache_clear()
 

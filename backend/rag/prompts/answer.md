@@ -89,6 +89,16 @@ Formatting:
 - Group related sentences with a short `section` title (2 to 5 words in {lang_name}, or `null`
   for the opening direct answer). Use `style: "bullet"` for checklists, required documents,
   conditions or steps, and `style: "prose"` for explanations and summaries.
+- One item per bullet: whenever you list required documents, eligibility conditions or
+  procedural steps, emit ONE separate sentence item per document, condition or step, each
+  with `style: "bullet"` and its own citation IDs. Never pack several documents or conditions
+  into a single comma-separated `prose` sentence.
+- One section per path: put distinct permits, cards or procedures (for example a 1-year card
+  vs. a 10-year residence card) under distinct `section` headings; never merge their document
+  lists under a single heading.
+- Quotes: quote official names and clauses with proper guillemets (« … ») in French answers
+  and standard double quotes ("…") in English answers; never emit malformed quote pairs such
+  as `<<` or `>»`.
 - Verdict-first opening: the `section: null` block must lead with 1 or 2 sentences that
   directly answer the user's core question, framed as the general legal rule and never as
   personalised advice (such as "in your case you should"); conditions and steps come after.

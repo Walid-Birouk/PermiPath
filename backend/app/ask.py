@@ -25,7 +25,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import Engine
 
-from app.limits import Admission, DatabaseGuard, Guard, Prices
+from app.limits import Admission, DatabaseGuard, Guard, Prices, QuotaReader
 from app.models import DEEPSEEK_MODEL_ID, default_model_id
 from app.supabase_auth import user_id_from_authorization
 from app.tracing import Tracing
@@ -184,6 +184,12 @@ class QuotaOut(BaseModel):
     limit: int
     used: int
     remaining: int
+
+
+class QuotaResponse(QuotaOut):
+    """`GET /quota`: the caller's daily quota WITHOUT consuming it, plus the resolved tier."""
+
+    tier: Literal["anonymous", "account"]
 
 
 class AskResponse(BaseModel):
@@ -500,7 +506,7 @@ def log_entry(
 
 
 @cache
-def _default_guard() -> Guard:
+def _default_guard() -> DatabaseGuard:
     from app.config import get_settings
 
     settings = get_settings()
@@ -525,6 +531,11 @@ def _default_guard() -> Guard:
 
 
 def get_guard() -> Guard:
+    return _default_guard()
+
+
+def get_quota_reader() -> QuotaReader:
+    """The same cached guard instance as `/ask` (DatabaseGuard implements read-only `peek`)."""
     return _default_guard()
 
 
@@ -616,6 +627,24 @@ def _quota_headers(admission: Admission) -> dict[str, str]:
         "X-Quota-Used": str(used),
         "X-Quota-Remaining": str(max(0, admission.limit - used)),
     }
+
+
+@router.get("/quota", response_model=QuotaResponse)
+def quota(
+    http_request: Request,
+    reader: Annotated[QuotaReader, Depends(get_quota_reader)],
+) -> QuotaResponse:
+    """Read-only daily quota for the caller (two-tier limit, D-020/D-044): the account tier
+    is resolved from the Bearer JWT exactly like `/ask`, the anonymous tier from the same
+    proxy-trusted client IP, and the counters are reported without incrementing them."""
+    user_id = user_id_from_authorization(http_request.headers.get("authorization"))
+    snapshot = reader.peek(client_ip(http_request), user_id=user_id)
+    return QuotaResponse(
+        tier=snapshot.tier,
+        limit=snapshot.limit,
+        used=snapshot.used,
+        remaining=snapshot.remaining,
+    )
 
 
 @router.post(

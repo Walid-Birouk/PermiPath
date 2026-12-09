@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { FormEvent, KeyboardEvent, ReactNode, useEffect, useRef, useState } from "react";
+import { FormEvent, KeyboardEvent, ReactNode, useCallback, useEffect, useRef, useState } from "react";
 
 import {
   AskResponse,
@@ -22,6 +22,7 @@ import {
 } from "./i18n";
 import { LocationPicker } from "./location-picker";
 import { ThemeToggle } from "./theme-toggle";
+import { AccountModal } from "./account-modal";
 import { AuthModal, AuthMode } from "./auth-modal";
 import { ContextPatch, ThreadTurn, TurnCard } from "./turn-card";
 import { BrandMark } from "../components/brand-mark";
@@ -30,6 +31,7 @@ import {
   BriefcaseIcon,
   ChartLineIcon,
   ChevronDownIcon,
+  ChevronRightIcon,
   CloseIcon,
   FamilyIcon,
   GraduationCapIcon,
@@ -114,11 +116,13 @@ interface Thread {
 
 /** Daily question quota. `used`/`remaining` are null until the first /ask
  *  response (200 body or 429 headers) reports them; the account tier applies
- *  as soon as the Supabase session is forwarded by the /api/ask proxy. */
+ *  as soon as the Supabase session is forwarded by the /api/ask proxy.
+ *  `tier` comes from the read-only `GET /api/quota` (null until it answers). */
 interface QuotaState {
   limit: number;
   used: number | null;
   remaining: number | null;
+  tier?: "anonymous" | "account";
 }
 
 function makeId(): string {
@@ -185,6 +189,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
   const [accountEmail, setAccountEmail] = useState<string | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authMode, setAuthMode] = useState<AuthMode>("login");
+  const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [quota, setQuota] = useState<QuotaState | null>(null);
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -316,6 +321,41 @@ export function AskClient({ statusSlot }: AskClientProps) {
     };
   }, []);
 
+  /** Fetch the read-only daily quota (`GET /api/quota`) so the UI knows the caller's tier
+   *  and remaining questions immediately, without waiting for the first /ask call.
+   *  Best effort: a failure leaves the last known quota untouched. */
+  const loadQuota = useCallback(async () => {
+    try {
+      const res = await fetch("/api/quota", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        limit?: number;
+        used?: number;
+        remaining?: number;
+        tier?: "anonymous" | "account";
+      };
+      if (typeof data.limit === "number" && typeof data.remaining === "number") {
+        setQuota({
+          limit: data.limit,
+          used: typeof data.used === "number" ? data.used : null,
+          remaining: data.remaining,
+          tier: data.tier === "account" ? "account" : "anonymous",
+        });
+      }
+    } catch {
+      // Non-fatal: the quota pill simply keeps its last known value.
+    }
+  }, []);
+
+  // Initial quota fetch on mount (also covers local dev without Supabase, where the
+  // backend resolves the anonymous IP tier). Runs in a microtask, not in the effect
+  // body, like the session restore below (setState-in-effect rule).
+  useEffect(() => {
+    queueMicrotask(() => {
+      void loadQuota();
+    });
+  }, [loadQuota]);
+
   // Supabase Auth session (cookie-based SSR): resolve the current session once, then
   // follow auth state changes (sign-in / sign-out / token refresh). Without the Supabase
   // env vars (local dev without a project) the user simply stays anonymous.
@@ -328,18 +368,20 @@ export function AskClient({ statusSlot }: AskClientProps) {
     void supabase.auth.getSession().then(({ data }) => {
       if (cancelled) return;
       setAccountEmail(data.session?.user.email ?? null);
+      void loadQuota(); // the session decides the tier reported by /api/quota
     });
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
       setAccountEmail(session?.user.email ?? null);
       if (!session) setQuota(null); // signed out: the next /ask reports the anonymous quota
+      void loadQuota(); // sign-in upgrades to the account tier, sign-out drops back
     });
     return () => {
       cancelled = true;
       subscription.unsubscribe();
     };
-  }, []);
+  }, [loadQuota]);
 
   // Persist the session locally so a reload keeps threads and the active conversation.
   // Browser-only storage: nothing is sent to the server. The first run happens only
@@ -528,7 +570,8 @@ export function AskClient({ statusSlot }: AskClientProps) {
         const remaining = Number.parseInt(response.headers.get("x-quota-remaining") ?? "", 10);
         const limit = Number.parseInt(response.headers.get("x-quota-limit") ?? "", 10);
         if (Number.isFinite(remaining) && Number.isFinite(limit) && limit > 0) {
-          setQuota({ limit, used: null, remaining });
+          // Keep the tier reported by /api/quota; the 429 headers carry only counters.
+          setQuota((prev) => ({ ...prev, limit, used: null, remaining }));
         }
         updateTurn({ status: "error", error: copy.errors.rateLimited(hint) });
         return;
@@ -568,11 +611,13 @@ export function AskClient({ statusSlot }: AskClientProps) {
         typeof data.quota.limit === "number" &&
         typeof data.quota.remaining === "number"
       ) {
-        setQuota({
-          limit: data.quota.limit,
-          used: typeof data.quota.used === "number" ? data.quota.used : null,
-          remaining: data.quota.remaining,
-        });
+        // Keep the tier reported by /api/quota; the /ask body carries only counters.
+        setQuota((prev) => ({
+          ...prev,
+          limit: data.quota!.limit,
+          used: typeof data.quota!.used === "number" ? data.quota!.used : null,
+          remaining: data.quota!.remaining,
+        }));
       }
       // Switch UI language to match the detected prompt language
       if (data.lang_detected !== false && data.lang !== lang) {
@@ -1098,28 +1143,28 @@ export function AskClient({ statusSlot }: AskClientProps) {
           )}
         </div>
 
-        {/* Sidebar Footer — account row (sign in / create account, or account chip
-            + sign-out) above the Métriques + API status row. The local-storage
-            privacy note lives as a tooltip on the lock icon next to HISTORIQUE. */}
+        {/* Sidebar Footer — account row (sign in / create account, or a full-width
+            account button opening the self-service account dialog) above the
+            Métriques + API status row. The local-storage privacy note lives as a
+            tooltip on the lock icon next to HISTORIQUE. */}
         <div className="flex flex-col gap-2 border-t border-black/[0.06] p-3 dark:border-zinc-800/80">
           {SUPABASE_CONFIGURED &&
             (accountEmail ? (
-            <div className="flex items-center justify-between gap-2">
-              <span
-                title={accountEmail ?? t.account.accountTitle}
-                className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-black/[0.07] bg-white/80 px-2.5 py-1 text-[11px] text-[#1F1F1F] dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200"
-              >
-                <UserIcon className="h-3 w-3 shrink-0" />
-                <span className="truncate">{accountEmail ?? t.account.accountTitle}</span>
+            <button
+              type="button"
+              onClick={() => setAccountModalOpen(true)}
+              title={accountEmail}
+              className="flex w-full items-center gap-2 rounded-xl border border-black/[0.07] bg-white/80 px-3 py-2 text-left transition-all hover:bg-white hover:shadow-sm dark:border-zinc-800 dark:bg-zinc-900 dark:hover:bg-zinc-800"
+            >
+              <UserIcon className="h-3.5 w-3.5 shrink-0 text-[#5F6368] dark:text-zinc-400" />
+              <span className="min-w-0 flex-1 truncate text-xs font-medium text-[#1F1F1F] dark:text-zinc-200">
+                {accountEmail}
               </span>
-              <button
-                type="button"
-                onClick={handleSignOut}
-                className="shrink-0 rounded-lg px-2 py-1.5 text-xs font-medium text-[#5F6368] transition-colors hover:bg-black/[0.04] hover:text-[#1F1F1F] dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
-              >
-                {t.account.signOut}
-              </button>
-            </div>
+              <span className="shrink-0 rounded-full bg-[#D3E3FD] px-1.5 py-0.5 text-[10px] font-semibold text-[#1E40AF] dark:bg-[#1A56DB]/20 dark:text-[#8AB4F8]">
+                {quota && quota.limit > 0 ? t.account.quotaPerDay(quota.limit) : t.account.freePill}
+              </span>
+              <ChevronRightIcon className="h-3 w-3 shrink-0 text-[#5F6368] dark:text-zinc-500" />
+            </button>
           ) : (
             <button
               type="button"
@@ -1336,6 +1381,18 @@ export function AskClient({ statusSlot }: AskClientProps) {
         onClose={() => setAuthModalOpen(false)}
         onModeChange={setAuthMode}
       />
+
+      {/* Self-service account dialog (quota, password change, deletion, sign-out) */}
+      {accountEmail && (
+        <AccountModal
+          lang={lang}
+          open={accountModalOpen}
+          email={accountEmail}
+          quota={quota}
+          onClose={() => setAccountModalOpen(false)}
+          onSignOut={handleSignOut}
+        />
+      )}
     </div>
   );
 }

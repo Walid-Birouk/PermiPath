@@ -102,6 +102,11 @@ function splitSourceTitle(title: string): { main: string; provision: string | nu
   };
 }
 
+/** Strip stray trailing slashes so titles like `article 6/` or `France/` render cleanly. */
+function cleanSourceTitle(title: string): string {
+  return title.replace(/\/+$/, "").trim();
+}
+
 function formatCopyText(question: string, res: AskResponse): string {
   const lines: string[] = [`# ${question}`, ""];
   const blocks =
@@ -133,7 +138,7 @@ function formatCopyText(question: string, res: AskResponse): string {
   if (res.sources.length > 0) {
     lines.push("---", "Sources:");
     for (const src of res.sources) {
-      lines.push(`[${src.n}] ${src.title} — ${src.url} (${src.in_force_on})`);
+      lines.push(`[${src.n}] ${cleanSourceTitle(src.title)} — ${src.url} (${src.in_force_on})`);
     }
   }
 
@@ -465,7 +470,7 @@ export function TurnCard({
   function renderCitations(sentence: AnswerSentence) {
     if (sentence.sources.length === 0) return null;
     return (
-      <span className="ml-1 inline-flex flex-wrap items-center gap-0.5 align-baseline">
+      <span className="ml-1 inline-flex flex-wrap items-center gap-1 align-baseline">
         {sentence.sources.map((n) => {
           const selected = activeSource === n;
           return (
@@ -640,7 +645,7 @@ export function TurnCard({
                 {(showAllSources ? res.sources : res.sources.slice(0, 4)).map((src) => {
                   const selected = activeSource === src.n;
                   const dotColor = SOURCE_TYPE_DOT[src.source_type] ?? "bg-slate-400";
-                  const { main, provision } = splitSourceTitle(src.title);
+                  const { main, provision } = splitSourceTitle(cleanSourceTitle(src.title));
                   return (
                     <button
                       key={src.n}
@@ -663,7 +668,7 @@ export function TurnCard({
                         </>
                       ) : (
                         <p className="line-clamp-2 text-xs font-medium leading-snug text-slate-900 dark:text-zinc-100">
-                          {src.title}
+                          {cleanSourceTitle(src.title)}
                         </p>
                       )}
                       <div className="flex items-center justify-between gap-1.5 text-[11px] text-slate-700 dark:text-zinc-400">
@@ -696,7 +701,7 @@ export function TurnCard({
                         rel="noopener noreferrer"
                         className="font-semibold leading-snug text-primary-800 underline-offset-2 hover:underline dark:text-primary-300"
                       >
-                        {inspectedSource.title}
+                        {cleanSourceTitle(inspectedSource.title)}
                         <span className="ml-1 text-[10px] opacity-75" aria-hidden="true">
                           ↗
                         </span>
@@ -883,7 +888,7 @@ export function TurnCard({
             {/* Expandable full source list with full official metadata (Rule 3) */}
             {showAllSources && res.sources.length > 0 && (
               <ol className="grid grid-cols-1 gap-2 rounded-xl border border-slate-300/90 bg-white/80 p-3 text-xs sm:grid-cols-2 dark:border-zinc-800 dark:bg-zinc-900/50">
-                {res.sources.map((src) => (
+                {[...res.sources].sort((a, b) => a.n - b.n).map((src) => (
                   <li
                     key={src.n}
                     className="flex flex-col justify-between gap-1.5 rounded-lg border border-slate-200 bg-slate-50/70 p-3 dark:border-zinc-800/80 dark:bg-zinc-950/50"
@@ -898,7 +903,7 @@ export function TurnCard({
                         rel="noopener noreferrer"
                         className="font-medium leading-snug text-primary-700 hover:underline dark:text-primary-400"
                       >
-                        {src.title} ↗
+                        {cleanSourceTitle(src.title)} ↗
                       </a>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-700 dark:text-zinc-400">

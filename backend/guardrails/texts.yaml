@@ -90,6 +90,10 @@ topics:
   refusal_appeal: {fr: "refus ou recours", en: "refusal or appeal"}
   expired_permit: {fr: "titre expiré ou séjour irrégulier", en: "expired permit or irregular stay"}
   detention: {fr: "rétention", en: "detention"}
+  # Jev handoff override on an in-scope question (rag/graph.py route node): the slug must
+  # never surface raw to the user, so it gets a human label like the regex slugs.
+  jev_refusal_appeal: {fr: "refus de titre ou recours", en: "permit refusal or appeal"}
+  abusive_automation: {fr: "demande automatisée abusive", en: "abusive automated request"}
 
 handoff_links:
   oqtf: &oqtf_link

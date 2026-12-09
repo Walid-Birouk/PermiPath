@@ -267,9 +267,14 @@ export interface Copy {
     signIn: string;
     createAccount: string;
     signOut: string;
+    freePill: string;
+    quotaPerDay: (limit: number) => string;
     email: string;
     password: string;
-    passwordHint: string;
+    passwordMinLabel: string;
+    passwordMinMet: string;
+    showPassword: string;
+    hidePassword: string;
     authSubmit: string;
     resetTitle: string;
     resetPassword: string;
@@ -277,7 +282,38 @@ export interface Copy {
     resetHint: string;
     resetSent: string;
     confirmEmail: string;
+    confirmEmailTitle: string;
+    confirmEmailBody: string;
+    checkSpam: string;
+    resendEmail: string;
+    resendSent: string;
     backToSignIn: string;
+    includesTitle: string;
+    includes: string[];
+    accountModalTitle: string;
+    accountSection: string;
+    tierFree: string;
+    quotaUsed: (used: number | null, limit: number) => string;
+    quotaReset: string;
+    quotaUnknown: string;
+    securitySection: string;
+    changePasswordTitle: string;
+    newPassword: string;
+    confirmPassword: string;
+    updatePassword: string;
+    passwordTooShort: string;
+    passwordMismatch: string;
+    emailMismatch: string;
+    passwordUpdated: string;
+    sessionSection: string;
+    deleteAccount: string;
+    deleteWarning: string;
+    deleteConfirmLabel: string;
+    deleteConfirmButton: string;
+    deleteCancel: string;
+    deleteNotConfigured: string;
+    deleteSuccess: string;
+    deleteFailed: string;
     authErrors: {
       emailTaken: string;
       invalidCredentials: string;
@@ -553,9 +589,14 @@ export const COPY: Record<Lang, Copy> = {
       signIn: "Se connecter",
       createAccount: "Créer un compte",
       signOut: "Se déconnecter",
+      freePill: "Gratuit",
+      quotaPerDay: (limit) => `${limit}/j`,
       email: "Adresse e-mail",
       password: "Mot de passe",
-      passwordHint: "Au moins 12 caractères.",
+      passwordMinLabel: "12 caractères minimum",
+      passwordMinMet: "atteint",
+      showPassword: "Afficher le mot de passe",
+      hidePassword: "Masquer le mot de passe",
       authSubmit: "Continuer",
       resetTitle: "Réinitialiser le mot de passe",
       resetPassword: "Mot de passe oublié ?",
@@ -566,7 +607,43 @@ export const COPY: Record<Lang, Copy> = {
         "Si un compte existe pour cette adresse, un e-mail de réinitialisation vient d’être envoyé.",
       confirmEmail:
         "Compte créé : confirmez votre adresse e-mail via le lien envoyé, puis connectez-vous.",
+      confirmEmailTitle: "Confirmez votre adresse e-mail",
+      confirmEmailBody: "Un e-mail de confirmation vient d’être envoyé à",
+      checkSpam: "Pensez aussi à vérifier votre dossier de courrier indésirable.",
+      resendEmail: "Renvoyer l’e-mail de confirmation",
+      resendSent: "E-mail de confirmation renvoyé.",
       backToSignIn: "Retour à la connexion",
+      includesTitle: "Le compte gratuit inclut :",
+      includes: [
+        "100 questions par jour au lieu de 10",
+        "Gratuit, sans carte bancaire",
+        "Authentification gérée par Supabase : aucune donnée personnelle n’est stockée sur nos serveurs",
+      ],
+      accountModalTitle: "Mon compte",
+      accountSection: "Compte et quota",
+      tierFree: "Compte gratuit",
+      quotaUsed: (used, limit) => `${used ?? 0}/${limit} questions aujourd’hui`,
+      quotaReset: "Réinitialisation chaque jour à 00:00 UTC",
+      quotaUnknown: "Quota indisponible pour le moment",
+      securitySection: "Sécurité",
+      changePasswordTitle: "Changer le mot de passe",
+      newPassword: "Nouveau mot de passe",
+      confirmPassword: "Confirmer le nouveau mot de passe",
+      updatePassword: "Mettre à jour le mot de passe",
+      passwordTooShort: "Le mot de passe doit contenir au moins 12 caractères.",
+      passwordMismatch: "Les deux mots de passe ne correspondent pas.",
+      emailMismatch: "L’adresse saisie ne correspond pas à celle du compte.",
+      passwordUpdated: "Mot de passe mis à jour.",
+      sessionSection: "Session et suppression",
+      deleteAccount: "Supprimer mon compte",
+      deleteWarning:
+        "La suppression est définitive : votre compte est effacé chez Supabase Auth. Vos fils de conversation restent stockés localement dans ce navigateur.",
+      deleteConfirmLabel: "Tapez votre adresse e-mail pour confirmer :",
+      deleteConfirmButton: "Supprimer définitivement",
+      deleteCancel: "Annuler",
+      deleteNotConfigured: "La suppression de compte n’est pas activée sur ce déploiement.",
+      deleteSuccess: "Votre compte a été supprimé.",
+      deleteFailed: "La suppression a échoué, veuillez réessayer.",
       authErrors: {
         emailTaken: "Cette adresse e-mail est déjà utilisée.",
         invalidCredentials: "E-mail ou mot de passe incorrect.",
@@ -839,9 +916,14 @@ export const COPY: Record<Lang, Copy> = {
       signIn: "Sign in",
       createAccount: "Create account",
       signOut: "Sign out",
+      freePill: "Free",
+      quotaPerDay: (limit) => `${limit}/day`,
       email: "Email address",
       password: "Password",
-      passwordHint: "At least 12 characters.",
+      passwordMinLabel: "12 characters minimum",
+      passwordMinMet: "met",
+      showPassword: "Show password",
+      hidePassword: "Hide password",
       authSubmit: "Continue",
       resetTitle: "Reset your password",
       resetPassword: "Forgot password?",
@@ -849,7 +931,43 @@ export const COPY: Record<Lang, Copy> = {
       resetHint: "Enter your email address and we will send you a link to choose a new password.",
       resetSent: "If an account exists for this address, a reset email has just been sent.",
       confirmEmail: "Account created: confirm your email via the link we sent, then sign in.",
+      confirmEmailTitle: "Confirm your email address",
+      confirmEmailBody: "A confirmation email was just sent to",
+      checkSpam: "Also check your spam or junk folder.",
+      resendEmail: "Resend confirmation email",
+      resendSent: "Confirmation email resent.",
       backToSignIn: "Back to sign in",
+      includesTitle: "The free account includes:",
+      includes: [
+        "100 questions per day instead of 10",
+        "Free, no credit card required",
+        "Authentication handled by Supabase: no personal data stored on our servers",
+      ],
+      accountModalTitle: "My account",
+      accountSection: "Account & quota",
+      tierFree: "Free account",
+      quotaUsed: (used, limit) => `${used ?? 0}/${limit} questions today`,
+      quotaReset: "Resets every day at 00:00 UTC",
+      quotaUnknown: "Quota unavailable right now",
+      securitySection: "Security",
+      changePasswordTitle: "Change password",
+      newPassword: "New password",
+      confirmPassword: "Confirm new password",
+      updatePassword: "Update password",
+      passwordTooShort: "The password must be at least 12 characters long.",
+      passwordMismatch: "The two passwords do not match.",
+      emailMismatch: "The email you typed does not match the account email.",
+      passwordUpdated: "Password updated.",
+      sessionSection: "Session & deletion",
+      deleteAccount: "Delete my account",
+      deleteWarning:
+        "Deletion is permanent: your account is removed from Supabase Auth. Your threads stay stored locally in this browser.",
+      deleteConfirmLabel: "Type your email address to confirm:",
+      deleteConfirmButton: "Delete permanently",
+      deleteCancel: "Cancel",
+      deleteNotConfigured: "Account deletion is not enabled on this deployment.",
+      deleteSuccess: "Your account has been deleted.",
+      deleteFailed: "Deletion failed, please try again.",
       authErrors: {
         emailTaken: "This email address is already registered.",
         invalidCredentials: "Incorrect email or password.",
