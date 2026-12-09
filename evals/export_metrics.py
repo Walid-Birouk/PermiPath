@@ -43,7 +43,7 @@ RETRIEVAL_MILESTONES: tuple[Milestone, ...] = (
         step="Production",
         label_fr="Hybride FTS + vecteur + préséance + diversité (golden_v2 · 50 questions)",
         label_en="Hybrid FTS + vector + precedence + diversity (golden_v2 · 50 items)",
-        report="current/2026-12-06-v2-hybrid-precedence.json",
+        report="current/2026-12-09-v2-hybrid-precedence.json",
         production=True,
     ),
 )
