@@ -17,7 +17,6 @@ from fastapi import HTTPException, Request
 
 from app.config import get_settings
 
-BRAND_B2C = "b2c"
 BRAND_DEV = "dev"
 
 

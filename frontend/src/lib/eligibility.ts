@@ -12,12 +12,12 @@ export type CurrentStatus = "student" | "rece" | "abroad" | "other";
 export type ContractType = "cdi" | "cdd";
 export type DiplomaLevel = "licence" | "master" | "doctorate" | "other";
 export type Verdict = "eligible" | "conditional" | "ineligible" | "needs_review";
-export type CheckName = "salary" | "tension" | "employer" | "local_office";
+type CheckName = "salary" | "tension" | "employer" | "local_office";
 export type CheckStatus = "pass" | "fail" | "not_listed" | "unavailable" | "skipped";
 export type TreatyOverride = "general" | "complete" | "partial" | "eu_free_movement";
 
 /** Strict request body (backend `EligibilityRequest`, `extra="forbid"`). */
-export interface EligibilityRequest {
+interface EligibilityRequest {
   nationality: string; // ISO-3166 alpha-2
   current_status: CurrentStatus;
   contract_type: ContractType | null; // CDI (open-ended) or CDD (fixed-term)
@@ -31,7 +31,7 @@ export interface EligibilityRequest {
   lang: Lang;
 }
 
-export interface RegimeOut {
+interface RegimeOut {
   code: string;
   label: string;
   treaty_override: TreatyOverride;
@@ -43,7 +43,7 @@ export interface CheckOut {
   data: Record<string, unknown>;
 }
 
-export interface CitationOut {
+interface CitationOut {
   n: number;
   ref: string;
   title: string;
@@ -56,7 +56,7 @@ export interface CitationOut {
 }
 
 /** One grounded summary sentence with the 1-based numbers of its sources in `citations`. */
-export interface SummarySentence {
+interface SummarySentence {
   text: string;
   citations: number[];
 }
@@ -269,7 +269,7 @@ export function checkDataBool(check: CheckOut, key: string): boolean | null {
 }
 
 /** One salary threshold row from `check.data.thresholds` (backend `tools/salary.py`). */
-export interface ThresholdRow {
+interface ThresholdRow {
   key: string;
   requiredMonthlyEur: number | null;
   requiredAnnualEur: number | null;
@@ -320,7 +320,7 @@ export function isInternalCitationRef(ref: string): boolean {
   return /^[a-z][a-z_]*:/.test(ref);
 }
 
-export interface SummarySegment {
+interface SummarySegment {
   /** Citation number when this segment is a `[n]` marker, else `null`. */
   n: number | null;
   text: string;

@@ -47,12 +47,6 @@ def detect_lang_with_confidence(question: str, default: Lang = "fr") -> tuple[La
     return default, False
 
 
-def detect_lang(question: str) -> Lang:
-    """French unless English markers clearly outnumber French ones."""
-    lang, _ = detect_lang_with_confidence(question, "fr")
-    return lang
-
-
 @cache
 def texts() -> dict[str, Any]:
     data: dict[str, Any] = yaml.safe_load(TEXTS_PATH.read_text(encoding="utf-8"))

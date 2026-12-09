@@ -1,3 +1,5 @@
+import { SHARED_LABELS_EN, SHARED_LABELS_FR } from "../lib/i18n-shared";
+
 export type Lang = "fr" | "en";
 export type Nationality = "unknown" | "other" | "algerian" | "tunisian" | "moroccan";
 export type PermitType =
@@ -304,7 +306,7 @@ export const COPY: Record<Lang, Copy> = {
     questionPlaceholder: "Poser une question…",
     followUpPlaceholder: "Poser une question de suivi…",
     contextTriggerLabel: "Définir votre contexte",
-    nationalityLabel: "Nationalité",
+    nationalityLabel: SHARED_LABELS_FR.nationality,
     nationalityHint:
       "Algérie, Tunisie et Maroc disposent d’accords bilatéraux (1968, 1988, 1987) qui priment, en tout ou en partie, sur le CESEDA ; les autres nationalités suivent le droit commun.",
     nationalityOptions: {
@@ -438,13 +440,13 @@ export const COPY: Record<Lang, Copy> = {
     feedbackDown: "Cette réponse ne vous a pas été utile",
     verifiedRuleBadge: "Règle vérifiée",
     inForceOn: "En vigueur au",
-    checkedAt: "Vérifiée le",
+    checkedAt: SHARED_LABELS_FR.checkedAt,
     sourceTypes: {
       law: "Code / Loi",
-      treaty: "Accord bilatéral",
+      treaty: SHARED_LABELS_FR.bilateralTreaty,
       fact_sheet: "Service-Public",
       case_law: "Jurisprudence",
-      prefecture: "Préfecture",
+      prefecture: SHARED_LABELS_FR.prefecture,
       tool: "API officielle",
       eu_directive: "Directive UE",
       circular: "Circulaire",
@@ -503,8 +505,7 @@ export const COPY: Record<Lang, Copy> = {
       generic: "Une erreur est survenue lors du traitement de votre question. Veuillez réessayer.",
       retryButton: "Réessayer",
     },
-    licenceFooter:
-      "Sources publiques sous Licence Ouverte 2.0 : Service-Public.gouv.fr / DILA, Légifrance / DILA et Annuaire de l'administration / DILA.",
+    licenceFooter: SHARED_LABELS_FR.licenceFooter,
     licenceFooterCompact: "Service-Public · Légifrance / DILA · Licence Ouverte 2.0",
     privacyNotice:
       "Vos questions sont conservées 30 jours pour améliorer la qualité des réponses. Évitez d’y saisir un nom complet ou un numéro d’identité.",
@@ -518,13 +519,13 @@ export const COPY: Record<Lang, Copy> = {
     citySearching: "Recherche…",
     localOfficeHeading: "Votre préfecture compétente",
     officeTypes: {
-      prefecture: "Préfecture",
-      sous_prefecture: "Sous-préfecture",
-      prefecture_police: "Préfecture de police",
+      prefecture: SHARED_LABELS_FR.prefecture,
+      sous_prefecture: SHARED_LABELS_FR.subPrefecture,
+      prefecture_police: SHARED_LABELS_FR.prefectureOfPolice,
     },
-    officeAppointment: "Prendre rendez-vous",
-    officeWebsite: "Site officiel",
-    officeServicePublic: "Fiche Annuaire Service-Public",
+    officeAppointment: SHARED_LABELS_FR.bookAppointment,
+    officeWebsite: SHARED_LABELS_FR.officialWebsite,
+    officeServicePublic: SHARED_LABELS_FR.servicePublicAnnuaire,
     officeFallbackLabel: "Préfecture de département",
     officeAttribution: "Source : API Géo & Annuaire de l'administration / DILA (Licence Ouverte 2.0)",
     showOfficeDetails: "Afficher la préfecture",
@@ -543,7 +544,7 @@ export const COPY: Record<Lang, Copy> = {
       visitor: "Visiteur",
       private_family: "Vie privée et familiale",
       receipt: "Récépissé",
-      other: "Autre",
+      other: SHARED_LABELS_FR.other,
     },
     quotaRemaining: (remaining, limit) =>
       `${remaining}/${limit} question${remaining > 1 ? "s" : ""} restante${remaining > 1 ? "s" : ""} aujourd’hui`,
@@ -591,7 +592,7 @@ export const COPY: Record<Lang, Copy> = {
     questionPlaceholder: "Ask a question…",
     followUpPlaceholder: "Ask a follow-up…",
     contextTriggerLabel: "Set your context",
-    nationalityLabel: "Nationality",
+    nationalityLabel: SHARED_LABELS_EN.nationality,
     nationalityHint:
       "Algeria, Tunisia and Morocco have bilateral agreements (1968, 1988, 1987) that override the CESEDA in whole or in part; other nationalities follow the general rules.",
     nationalityOptions: {
@@ -725,13 +726,13 @@ export const COPY: Record<Lang, Copy> = {
     feedbackDown: "This answer was not helpful",
     verifiedRuleBadge: "Verified rule",
     inForceOn: "In force on",
-    checkedAt: "Checked",
+    checkedAt: SHARED_LABELS_EN.checkedAt,
     sourceTypes: {
       law: "French Code",
-      treaty: "Bilateral treaty",
+      treaty: SHARED_LABELS_EN.bilateralTreaty,
       fact_sheet: "Service-Public",
       case_law: "Case law",
-      prefecture: "Prefecture",
+      prefecture: SHARED_LABELS_EN.prefecture,
       tool: "Official API",
       eu_directive: "EU Directive",
       circular: "Circular",
@@ -790,8 +791,7 @@ export const COPY: Record<Lang, Copy> = {
       generic: "Something went wrong while answering your question. Please try again.",
       retryButton: "Retry",
     },
-    licenceFooter:
-      "Public sources under Licence Ouverte 2.0: Service-Public.gouv.fr / DILA, Légifrance / DILA, and Annuaire de l'administration / DILA.",
+    licenceFooter: SHARED_LABELS_EN.licenceFooter,
     licenceFooterCompact: "Service-Public · Légifrance / DILA · Licence Ouverte 2.0",
     privacyNotice:
       "Queries are kept for 30 days to improve accuracy. Avoid entering full names or ID numbers.",
@@ -805,12 +805,12 @@ export const COPY: Record<Lang, Copy> = {
     citySearching: "Searching…",
     localOfficeHeading: "Your competent prefecture",
     officeTypes: {
-      prefecture: "Prefecture",
-      sous_prefecture: "Sub-prefecture",
-      prefecture_police: "Prefecture of Police",
+      prefecture: SHARED_LABELS_EN.prefecture,
+      sous_prefecture: SHARED_LABELS_EN.subPrefecture,
+      prefecture_police: SHARED_LABELS_EN.prefectureOfPolice,
     },
     officeAppointment: "Book appointment",
-    officeWebsite: "Official website",
+    officeWebsite: SHARED_LABELS_EN.officialWebsite,
     officeServicePublic: "Service-Public Directory",
     officeFallbackLabel: "Departmental prefecture",
     officeAttribution: "Source: API Géo & Annuaire de l'administration / DILA (Licence Ouverte 2.0)",
@@ -830,7 +830,7 @@ export const COPY: Record<Lang, Copy> = {
       visitor: "Visitor",
       private_family: "Private and family life",
       receipt: "Receipt",
-      other: "Other",
+      other: SHARED_LABELS_EN.other,
     },
     quotaRemaining: (remaining, limit) =>
       `${remaining}/${limit} question${remaining === 1 ? "" : "s"} left today`,

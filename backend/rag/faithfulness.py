@@ -22,6 +22,7 @@ from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, Field, ValidationError
 
+from rag._http import post_chat
 from rag.answer import DEEPSEEK_BASE_URL, DEEPSEEK_MODEL, EXCERPT_CHARS
 from rag.citations import AnswerSentence
 from rag.retrieval import RetrievedChunk
@@ -36,8 +37,6 @@ DEEPSEEK_JUDGE_MODEL = DEEPSEEK_MODEL
 JUDGE_TEMPERATURE = 0.0
 JUDGE_TIMEOUT_S = 90.0
 JUDGE_MAX_RETRIES = 2
-_RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
-_MAX_RETRY_DELAY_S = 30.0
 _JSON_SYSTEM = (
     "Return only a valid JSON object matching this exact schema: "
     '{"verdicts": [{"sentence": integer, "reason": string, "supported": boolean}]}. '
@@ -239,36 +238,13 @@ class DeepSeekJudge:
             timeout=timeout_s,
         )
 
-    def _post_chat(self, payload: dict[str, Any]) -> Any:
-        import httpx2
-
-        response: Any = None
-        for attempt in range(self._max_retries + 1):
-            try:
-                response = self._client.post("/chat/completions", json=payload)
-            except (httpx2.TimeoutException, httpx2.TransportError):
-                if attempt >= self._max_retries:
-                    raise
-                self._sleep(min(self._jitter(float(2**attempt)), _MAX_RETRY_DELAY_S))
-                continue
-            if response.status_code not in _RETRY_STATUSES or attempt >= self._max_retries:
-                break
-            retry_after = response.headers.get("Retry-After", "")
-            delay = (
-                min(float(retry_after), _MAX_RETRY_DELAY_S)
-                if retry_after.isdigit()
-                else min(self._jitter(float(2**attempt)), _MAX_RETRY_DELAY_S)
-            )
-            self._sleep(delay)
-        response.raise_for_status()
-        return response.json()
-
     def judge(
         self, question: str, sentences: Sequence[AnswerSentence], sources: Mapping[str, str]
     ) -> JudgedAnswer:
         if not sentences:
             return JudgedAnswer([], model=self.model, prompt_version=PROMPT_VERSION)
-        body = self._post_chat(
+        body = post_chat(
+            self._client,
             {
                 "model": self.model,
                 "temperature": self.temperature,
@@ -277,7 +253,10 @@ class DeepSeekJudge:
                     {"role": "system", "content": _JSON_SYSTEM},
                     {"role": "user", "content": render_prompt(question, sentences, sources)},
                 ],
-            }
+            },
+            max_retries=self._max_retries,
+            sleep=self._sleep,
+            jitter=self._jitter,
         )
         raw_usage = body.get("usage") or {}
         prompt_tokens = int(raw_usage.get("prompt_tokens", 0))

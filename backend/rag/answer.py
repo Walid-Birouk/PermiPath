@@ -18,6 +18,7 @@ from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, Field, ValidationError
 
+from rag._http import post_chat
 from rag.citations import AnswerSentence, figures
 from rag.precedence import PrecedenceDecision
 from rag.retrieval import RetrievedChunk
@@ -44,8 +45,6 @@ DEEPSEEK_MODEL = "deepseek-flash"
 remain — the `deepseek-chat` / `deepseek-reasoner` aliases are retired and must never be
 used."""
 DEEPSEEK_BASE_URL = "https://api.deepseek.com"
-_RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
-_MAX_RETRY_DELAY_S = 30.0
 
 
 def prompt_sha256(path: Path = PROMPT_PATH) -> str:
@@ -488,30 +487,6 @@ class DeepSeekAnswerer:
             timeout=120.0,
         )
 
-    def _post_chat(self, payload: dict[str, Any]) -> Any:
-        import httpx2
-
-        response: Any = None
-        for attempt in range(self._max_retries + 1):
-            try:
-                response = self._client.post("/chat/completions", json=payload)
-            except (httpx2.TimeoutException, httpx2.TransportError):
-                if attempt >= self._max_retries:
-                    raise
-                self._sleep(min(self._jitter(float(2**attempt)), _MAX_RETRY_DELAY_S))
-                continue
-            if response.status_code not in _RETRY_STATUSES or attempt >= self._max_retries:
-                break
-            retry_after = response.headers.get("Retry-After", "")
-            delay = (
-                min(float(retry_after), _MAX_RETRY_DELAY_S)
-                if retry_after.isdigit()
-                else min(self._jitter(float(2**attempt)), _MAX_RETRY_DELAY_S)
-            )
-            self._sleep(delay)
-        response.raise_for_status()
-        return response.json()
-
     def answer(
         self,
         question: str,
@@ -524,7 +499,8 @@ class DeepSeekAnswerer:
     ) -> DraftAnswer:
         system, user = render_messages(question, lang, chunks, decision, rules, history, tool_facts)
         prompt = f"{system}\n\n{user}"
-        body = self._post_chat(
+        body = post_chat(
+            self._client,
             {
                 "model": self.model,
                 "temperature": self.temperature,
@@ -533,7 +509,10 @@ class DeepSeekAnswerer:
                     {"role": "system", "content": f"{system}\n\n{_JSON_SYSTEM}"},
                     {"role": "user", "content": user},
                 ],
-            }
+            },
+            max_retries=self._max_retries,
+            sleep=self._sleep,
+            jitter=self._jitter,
         )
         raw_usage = body.get("usage") or {}
         usage = {

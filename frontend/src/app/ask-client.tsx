@@ -25,6 +25,22 @@ import { ThemeToggle } from "./theme-toggle";
 import { AuthModal, AuthMode } from "./auth-modal";
 import { ContextPatch, ThreadTurn, TurnCard } from "./turn-card";
 import { BrandMark } from "../components/brand-mark";
+import {
+  ArrowUpIcon,
+  BriefcaseIcon,
+  ChartLineIcon,
+  ChevronDownIcon,
+  CloseIcon,
+  FamilyIcon,
+  GraduationCapIcon,
+  LockIcon,
+  MenuIcon,
+  ResidenceIcon,
+  ScaleIcon,
+  TreatyIcon,
+  UserIcon,
+  type IconProps,
+} from "../components/icons";
 import { LangToggle } from "../components/lang-toggle";
 import { ModeSwitcher } from "../components/mode-switcher";
 import { ModelSwitcher } from "../components/model-switcher";
@@ -122,71 +138,24 @@ interface AskClientProps {
 
 /** Monochrome stroke icon for a borderless starter row. */
 function ExampleIcon({ name }: { name: StarterExample["icon"] }) {
-  const cls =
-    "h-4 w-4 shrink-0 text-zinc-400 transition-colors group-hover:text-[#1A56DB] dark:text-zinc-500 dark:group-hover:text-[#8AB4F8]";
-  const common = {
-    viewBox: "0 0 24 24",
-    fill: "none",
-    stroke: "currentColor",
+  const common: IconProps = {
+    className:
+      "h-4 w-4 shrink-0 text-zinc-400 transition-colors group-hover:text-[#1A56DB] dark:text-zinc-500 dark:group-hover:text-[#8AB4F8]",
     strokeWidth: 1.8,
-    strokeLinecap: "round" as const,
-    strokeLinejoin: "round" as const,
-    className: cls,
-    "aria-hidden": true as const,
   };
   switch (name) {
     case "briefcase":
-      return (
-        <svg {...common}>
-          <rect x="3" y="7" width="18" height="13" rx="2.5" />
-          <path d="M8.5 7V5.5A2.5 2.5 0 0 1 11 3h2a2.5 2.5 0 0 1 2.5 2.5V7" />
-          <path d="M3 12.5h18" />
-        </svg>
-      );
+      return <BriefcaseIcon {...common} />;
     case "family":
-      return (
-        <svg {...common}>
-          <circle cx="9" cy="8" r="3.2" />
-          <path d="M3.5 19.5c.7-3 2.9-4.7 5.5-4.7s4.8 1.7 5.5 4.7" />
-          <path d="M15.5 5.4a3.2 3.2 0 0 1 0 5.9" />
-          <path d="M17.5 15.1c1.7.7 2.8 2.1 3.2 4.4" />
-        </svg>
-      );
+      return <FamilyIcon {...common} />;
     case "scale":
-      return (
-        <svg {...common}>
-          <path d="M12 4v16" />
-          <path d="M8 20h8" />
-          <path d="M4 7h16" />
-          <path d="m6.5 7-2.8 6a3 3 0 0 0 5.6 0L6.5 7Z" />
-          <path d="m17.5 7-2.8 6a3 3 0 0 0 5.6 0l-2.8-6Z" />
-        </svg>
-      );
+      return <ScaleIcon {...common} />;
     case "treaty":
-      return (
-        <svg {...common}>
-          <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
-          <path d="M14 3v5h5" />
-          <path d="M9 13h6" />
-          <path d="M9 16.5h6" />
-        </svg>
-      );
+      return <TreatyIcon {...common} />;
     case "graduation":
-      return (
-        <svg {...common}>
-          <path d="m2.5 9 9.5-4.5L21.5 9 12 13.5z" />
-          <path d="M6.5 11.2V15c0 1.7 2.5 3 5.5 3s5.5-1.3 5.5-3v-3.8" />
-          <path d="M21.5 9v5" />
-        </svg>
-      );
+      return <GraduationCapIcon {...common} />;
     case "residence":
-      return (
-        <svg {...common}>
-          <path d="m3.5 10.5 8.5-7 8.5 7" />
-          <path d="M5.5 9v11h13V9" />
-          <path d="M10 20v-5.5h4V20" />
-        </svg>
-      );
+      return <ResidenceIcon {...common} />;
   }
 }
 
@@ -260,10 +229,13 @@ export function AskClient({ statusSlot }: AskClientProps) {
   // Close the mobile drawer on every route change. The `/` shell stays mounted
   // across client-side navigations (cacheComponents), so without this the open
   // drawer would survive a / -> /check -> / round trip and, being z-40 over the
-  // z-20 header, would cover the navbar's hamburger on mobile.
-  useEffect(() => {
+  // z-20 header, would cover the navbar's hamburger on mobile. Adjusted during
+  // render (the React-recommended pattern) instead of inside an effect.
+  const [prevPathname, setPrevPathname] = useState(pathname);
+  if (prevPathname !== pathname) {
+    setPrevPathname(pathname);
     setSidebarOpen(false);
-  }, [pathname]);
+  }
 
   // Mobile virtual keyboard: with interactive-widget=resizes-content the dvh shell
   // already shrinks on Android Chrome; on iOS Safari the dynamic viewport does not
@@ -846,20 +818,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
               {isBusy ? (
                 <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/40 border-t-white" />
               ) : (
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="h-4 w-4"
-                  aria-hidden="true"
-                >
-                  <path d="m5 12 7-7 7 7" />
-                  <path d="M12 19V5" />
-                </svg>
+                <ArrowUpIcon className="h-4 w-4" />
               )}
             </button>
         </div>
@@ -902,7 +861,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
             aria-label="Close menu"
             className="rounded-lg p-1.5 text-[#5F6368] hover:bg-black/[0.04] md:hidden dark:text-zinc-400 dark:hover:bg-zinc-800"
           >
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>
+            <CloseIcon className="h-4 w-4" />
           </button>
         </div>
 
@@ -950,19 +909,9 @@ export function AskClient({ statusSlot }: AskClientProps) {
                 </span>
               )}
             </span>
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
+            <ChevronDownIcon
               className={`h-3.5 w-3.5 transition-transform duration-200 ${contextOpen ? "rotate-180" : ""}`}
-              aria-hidden="true"
-            >
-              <path d="m6 9 6 6 6-6" />
-            </svg>
+            />
           </button>
           {contextOpen && (
             <div className="mt-1.5 flex flex-col gap-2.5 rounded-xl border border-black/[0.06] bg-white/60 p-2.5 dark:border-zinc-800/80 dark:bg-zinc-900/40">
@@ -1098,20 +1047,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
                 aria-label={t.sessionPrivacyHint}
                 className="inline-flex text-slate-400 dark:text-zinc-600"
               >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="h-3 w-3"
-                  aria-hidden="true"
-                >
-                  <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
-                  <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-                </svg>
+                <LockIcon className="h-3 w-3" />
               </span>
             </span>
           </div>
@@ -1153,20 +1089,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
                       title={t.deleteThread}
                       className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-1 text-[#5F6368] opacity-0 transition-opacity hover:bg-black/[0.06] hover:text-[#1F1F1F] group-hover:opacity-100 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
                     >
-                      <svg
-                        xmlns="http://www.w3.org/2000/svg"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        className="h-3.5 w-3.5"
-                        aria-hidden="true"
-                      >
-                        <path d="M18 6 6 18" />
-                        <path d="m6 6 12 12" />
-                      </svg>
+                      <CloseIcon className="h-3.5 w-3.5" />
                     </button>
                   </li>
                 );
@@ -1186,20 +1109,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
                 title={accountEmail ?? t.account.accountTitle}
                 className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-black/[0.07] bg-white/80 px-2.5 py-1 text-[11px] text-[#1F1F1F] dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200"
               >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="h-3 w-3 shrink-0"
-                  aria-hidden="true"
-                >
-                  <circle cx="12" cy="8" r="4" />
-                  <path d="M4 21c.8-4 4-6.5 8-6.5s7.2 2.5 8 6.5" />
-                </svg>
+                <UserIcon className="h-3 w-3 shrink-0" />
                 <span className="truncate">{accountEmail ?? t.account.accountTitle}</span>
               </span>
               <button
@@ -1227,20 +1137,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
             href="/metrics"
             className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-medium text-[#5F6368] transition-colors hover:bg-black/[0.04] hover:text-[#1F1F1F] dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
           >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="h-3.5 w-3.5"
-              aria-hidden="true"
-            >
-              <path d="M3 3v18h18" />
-              <path d="m19 9-5 5-4-4-3 3" />
-            </svg>
+            <ChartLineIcon className="h-3.5 w-3.5" />
             {lang === "fr" ? "Métriques" : "Metrics"}
           </Link>
           <div className="flex shrink-0 items-center whitespace-nowrap">{statusSlot}</div>
@@ -1273,21 +1170,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
               aria-label="Open menu"
               className="inline-flex h-9 w-9 items-center justify-center rounded-full text-[#5F6368] transition-colors hover:bg-black/[0.045] md:hidden dark:text-zinc-300 dark:hover:bg-white/[0.07]"
             >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="h-4 w-4"
-                aria-hidden="true"
-              >
-                <line x1="4" x2="20" y1="6" y2="6" />
-                <line x1="4" x2="20" y1="12" y2="12" />
-                <line x1="4" x2="20" y1="18" y2="18" />
-              </svg>
+              <MenuIcon className="h-4 w-4" />
             </button>
             <span className="flex items-center gap-2 md:hidden">
               <BrandMark size={22} />

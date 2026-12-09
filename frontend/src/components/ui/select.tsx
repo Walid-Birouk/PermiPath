@@ -2,7 +2,9 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 
-export interface SelectOption {
+import { CheckIcon, ChevronDownIcon } from "../icons";
+
+interface SelectOption {
   value: string;
   label: string;
 }
@@ -144,21 +146,11 @@ export function Select({
         }`}
       >
         <span className="truncate">{selectedLabel}</span>
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
+        <ChevronDownIcon
           className={`shrink-0 text-[#5F6368] transition-transform duration-200 dark:text-zinc-400 ${
             size === "sm" ? "h-3.5 w-3.5" : "h-4 w-4"
           } ${open ? "rotate-180" : ""}`}
-          aria-hidden="true"
-        >
-          <path d="m6 9 6 6 6-6" />
-        </svg>
+        />
       </button>
 
       {open && (
@@ -190,19 +182,7 @@ export function Select({
                 >
                   <span className="min-w-0 flex-1 whitespace-normal">{option.label}</span>
                   {isSelected && (
-                    <svg
-                      xmlns="http://www.w3.org/2000/svg"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2.2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      className="mt-0.5 h-3.5 w-3.5 shrink-0"
-                      aria-hidden="true"
-                    >
-                      <path d="M20 6 9 17l-5-5" />
-                    </svg>
+                    <CheckIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                   )}
                 </button>
               </li>

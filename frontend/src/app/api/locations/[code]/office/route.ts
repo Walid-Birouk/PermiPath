@@ -1,9 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-
-function backendEndpoint(path: string): URL {
-  const base = process.env.BACKEND_URL ?? process.env.API_URL ?? "http://localhost:8000";
-  return new URL(path, base.endsWith("/") ? base : `${base}/`);
-}
+import { proxyBackend } from "@/app/api/_backend";
 
 export async function GET(
   _request: NextRequest,
@@ -15,22 +11,5 @@ export async function GET(
     return NextResponse.json({ detail: "invalid_commune_code" }, { status: 422 });
   }
 
-  try {
-    const upstream = await fetch(
-      backendEndpoint(`locations/${encodeURIComponent(trimmed)}/office`),
-      {
-        cache: "no-store",
-        signal: AbortSignal.timeout(5_000),
-      },
-    );
-    const text = await upstream.text();
-    try {
-      const data: unknown = JSON.parse(text);
-      return NextResponse.json(data, { status: upstream.status });
-    } catch {
-      return NextResponse.json({ detail: "invalid_upstream_response" }, { status: 502 });
-    }
-  } catch {
-    return NextResponse.json({ detail: "backend_unreachable" }, { status: 502 });
-  }
+  return proxyBackend(`locations/${encodeURIComponent(trimmed)}/office`, { timeoutMs: 5_000 });
 }

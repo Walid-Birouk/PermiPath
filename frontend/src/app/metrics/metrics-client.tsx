@@ -8,7 +8,7 @@ import { ThemeToggle } from "../theme-toggle";
 import { BrandMark } from "../../components/brand-mark";
 import { LangToggle } from "../../components/lang-toggle";
 
-export interface RetrievalRun {
+interface RetrievalRun {
   id: string;
   step: string;
   label_fr: string;
@@ -28,7 +28,7 @@ export interface RetrievalRun {
   by_category?: Record<string, CategorySlice> | null;
 }
 
-export interface CategorySlice {
+interface CategorySlice {
   items: number;
   items_scored?: number;
   recall_at_10?: number | null;
@@ -38,7 +38,7 @@ export interface CategorySlice {
   [metric: string]: unknown;
 }
 
-export interface AgentRun {
+interface AgentRun {
   id: string;
   step: string;
   label_fr: string;
@@ -72,7 +72,7 @@ export interface AgentRun {
   by_category?: Record<string, CategorySlice> | null;
 }
 
-export interface CorpusStats {
+interface CorpusStats {
   chunks: number | null;
   verified_rules: number;
 }

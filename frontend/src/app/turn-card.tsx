@@ -20,6 +20,17 @@ import {
 import { LocationPicker } from "./location-picker";
 
 import { safeHref } from "../lib/safe-href";
+import {
+  AlertCircleIcon,
+  BookOpenIcon,
+  ChevronDownIcon,
+  CloseIcon,
+  CopyIcon,
+  MessageSquareIcon,
+  RefreshCcwIcon,
+  ThumbsDownIcon,
+  ThumbsUpIcon,
+} from "../components/icons";
 import { ToolCards } from "./tool-cards";
 
 export interface ThreadTurn {
@@ -144,6 +155,73 @@ interface TurnCardProps {
   onRetry: (turn: ThreadTurn) => void;
   onRerunWithContext: (turn: ThreadTurn, patch: ContextPatch) => void;
   onFeedback?: (turn: ThreadTurn, value: "up" | "down") => void;
+}
+
+/** Amber "prompt language not detected" notice (lang fallback) shown above the answer. */
+function LangFallbackNotice({ text }: { text: string }) {
+  return (
+    <div
+      role="status"
+      className="flex items-start gap-2.5 rounded-xl border border-amber-200/80 bg-amber-50/70 px-3.5 py-2.5 text-xs leading-relaxed text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200"
+    >
+      <AlertCircleIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+      <span>{text}</span>
+    </div>
+  );
+}
+
+/** Thumbs feedback on the logged query (POST /feedback) — first vote wins. */
+function FeedbackButton({
+  turn,
+  disabled,
+  labels,
+  onFeedback,
+}: {
+  turn: ThreadTurn;
+  disabled: boolean;
+  labels: { up: string; down: string };
+  onFeedback: (turn: ThreadTurn, value: "up" | "down") => void;
+}) {
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => onFeedback(turn, "up")}
+        disabled={disabled || Boolean(turn.feedback)}
+        aria-label={labels.up}
+        title={labels.up}
+        aria-pressed={turn.feedback === "up"}
+        className={`inline-flex items-center rounded-lg px-2 py-1 transition-colors hover:bg-slate-100 disabled:cursor-default dark:hover:bg-zinc-800/80 ${
+          turn.feedback === "up"
+            ? "text-[#1A56DB] dark:text-[#8AB4F8]"
+            : "text-slate-500 hover:text-slate-900 dark:text-zinc-500 dark:hover:text-zinc-100"
+        }`}
+      >
+        <ThumbsUpIcon
+          fill={turn.feedback === "up" ? "currentColor" : "none"}
+          className="h-3.5 w-3.5"
+        />
+      </button>
+      <button
+        type="button"
+        onClick={() => onFeedback(turn, "down")}
+        disabled={disabled || Boolean(turn.feedback)}
+        aria-label={labels.down}
+        title={labels.down}
+        aria-pressed={turn.feedback === "down"}
+        className={`inline-flex items-center rounded-lg px-2 py-1 transition-colors hover:bg-slate-100 disabled:cursor-default dark:hover:bg-zinc-800/80 ${
+          turn.feedback === "down"
+            ? "text-[#1A56DB] dark:text-[#8AB4F8]"
+            : "text-slate-500 hover:text-slate-900 dark:text-zinc-500 dark:hover:text-zinc-100"
+        }`}
+      >
+        <ThumbsDownIcon
+          fill={turn.feedback === "down" ? "currentColor" : "none"}
+          className="h-3.5 w-3.5"
+        />
+      </button>
+    </>
+  );
 }
 
 /** One clickable chip row used by the missing-context panel. */
@@ -290,20 +368,7 @@ function MissingContextPanel({
           disabled={disabled || !rerunReady}
           className="inline-flex items-center gap-1.5 rounded-lg bg-[#1A56DB] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:bg-black/[0.06] disabled:text-[#5F6368] dark:disabled:bg-zinc-800 dark:disabled:text-zinc-600"
         >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="h-3.5 w-3.5"
-            aria-hidden="true"
-          >
-            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-            <path d="M3 3v5h5" />
-          </svg>
+          <RefreshCcwIcon className="h-3.5 w-3.5" />
           {t.rerunButton}
         </button>
       </div>
@@ -547,48 +612,14 @@ export function TurnCard({
       {/* Completed answer */}
       {turn.status === "done" && res && (
         <div className="flex flex-col gap-5">
-          {res.lang_detected === false && (
-            <div
-              role="status"
-              className="flex items-start gap-2.5 rounded-xl border border-amber-200/80 bg-amber-50/70 px-3.5 py-2.5 text-xs leading-relaxed text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200"
-            >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400"
-                aria-hidden="true"
-              >
-                <circle cx="12" cy="12" r="10" />
-                <path d="M12 16v-4" />
-                <path d="M12 8h.01" />
-              </svg>
-              <span>{t.langFallbackNotice}</span>
-            </div>
-          )}
+          {res.lang_detected === false && <LangFallbackNotice text={t.langFallbackNotice} />}
 
           {/* Top Sources Strip (Perplexity style) */}
           {res.sources.length > 0 && (
             <section className="flex flex-col gap-2.5" aria-label={t.sourcesHeading}>
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-zinc-300">
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    className="h-3.5 w-3.5 text-primary-500"
-                    aria-hidden="true"
-                  >
-                    <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20" />
-                  </svg>
+                  <BookOpenIcon className="h-3.5 w-3.5 text-primary-500" />
                   <span>{t.sourcesHeading}</span>
                   <span className="rounded-full bg-slate-200/80 px-1.5 py-0.5 font-mono text-[10px] font-medium text-slate-700 dark:bg-zinc-800 dark:text-zinc-400">
                     {res.sources.length}
@@ -677,7 +708,7 @@ export function TurnCard({
                       aria-label="Close source details"
                       className="rounded-md p-1 text-slate-700 hover:bg-primary-100 hover:text-slate-700 dark:hover:bg-primary-900/50 dark:hover:text-zinc-200"
                     >
-                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>
+                      <CloseIcon className="h-4 w-4" />
                     </button>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-700 dark:text-zinc-400">
@@ -820,20 +851,7 @@ export function TurnCard({
                   onClick={() => void handleCopy()}
                   className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-zinc-400 dark:hover:bg-zinc-800/80 dark:hover:text-zinc-100"
                 >
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    className="h-3.5 w-3.5"
-                    aria-hidden="true"
-                  >
-                    <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
-                    <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
-                  </svg>
+                  <CopyIcon className="h-3.5 w-3.5" />
                   {copied ? t.copied : t.copyAnswer}
                 </button>
                 {res.sources.length > 0 && (
@@ -847,64 +865,12 @@ export function TurnCard({
                 )}
                 {/* Thumbs feedback on the logged query (POST /feedback) — first vote wins */}
                 {onFeedback && res.query_log_id != null && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => onFeedback(turn, "up")}
-                      disabled={disabled || Boolean(turn.feedback)}
-                      aria-label={t.feedbackUp}
-                      title={t.feedbackUp}
-                      aria-pressed={turn.feedback === "up"}
-                      className={`inline-flex items-center rounded-lg px-2 py-1 transition-colors hover:bg-slate-100 disabled:cursor-default dark:hover:bg-zinc-800/80 ${
-                        turn.feedback === "up"
-                          ? "text-[#1A56DB] dark:text-[#8AB4F8]"
-                          : "text-slate-500 hover:text-slate-900 dark:text-zinc-500 dark:hover:text-zinc-100"
-                      }`}
-                    >
-                      <svg
-                        xmlns="http://www.w3.org/2000/svg"
-                        viewBox="0 0 24 24"
-                        fill={turn.feedback === "up" ? "currentColor" : "none"}
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        className="h-3.5 w-3.5"
-                        aria-hidden="true"
-                      >
-                        <path d="M7 10v12" />
-                        <path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z" />
-                      </svg>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onFeedback(turn, "down")}
-                      disabled={disabled || Boolean(turn.feedback)}
-                      aria-label={t.feedbackDown}
-                      title={t.feedbackDown}
-                      aria-pressed={turn.feedback === "down"}
-                      className={`inline-flex items-center rounded-lg px-2 py-1 transition-colors hover:bg-slate-100 disabled:cursor-default dark:hover:bg-zinc-800/80 ${
-                        turn.feedback === "down"
-                          ? "text-[#1A56DB] dark:text-[#8AB4F8]"
-                          : "text-slate-500 hover:text-slate-900 dark:text-zinc-500 dark:hover:text-zinc-100"
-                      }`}
-                    >
-                      <svg
-                        xmlns="http://www.w3.org/2000/svg"
-                        viewBox="0 0 24 24"
-                        fill={turn.feedback === "down" ? "currentColor" : "none"}
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        className="h-3.5 w-3.5"
-                        aria-hidden="true"
-                      >
-                        <path d="M17 14V2" />
-                        <path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z" />
-                      </svg>
-                    </button>
-                  </>
+                  <FeedbackButton
+                    turn={turn}
+                    disabled={disabled}
+                    labels={{ up: t.feedbackUp, down: t.feedbackDown }}
+                    onFeedback={onFeedback}
+                  />
                 )}
               </div>
               {res.kind === "answer" && res.sources[0]?.in_force_on && (
@@ -1125,35 +1091,11 @@ export function TurnCard({
                 aria-expanded={noticesOpen}
                 className="flex items-center gap-1.5 rounded-full px-2 py-1 text-[11px] font-medium text-slate-500 transition-colors hover:bg-black/[0.04] hover:text-slate-800 dark:text-zinc-500 dark:hover:bg-white/[0.06] dark:hover:text-zinc-200"
               >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="h-3.5 w-3.5 shrink-0"
-                  aria-hidden="true"
-                >
-                  <circle cx="12" cy="12" r="10" />
-                  <path d="M12 16v-4" />
-                  <path d="M12 8h.01" />
-                </svg>
+                <AlertCircleIcon className="h-3.5 w-3.5 shrink-0" />
                 <span>{t.noticesHeading}</span>
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
+                <ChevronDownIcon
                   className={`h-3 w-3 shrink-0 transition-transform duration-200 ${noticesOpen ? "rotate-180" : ""}`}
-                  aria-hidden="true"
-                >
-                  <path d="m6 9 6 6 6-6" />
-                </svg>
+                />
               </button>
               {noticesOpen && (
                 <aside className="mt-1 flex items-start gap-2.5 rounded-xl border border-slate-300/85 bg-slate-100 px-3.5 py-2.5 text-xs leading-relaxed text-slate-700 dark:border-zinc-800/70 dark:bg-zinc-900/40 dark:text-zinc-400">
@@ -1171,19 +1113,7 @@ export function TurnCard({
           {isLatest && followUps.length > 0 && (
             <section className="flex flex-col gap-2 pt-1" aria-label={t.relatedHeading}>
               <div className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-zinc-300">
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="h-3.5 w-3.5 text-primary-500"
-                  aria-hidden="true"
-                >
-                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-                </svg>
+                <MessageSquareIcon className="h-3.5 w-3.5 text-primary-500" />
                 <span>{t.relatedHeading}</span>
               </div>
               <div className="divide-y divide-slate-200/70 rounded-xl border border-slate-300/90 bg-white dark:divide-zinc-800/70 dark:border-zinc-800 dark:bg-zinc-900/50">

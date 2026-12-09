@@ -42,45 +42,6 @@ AUTHORITIES = ("official", "secondary")
 NATIONALITY_SCOPES = ("all", "algerian", "tunisian", "moroccan", "eu_eea")
 JOURNEY_STAGES = ("arriving", "renewing", "working", "finishing", "job_offer", "settling")
 _SLUG_RE = "^[a-z0-9_]+$"
-RULE_PERMITS = (
-    "vls_ts_etudiant",
-    "cst_etudiant",
-    "csp_etudiant",
-    "rece",
-    "cst_salarie",
-    "cst_travailleur_temporaire",
-    "csp_salarie",
-    "talent_salarie_qualifie",
-    "talent_chercheur",
-    "carte_bleue_europeenne",
-    "stage_etudiant",
-    "visiteur",
-    "vpf",
-    "regroupement_familial",
-    "naturalisation",
-    "entrepreneur",
-    "cr_etudiant",
-    "cr_salarie",
-    "cr_10_ans",
-    "cr_tunisien_10_ans",
-    "cr_marocain_10_ans",
-    "cr_ld_ue",
-    "eu_family",
-)
-RULE_TOPICS = (
-    "work_limit",
-    "resources",
-    "deadline",
-    "fee",
-    "duration",
-    "salary_threshold",
-    "residence_requirement",
-    "internship",
-    "documents",
-    "language_requirement",
-    "family_resources",
-    "contract_duration",
-)
 LANGS = ("fr", "en")
 CHANGE_TYPES = ("added", "modified", "removed")
 REVIEW_STATUSES = ("pending", "reviewed", "rejected")
@@ -94,10 +55,6 @@ TSV_EXPRESSION = (
 
 def _in(column: str, values: tuple[str, ...]) -> str:
     return f"{column} IN ({', '.join(repr(v) for v in values)})"
-
-
-def _subset(column: str, values: tuple[str, ...]) -> str:
-    return f"{column} <@ ARRAY[{', '.join(repr(v) for v in values)}]::text[]"
 
 
 class Base(DeclarativeBase):

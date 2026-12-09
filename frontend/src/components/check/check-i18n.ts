@@ -8,8 +8,7 @@
  */
 
 import type { Lang, Verdict, CheckStatus, DiplomaLevel, CurrentStatus, ContractType, TreatyOverride } from "../../lib/eligibility";
-
-export type { Lang };
+import { SHARED_LABELS_EN, SHARED_LABELS_FR } from "../../lib/i18n-shared";
 
 export interface CheckCopy {
   headerTitle: string;
@@ -187,10 +186,10 @@ export const CHECK_COPY: Record<Lang, CheckCopy> = {
     langLabel: "Langue",
     formHeading: "L'offre à vérifier",
     fields: {
-      nationality: "Nationalité",
+      nationality: SHARED_LABELS_FR.nationality,
       nationalityPlaceholder: "Rechercher un pays…",
       nationalityNoResults: "Aucun pays trouvé",
-      treatyBadge: "Accord bilatéral",
+      treatyBadge: SHARED_LABELS_FR.bilateralTreaty,
       euBadge: "UE / EEE / Suisse",
       currentStatus: "Situation actuelle",
       currentStatusOptions: {
@@ -211,7 +210,7 @@ export const CHECK_COPY: Record<Lang, CheckCopy> = {
         licence: "Licence",
         master: "Master",
         doctorate: "Doctorat",
-        other: "Autre",
+        other: SHARED_LABELS_FR.other,
       },
       salary: "Salaire brut",
       salaryAnnual: "Par an",
@@ -328,23 +327,23 @@ export const CHECK_COPY: Record<Lang, CheckCopy> = {
     },
     officeCard: {
       officeTypes: {
-        prefecture: "Préfecture",
-        sous_prefecture: "Sous-préfecture",
-        prefecture_police: "Préfecture de police",
+        prefecture: SHARED_LABELS_FR.prefecture,
+        sous_prefecture: SHARED_LABELS_FR.subPrefecture,
+        prefecture_police: SHARED_LABELS_FR.prefectureOfPolice,
       },
       address: "Adresse",
       hours: "Horaires",
       phone: "Téléphone",
-      website: "Site officiel",
-      appointment: "Prendre rendez-vous",
-      servicePublic: "Fiche Annuaire Service-Public",
+      website: SHARED_LABELS_FR.officialWebsite,
+      appointment: SHARED_LABELS_FR.bookAppointment,
+      servicePublic: SHARED_LABELS_FR.servicePublicAnnuaire,
     },
     summaryHeading: "Synthèse sourcée",
     emptySummary:
       "Aucune phrase sourcée n'a pu être produite pour ce cas ; référez-vous aux sources officielles ci-dessous.",
     citationsHeading: "Sources officielles",
     inForceDate: "Textes en vigueur au",
-    checkedAt: "Vérifiée le",
+    checkedAt: SHARED_LABELS_FR.checkedAt,
     checkedOn: "Vérification établie au",
     downloadPdf: "Télécharger la synthèse de conformité (PDF)",
     generatingPdf: "Génération du PDF…",
@@ -362,8 +361,7 @@ export const CHECK_COPY: Record<Lang, CheckCopy> = {
       page: "Page",
       of: "sur",
     },
-    licenceFooter:
-      "Sources publiques sous Licence Ouverte 2.0 : Service-Public.gouv.fr / DILA, Légifrance / DILA et Annuaire de l'administration / DILA.",
+    licenceFooter: SHARED_LABELS_FR.licenceFooter,
   },
   en: {
     headerTitle: "Hiring Pre-Check",
@@ -376,10 +374,10 @@ export const CHECK_COPY: Record<Lang, CheckCopy> = {
     langLabel: "Language",
     formHeading: "The offer to check",
     fields: {
-      nationality: "Nationality",
+      nationality: SHARED_LABELS_EN.nationality,
       nationalityPlaceholder: "Search a country…",
       nationalityNoResults: "No country found",
-      treatyBadge: "Bilateral treaty",
+      treatyBadge: SHARED_LABELS_EN.bilateralTreaty,
       euBadge: "EU / EEA / Switzerland",
       currentStatus: "Current status",
       currentStatusOptions: {
@@ -400,7 +398,7 @@ export const CHECK_COPY: Record<Lang, CheckCopy> = {
         licence: "Bachelor's (licence)",
         master: "Master's",
         doctorate: "Doctorate",
-        other: "Other",
+        other: SHARED_LABELS_EN.other,
       },
       salary: "Gross salary",
       salaryAnnual: "Annual",
@@ -516,14 +514,14 @@ export const CHECK_COPY: Record<Lang, CheckCopy> = {
     },
     officeCard: {
       officeTypes: {
-        prefecture: "Prefecture",
-        sous_prefecture: "Sub-prefecture",
-        prefecture_police: "Prefecture of Police",
+        prefecture: SHARED_LABELS_EN.prefecture,
+        sous_prefecture: SHARED_LABELS_EN.subPrefecture,
+        prefecture_police: SHARED_LABELS_EN.prefectureOfPolice,
       },
       address: "Address",
       hours: "Opening hours",
       phone: "Phone",
-      website: "Official website",
+      website: SHARED_LABELS_EN.officialWebsite,
       appointment: "Book an appointment",
       servicePublic: "Service-Public Directory record",
     },
@@ -532,7 +530,7 @@ export const CHECK_COPY: Record<Lang, CheckCopy> = {
       "No sourced sentence could be produced for this case; refer to the official sources below.",
     citationsHeading: "Official sources",
     inForceDate: "Texts in force on",
-    checkedAt: "Checked",
+    checkedAt: SHARED_LABELS_EN.checkedAt,
     checkedOn: "Check established with texts in force on",
     downloadPdf: "Download compliance summary (PDF)",
     generatingPdf: "Generating PDF…",
@@ -550,8 +548,7 @@ export const CHECK_COPY: Record<Lang, CheckCopy> = {
       page: "Page",
       of: "of",
     },
-    licenceFooter:
-      "Public sources under Licence Ouverte 2.0: Service-Public.gouv.fr / DILA, Légifrance / DILA, and Annuaire de l'administration / DILA.",
+    licenceFooter: SHARED_LABELS_EN.licenceFooter,
   },
 };
 

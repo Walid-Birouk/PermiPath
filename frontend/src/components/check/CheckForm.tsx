@@ -16,7 +16,7 @@ import type { CheckCopy } from "./check-i18n";
 import { NationalitySelect } from "./NationalitySelect";
 import { Select } from "../ui/select";
 
-export const EMPTY_FORM: CheckFormValues = {
+const EMPTY_FORM: CheckFormValues = {
   nationality: "",
   current_status: "student",
   contract_type: null,

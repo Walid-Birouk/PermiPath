@@ -26,6 +26,7 @@ from ingestion.annuaire.client import (
     OfficeFallback,
     OfficeType,
 )
+from tools.runtime import ToolBreaker
 
 log = logging.getLogger(__name__)
 
@@ -150,36 +151,6 @@ class PostgresOfficeCache:
             session.execute(stmt)
 
 
-class _Breaker:
-    def __init__(
-        self,
-        failure_threshold: int = 5,
-        recovery_s: float = 60.0,
-        clock: Callable[[], float] = time.monotonic,
-    ) -> None:
-        self._threshold = failure_threshold
-        self._recovery_s = recovery_s
-        self._clock = clock
-        self._lock = threading.Lock()
-        self._failures = 0
-        self._opened_until = 0.0
-
-    def is_open(self) -> bool:
-        with self._lock:
-            return self._clock() < self._opened_until
-
-    def record_success(self) -> None:
-        with self._lock:
-            self._failures = 0
-            self._opened_until = 0.0
-
-    def record_failure(self) -> None:
-        with self._lock:
-            self._failures += 1
-            if self._failures >= self._threshold:
-                self._opened_until = self._clock() + self._recovery_s
-
-
 @dataclass
 class LocalOfficeTool:
     """Cached, circuit-broken local prefecture lookup for `rag.graph`."""
@@ -193,10 +164,10 @@ class LocalOfficeTool:
     recovery_s: float = 60.0
     _mem: dict[str, tuple[datetime, LocalOffice]] = field(default_factory=dict, init=False)
     _mem_lock: threading.Lock = field(default_factory=threading.Lock, init=False)
-    _breaker: _Breaker = field(init=False)
+    _breaker: ToolBreaker = field(init=False)
 
     def __post_init__(self) -> None:
-        self._breaker = _Breaker(
+        self._breaker = ToolBreaker(
             failure_threshold=self.failure_threshold,
             recovery_s=self.recovery_s,
             clock=self.monotonic_fn,

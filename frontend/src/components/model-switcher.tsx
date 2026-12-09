@@ -4,6 +4,12 @@ import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { COPY, Lang, MODEL_IDS, ModelId } from "../app/i18n";
+import {
+  ArrowUpRightIcon16,
+  CheckIcon16,
+  ChevronDownIcon16,
+  InfoCircleIcon16,
+} from "./icons";
 
 interface ModelSwitcherProps {
   lang: Lang;
@@ -17,95 +23,6 @@ interface ModelSwitcherProps {
    *  "left" inside the left slide-in drawer. Always opens downward — never
    *  upward from a top header, where it would clip off the viewport. */
   align?: "left" | "right";
-}
-
-function ChevronDownIcon() {
-  return (
-    <svg
-      width="14"
-      height="14"
-      viewBox="0 0 16 16"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      aria-hidden="true"
-      className="shrink-0"
-    >
-      <path
-        d="M4 6l4 4 4-4"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function CheckIcon() {
-  return (
-    <svg
-      width="14"
-      height="14"
-      viewBox="0 0 16 16"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      aria-hidden="true"
-      className="shrink-0 text-foreground"
-    >
-      <path
-        d="M3.5 8.5l3 3 6-6.5"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function InfoCircleIcon() {
-  return (
-    <svg
-      width="14"
-      height="14"
-      viewBox="0 0 16 16"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      aria-hidden="true"
-      className="shrink-0 text-zinc-500 dark:text-zinc-400"
-    >
-      <circle cx="8" cy="8" r="6.5" stroke="currentColor" strokeWidth="1.25" />
-      <path
-        d="M8 7.5v3.5"
-        stroke="currentColor"
-        strokeWidth="1.25"
-        strokeLinecap="round"
-      />
-      <circle cx="8" cy="5" r="0.75" fill="currentColor" />
-    </svg>
-  );
-}
-
-function ArrowUpRightIcon() {
-  return (
-    <svg
-      width="12"
-      height="12"
-      viewBox="0 0 16 16"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      aria-hidden="true"
-      className="shrink-0 text-zinc-400 dark:text-zinc-500"
-    >
-      <path
-        d="M5 11L11 5M11 5H6.5M11 5v4.5"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
 }
 
 /** Minimalist region pill: uppercase EU/CN tag showing where the model is hosted. */
@@ -227,7 +144,7 @@ export function ModelSwitcher({
             <RegionPill region={t.modelRegions[model]} />
           </span>
         )}
-        <ChevronDownIcon />
+        <ChevronDownIcon16 className="shrink-0" />
       </button>
 
       {open ? (
@@ -265,7 +182,7 @@ export function ModelSwitcher({
                       {t.modelDescriptions[id]}
                     </span>
                   </span>
-                  {selected ? <CheckIcon /> : <span className="w-3.5" />}
+                  {selected ? <CheckIcon16 className="shrink-0 text-foreground" /> : <span className="w-3.5" />}
                 </button>
               );
             })}
@@ -277,9 +194,9 @@ export function ModelSwitcher({
             onClick={() => setOpen(false)}
             className="flex items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs text-zinc-500 transition-colors hover:bg-black/[0.045] hover:text-foreground dark:text-zinc-400 dark:hover:bg-white/[0.07] dark:hover:text-foreground"
           >
-            <InfoCircleIcon />
+            <InfoCircleIcon16 className="shrink-0 text-zinc-500 dark:text-zinc-400" />
             <span className="flex-1">{t.modelWhyLabel}</span>
-            <ArrowUpRightIcon />
+            <ArrowUpRightIcon16 className="shrink-0 text-zinc-400 dark:text-zinc-500" />
           </Link>
         </div>
       ) : null}

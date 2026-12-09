@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useState } from "react";
 
 import { COPY, Lang } from "./i18n";
+import { CloseIcon } from "../components/icons";
 import { createClient } from "../lib/supabase/client";
 
 export type AuthMode = "register" | "login" | "reset";
@@ -144,20 +145,7 @@ export function AuthModal({ lang, open, mode, onClose, onModeChange }: AuthModal
             aria-label="Close"
             className="rounded-lg p-1.5 text-[#5F6368] transition-colors hover:bg-black/[0.04] hover:text-[#1F1F1F] dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
           >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="h-4 w-4"
-              aria-hidden="true"
-            >
-              <path d="M18 6 6 18" />
-              <path d="m6 6 12 12" />
-            </svg>
+            <CloseIcon className="h-4 w-4" />
           </button>
         </div>
 
