@@ -22,6 +22,10 @@ A sentence is supported only if:
 A sentence that adds a claim no cited source states is unsupported, even if the rest is
 supported. A sentence that cites no source ("none") is unsupported.
 
+Only `claim` sentences are listed below: `gap` and `clarify` sentences (gap statements and
+clarifying questions) are never sent to you and are never judged — they carry no citation and
+no legal claim, so they must not affect the score.
+
 Return one verdict for every sentence, with its number, a one-sentence reason in English and
 `supported` true or false.
 

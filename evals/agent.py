@@ -403,6 +403,7 @@ def apply_judge_verdicts(
                 tuple(s["chunk_ids"]),
                 section=s.get("section"),
                 style=s.get("style", "prose"),
+                role=s.get("role", "claim"),
             )
             for s in entry["sentences"]
         ]
@@ -687,6 +688,7 @@ def main(argv: list[str] | None = None) -> int:
                             "chunk_ids": list(s.chunk_ids),
                             "section": s.section,
                             "style": s.style,
+                            "role": s.role,
                         }
                         for idx, s in enumerate(state["checked"].kept, start=1)
                     ],

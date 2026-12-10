@@ -10,6 +10,11 @@ it. A sentence is kept only if:
    from another retrieved chunk, rule or tool fact, that source is appended to the
    sentence's citations. A figure absent from ALL retrieved evidence drops the sentence.
 
+Non-claim sentences (`role` "gap" or "clarify") are the clean slot for gap statements and
+clarifying questions: they survive only figure-free, at most one of each role, and are forced
+to `chunk_ids=()` so they never render a fake citation badge. They never count as supported
+sentences for the abstain gate (`rag.abstain`).
+
 Dropped sentences are reported with the reason; they are never shown. Figures are compared
 after normalisation, and a figure matches when ANY plausible reading of it appears in the
 evidence: `2 846,02 €`, `2.846,02 €` and `2,846.02` all read as 2846.02 (dot-thousands and
@@ -29,7 +34,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal
 
-DropReason = Literal["no_citation", "unknown_chunk", "figure_not_in_source"]
+DropReason = Literal["no_citation", "unknown_chunk", "figure_not_in_source", "duplicate_non_claim"]
+"""`duplicate_non_claim`: a second `gap` or `clarify` sentence (at most one of each survives)."""
 
 _SPACES = " " + chr(0x00A0) + chr(0x202F)
 """Space, no-break space and narrow no-break space (French thousands separators)."""
@@ -53,6 +59,10 @@ class AnswerSentence:
     chunk_ids: tuple[str, ...]
     section: str | None = None
     style: Literal["prose", "bullet"] = "prose"
+    role: Literal["claim", "gap", "clarify"] = "claim"
+    """`claim` sentences go through the citation and figure gate unchanged. `gap` (what the
+    retrieved sources do not cover) and `clarify` (one practical question asking for a concrete
+    missing detail) survive only figure-free, uncited (`chunk_ids=()`), at most one of each."""
 
 
 @dataclass(frozen=True)
@@ -320,7 +330,21 @@ def check(sentences: Sequence[AnswerSentence], chunks: Mapping[str, str]) -> Che
     pools = {source_id: _pool_figures(text) for source_id, text in chunks.items()}
     kept: list[AnswerSentence] = []
     dropped: list[DroppedSentence] = []
+    non_claim_seen: set[str] = set()
     for sentence in sentences:
+        if sentence.role != "claim":
+            # gap/clarify sentences are the clean non-claim slot: they may state a gap or ask
+            # one practical question, but never carry a figure and never a fake citation
+            # badge — surviving ones are forced to `chunk_ids=()`.
+            if figures(sentence.text, number_words=True):
+                dropped.append(DroppedSentence(sentence, "figure_not_in_source"))
+                continue
+            if sentence.role in non_claim_seen:
+                dropped.append(DroppedSentence(sentence, "duplicate_non_claim"))
+                continue
+            non_claim_seen.add(sentence.role)
+            kept.append(replace(sentence, chunk_ids=()))
+            continue
         if not sentence.chunk_ids:
             dropped.append(DroppedSentence(sentence, "no_citation"))
             continue

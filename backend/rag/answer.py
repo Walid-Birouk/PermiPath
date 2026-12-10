@@ -54,9 +54,15 @@ def prompt_sha256(path: Path = PROMPT_PATH) -> str:
 
 _JSON_SYSTEM = (
     "Return a JSON object matching this exact structure and nothing else:\n"
-    '{"declined": false, "sentences": [{"text": "One sentence.", "source_ids": ["S1"], '
-    '"section": null, "style": "prose"}], "follow_ups": ["Short follow-up question?"], '
-    '"missing_context": []}\n'
+    '{"plan": "2-3 short lines: the exact question, Turn 1 vs follow-up, which S/R/T facts '
+    "answer this turn, what the history already established, any gap or missing detail. "
+    'Never shown to the user.", "declined": false, "sentences": [{"text": "One sentence.", '
+    '"source_ids": ["S1"], "section": null, "style": "prose", "role": "claim"}], '
+    '"follow_ups": ["Short follow-up question?"], "missing_context": []}\n'
+    '"role" is "claim" (default) for sourced statements, "gap" for at most one sentence '
+    'stating what the sources do not cover, or "clarify" for at most one short question '
+    'asking for a concrete missing detail (e.g. the exact job title); "gap" and "clarify" '
+    'sentences MUST use "source_ids": [] and MUST NOT contain any figure (a figure drops them).\n'
     '"style" is "prose" for explanations, online filing steps and general conditions '
     '(1 to 3 sentences per section), or "bullet" only for compact grouped lists '
     "(3 to 6 bullets per section, never 15+ single-item bullets): group related documents "
@@ -147,28 +153,81 @@ PRECEDENCE_INSTRUCTIONS = {
     "general": "",
 }
 
+_FOLLOWUP_NOTE = (
+    " This is a follow-up turn (`<conversation_history>` is present): answer the user's new "
+    "question directly in sentence 1, and do not repeat the legal preamble already established "
+    "in the conversation history."
+)
+"""Appended to precedence instructions on follow-up turns (and embedded in the agreement
+follow-up variants): the governing-regime constraint stays, the Turn-1 operative-article
+opener requirement is dropped."""
 
-def _precedence_instruction(decision: PrecedenceDecision) -> str:
+PRECEDENCE_FOLLOWUP_INSTRUCTIONS = {
+    "agreement": (
+        "The question is about an Algerian national. The Franco-Algerian agreement of 27 December "
+        "1968 governs residence rights: base the answer on the agreement, stay within the "
+        "agreement's regime, and never apply a CESEDA residence rule to an Algerian national. A "
+        "court decision, when provided, may support a point but never leads: always cite the "
+        "agreement article before the court decision. Name only the sources you cite. Only when "
+        "the question asks about a CESEDA permit category with no treaty equivalent (such as "
+        "passeport talent, RECE or carte bleue européenne) say so by restating the certificates "
+        "the agreement provides (citing the source that lists them) and naming the requested "
+        "permit as not among them. NEVER treat a change of status (changement de statut) into a "
+        "certificate the agreement provides (such as salarié under Article 7) as an absent "
+        "permit, and never recite unrelated Article 7 / 7 bis categories when the question is "
+        "about one status change." + _FOLLOWUP_NOTE
+    ),
+    "tunisian_agreement": (
+        "The question is about a Tunisian national. The Franco-Tunisian agreement of 17 March "
+        "1988 (as amended) governs the residence and work rules it covers, while the general "
+        "CESEDA rules apply to points not covered by the agreement. Base the answer on the "
+        "agreement where it applies and state clearly which text governs. Court decisions never "
+        "lead the answer ahead of the operative text. Name only the sources you cite."
+        + _FOLLOWUP_NOTE
+    ),
+    "moroccan_agreement": (
+        "The question is about a Moroccan national. The Franco-Moroccan agreement of 9 October "
+        "1987 governs the residence and employment rules it covers (such as salaried work and "
+        "the 10-year residence card after 3 years under Article 3), while the general CESEDA "
+        "rules apply to points not covered by the agreement (Article 9). Base the answer on the "
+        "agreement where it applies and state clearly when CESEDA governs instead. Court "
+        "decisions never lead the answer ahead of the operative text. Name only the sources you "
+        "cite." + _FOLLOWUP_NOTE
+    ),
+}
+"""Follow-up variants of the bilateral-agreement instructions: identical regime constraint, but
+no "open sentence 1 by citing the operative agreement article" requirement, so a follow-up
+answers the new question directly instead of repeating the Turn-1 preamble."""
+
+
+def _precedence_instruction(decision: PrecedenceDecision, has_history: bool = False) -> str:
     if decision.regime_id == "eu_eea_swiss":
-        if decision.topic == "procedure":
-            return PRECEDENCE_INSTRUCTIONS["eu_procedure"]
-        return PRECEDENCE_INSTRUCTIONS["eu_free_movement"]
-    # D-033: a non-indexed Franco-bilateral agreement (decision.unindexed_agreement) adds no
-    # prompt instruction — the caveat is a deterministic notice (guardrails/texts.yaml,
-    # rag/graph.py), and a model sentence citing nothing would be dropped by the citation gate.
-    if decision.topic == "procedure":
+        key = "eu_procedure" if decision.topic == "procedure" else "eu_free_movement"
+    elif decision.topic == "procedure":
         if decision.regime_id == "algerian_1968":
-            return PRECEDENCE_INSTRUCTIONS["algerian_procedure"]
-        if decision.regime_id:
-            return PRECEDENCE_INSTRUCTIONS["treaty_procedure"]
-        return PRECEDENCE_INSTRUCTIONS["general"]
-    if decision.governing == "agreement":
+            key = "algerian_procedure"
+        elif decision.regime_id:
+            key = "treaty_procedure"
+        else:
+            key = "general"
+    elif decision.governing == "agreement":
+        # D-033: a non-indexed Franco-bilateral agreement (decision.unindexed_agreement) adds
+        # no prompt instruction — the caveat is a deterministic notice (guardrails/texts.yaml,
+        # rag/graph.py), and a model sentence citing nothing would be dropped by the citation
+        # gate.
         if decision.regime_id == "tunisian_1988":
-            return PRECEDENCE_INSTRUCTIONS["tunisian_agreement"]
-        if decision.regime_id == "moroccan_1987":
-            return PRECEDENCE_INSTRUCTIONS["moroccan_agreement"]
-        return PRECEDENCE_INSTRUCTIONS["agreement"]
-    return PRECEDENCE_INSTRUCTIONS["general"]
+            key = "tunisian_agreement"
+        elif decision.regime_id == "moroccan_1987":
+            key = "moroccan_agreement"
+        else:
+            key = "agreement"
+    else:
+        key = "general"
+    instruction = PRECEDENCE_INSTRUCTIONS[key]
+    if not has_history or not instruction:
+        return instruction
+    followup = PRECEDENCE_FOLLOWUP_INSTRUCTIONS.get(key)
+    return followup if followup is not None else instruction + _FOLLOWUP_NOTE
 
 
 class _Sentence(BaseModel):
@@ -184,11 +243,32 @@ class _Sentence(BaseModel):
         default="prose",
         description='"bullet" for checklist/document/condition items, "prose" for narrative text.',
     )
+    role: Literal["claim", "gap", "clarify"] = Field(
+        default="claim",
+        description=(
+            '"claim" (default) for statements grounded in the cited sources; "gap" for at most '
+            'one sentence stating what the retrieved sources do not cover; "clarify" for at most '
+            "one short practical question asking for a concrete missing detail (e.g. the exact "
+            'job title). "gap"/"clarify" sentences must have empty source_ids and contain no '
+            "figure."
+        ),
+    )
 
 
 class StructuredAnswer(BaseModel):
     """Answer to the user's question, built only from the provided sources."""
 
+    plan: str = Field(
+        default="",
+        description=(
+            "Hidden planning step, never shown to the user: 2-3 short lines identifying (a) the "
+            "exact question asked, (b) whether this is Turn 1 (<conversation_history> absent) or "
+            "a follow-up (<conversation_history> present), (c) which S/R/T facts answer THIS "
+            "turn (practical essentials on Turn 1, strictly narrow scope on follow-ups), (d) "
+            "what the history already established so it must not be repeated, (e) any concrete "
+            "evidence gap or missing user detail (such as the exact job title)."
+        ),
+    )
     declined: bool = Field(description="True when the sources do not answer the question.")
     sentences: list[_Sentence] = Field(default_factory=list)
     follow_ups: list[str] = Field(
@@ -254,7 +334,7 @@ def render_messages(
         PROMPT_PATH.read_text(encoding="utf-8")
         .format(
             lang_name=LANG_NAMES[lang],
-            precedence_instruction=_precedence_instruction(decision),
+            precedence_instruction=_precedence_instruction(decision, has_history=bool(history)),
         )
         .strip()
     )
@@ -368,10 +448,13 @@ def _strip_inline_labels(text: str) -> str:
     """Remove parenthetical/bracketed prompt labels (`(S1)`, `[S1, R2]`) models occasionally
     echo inside `sentence.text` alongside `source_ids`, so raw labels never appear in UI text
     and label digits (`S4`) never trip the figure check in `rag.citations`. Malformed ASCII
-    guillemets (`<<`, `>>`, `>»`, `«<`) are normalised to clean « »."""
+    guillemets (`<<`, `>>`, `>»`, `«<`, and a `« … >` pair) are normalised to clean « »."""
     cleaned = _INLINE_LABELS_RE.sub("", text)
     for malformed, clean in _GUILLEMET_FIXES:
         cleaned = cleaned.replace(malformed, clean)
+    # A single trailing `>` paired with an opening « (`<< étudiant >` -> `« étudiant >` after
+    # the fixes above) closes the guillemet; a standalone `>` (e.g. `> 3 mois`) never matches.
+    cleaned = re.sub(r"«([^»<>]*?)>", r"«\1»", cleaned)
     cleaned = re.sub(r"\s+([.,])", r"\1", cleaned)
     return re.sub(r" {2,}", " ", cleaned).strip()
 
@@ -405,6 +488,8 @@ def to_draft(
             pool |= pools.get(source_id, set())
         return pool
 
+    # `structured.plan` is the hidden planning step: parsed, then discarded here so it never
+    # enters the DraftAnswer or any user-visible output.
     return DraftAnswer(
         declined=structured.declined,
         sentences=[
@@ -413,6 +498,7 @@ def to_draft(
                 tuple(ids.get(_clean_id(i), _clean_id(i)) for i in s.source_ids),
                 section=_clean_section(s.section, _cited_figures(s.source_ids)),
                 style=s.style,
+                role=s.role,
             )
             for s in structured.sentences
         ],
