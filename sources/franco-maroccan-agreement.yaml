@@ -1,6 +1,7 @@
 # Consolidated text of the Franco-Moroccan agreement of 9 October 1987 on residence and
 # employment (entered into force 1 January 1994, published by Décret n° 94-203 du 4 mars 1994,
-# JORFTEXT000000527376). Read by `ingestion.consolidation`; indexed only once `status` is `verified`.
+# JORF du 11 mars 1994, JORFTEXT000000546208 — id verified via Légifrance consult/jorf 2026-12-10).
+# Read by `ingestion.consolidation`; indexed only once `status` is `verified`.
 #
 # Verified by the maintainer from `internal coms/scans/accord-franco-marocain-9-octob.pdf`.
 
@@ -19,11 +20,11 @@ instruments:
     title: Accord du 9 octobre 1987 en matière de séjour et d'emploi
     signed_on: 1987-10-09
     in_force_from: 1994-01-01
-    publication: Décret n° 94-203 du 4 mars 1994, JORF du 10 mars 1994
-    publication_url: https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000000527376
+    publication: Décret n° 94-203 du 4 mars 1994, JORF du 11 mars 1994
+    publication_url: https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000000546208
     transcribed_from: >-
       internal coms/scans/accord-franco-marocain-9-octob.pdf (provided by the maintainer, 2026-12-03).
-    transcription_url: https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000000527376
+    transcription_url: https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000000546208
 
 provisions:
   - id: preambule
@@ -72,6 +73,7 @@ provisions:
   - id: article-5
     part: accord
     label: Article 5
+    journey_stages: [settling]
     text: |-
       Quelle que soit la date à laquelle ils ont été admis au titre du regroupement familial sur le territoire de l'un ou de l'autre État, le conjoint des personnes titulaires des titres de séjour et des autorisations de travail mentionnés aux articles précédents ainsi que leurs enfants n'ayant pas atteint l'âge de la majorité dans le pays d'accueil sont autorisés à y résider dans les mêmes conditions que lesdites personnes.
     history:
@@ -80,6 +82,7 @@ provisions:
   - id: article-6
     part: accord
     label: Article 6
+    journey_stages: [settling]
     text: |-
       Les membres de famille mentionnés à l'article 5 ci-dessus et qui ont rejoint ou rejoignent une personne mentionnée soit à l'article 1er, soit à l'article 2 du présent Accord accèdent à l'emploi dans les mêmes conditions que celles mentionnées aux articles précités.
     history:
@@ -88,6 +91,7 @@ provisions:
   - id: article-7
     part: accord
     label: Article 7
+    journey_stages: [job_offer, settling]
     text: |-
       Les membres de famille mentionnés à l'article 5 qui rejoignent une personne mentionnée aux articles 3 ou 4 du présent Accord sont autorisés à accéder à une activité professionnelle salariée sur présentation d'un contrat de travail visé par l'autorité compétente, sans que la situation de l'emploi puisse leur être opposée.
     history:

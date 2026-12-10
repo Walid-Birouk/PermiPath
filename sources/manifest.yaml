@@ -77,10 +77,18 @@ fact_sheets:
     - id: F2728
       title: "Autorisation de travail d'un salarié étranger en France"
       journey_stages: [working, job_offer]
+    - id: F33952
+      title: "Étranger en France : carte de séjour pluriannuelle - salarié détaché ICT"
+      journey_stages: [job_offer, working]
+      note: ICT Intra-Corporate Transferee detached-worker card (title verified live 2026-12-10).
+    - id: F24465
+      title: "Quel justificatif fournir pour s'inscrire à France Travail (anciennement Pôle emploi) ?"
+      journey_stages: [working]
+      note: Unemployment-registration rights of foreign workers (title verified live 2026-12-10).
     # --- Algerian nationals -------------------------------------------------------------
     - id: F2215
       title: "Certificat de résidence d'1 an pour Algérien"
-      journey_stages: [arriving, renewing]
+      journey_stages: [arriving, renewing, finishing, job_offer]
       nationality_scope: algerian
     - id: F2733
       title: "Autorisation de travail d'un Algérien salarié en France"
@@ -110,6 +118,11 @@ fact_sheets:
       nationality_scope: eu_eea
       domain: immigration
       note: Phase 2 expansion (v2_033).
+    - id: F16003
+      title: "Carte de séjour d'un citoyen UE/EEE/Suisse travaillant en France"
+      journey_stages: [arriving, working]
+      nationality_scope: eu_eea
+      note: EU/EEA/Swiss worker residence card (title verified live 2026-12-10).
     - id: F19315
       title: "Carte de séjour en tant que membre de famille d'un Européen"
       journey_stages: []
@@ -218,7 +231,11 @@ laws:
       label: CESEDA
       title: "Code de l'entrée et du séjour des étrangers et du droit d'asile"
       exclude_articles:
-        - LEGIARTI000043472320
+        # Annexe 10 as a whole article (indexed row by row via `annexes`); the pinned id is the
+        # in-force VIGUEUR version on the ingestion date (verified via consult/getArticle
+        # 2026-12-10: LEGIARTI000049820920 VIGUEUR from 2024-07-01; LEGIARTI000043472320 is
+        # MODIFIE since 2022-05-12).
+        - LEGIARTI000049820920
       include_articles:
         # VLS-TS: no selected sheet cites these articles; they state the validation rule and
         # what follows from it (golden item g003).
@@ -234,12 +251,47 @@ laws:
           label: R431-18
           journey_stages: [arriving, renewing]
           note: Staying beyond the visa requires a card and proof of the R431-17 formalities.
+        # In-force versions verified via the live Légifrance API on 2026-12-10.
+        - article_id: LEGIARTI000055026958
+          label: R432-2
+          journey_stages: [arriving, renewing]
+          note: >-
+            90-day implicit-refusal rule (in force 2026-10-30, Décret n° 2026-1001 du 26 octobre
+            2026, JORFTEXT000055023061), with a possible 30-day extension for complex files.
+        - article_id: LEGIARTI000055026947
+          label: R421-4
+          journey_stages: [working]
+          note: Travailleur temporaire card; 3-month involuntary-unemployment protection.
+        - article_id: LEGIARTI000049043678
+          label: L433-1-1
+          journey_stages: [renewing]
+          note: Cap of three consecutive renewals of a same-mention temporary card.
+        - article_id: LEGIARTI000053547093
+          label: L436-1
+          journey_stages: [arriving]
+          note: Tax on first issue of a residence title (300 €, 100 € for listed cards), in force 2026-05-01.
+        - article_id: LEGIARTI000053547090
+          label: L436-2
+          journey_stages: [renewing]
+          note: Duplicata taxed like the first issue, in force 2026-05-01.
+        - article_id: LEGIARTI000042776296
+          label: L436-3
+          journey_stages: [arriving]
+          note: 50 € tax on circulation documents for foreign minors (DCEM).
+        - article_id: LEGIARTI000053547087
+          label: L436-4
+          journey_stages: [arriving]
+          note: 300 € regularisation visa fee (100 € non-refundable at application), in force 2026-05-01.
+        - article_id: LEGIARTI000042776292
+          label: L436-5
+          journey_stages: [renewing]
+          note: 180 € regularisation visa fee for a late renewal.
       annexes:
         # Annexe 10: supporting documents for each residence permit, a table of 69 rows
         # ("points"). The 35 regular-stay points are indexed, one source per point;
         # asylum/protection/humanitarian points, admission exceptionnelle (point 66) and
         # overseas-territories points (67-69) are excluded.
-        - article_id: LEGIARTI000043472320
+        - article_id: LEGIARTI000049820920
           label: Annexe 10
           points:
             - {point: 1, journey_stages: [job_offer]}        # CST "salarié"
@@ -288,6 +340,42 @@ laws:
       label: "Code du travail"
       title: "Code du travail"
       domain: labor
+      include_articles:
+        # In-force versions verified via the live Légifrance API on 2026-12-10.
+        - article_id: LEGIARTI000055027103
+          label: R5221-2
+          journey_stages: [working, job_offer]
+          note: Exemptions from the work-authorization requirement (in force 2026-10-30).
+        - article_id: LEGIARTI000049999760
+          label: R5221-20
+          journey_stages: [job_offer, working]
+          note: >-
+            Work-authorization granting criteria, incl. métiers en tension list and diploma /
+            experience match with the job (in force 2024-09-01).
+        - article_id: LEGIARTI000042947250
+          label: R5221-21
+          journey_stages: [job_offer, working]
+          note: Cases where the R. 5221-20 appreciation elements are not opposable.
+        - article_id: LEGIARTI000043320773
+          label: R5221-32
+          journey_stages: [working, renewing]
+          note: Renewal of a work authorization; request in the second month before expiry.
+        - article_id: LEGIARTI000043320764
+          label: R5221-33
+          journey_stages: [working]
+          note: Derogation from R. 5221-32 for certain authorizations.
+        - article_id: LEGIARTI000049999754
+          label: R5221-34
+          journey_stages: [working, renewing]
+          note: Grounds for refusing renewal of the R. 5221-32 / R. 5221-33 authorizations.
+        - article_id: LEGIARTI000018525712
+          label: R5221-35
+          journey_stages: [working, renewing]
+          note: R. 5221-20 criteria also opposable at first renewal of certain authorizations.
+        - article_id: LEGIARTI000055027224
+          label: R5221-36
+          journey_stages: [working, renewing]
+          note: First renewal may also be refused when the contract ended within six months (in force 2026-10-30).
       note: >-
         Phase 2 expansion (D-029): indexes foreign-worker authorization and labour-market-test
         articles (Book V, Title II: L5221-* / R5221-*) cited by F2728, F2713, F15898 and F2229.
@@ -326,18 +414,42 @@ treaties:
       note: >-
         Not indexed as a raw text: its wording is part of the consolidation below, which
         cites this decree as the official source of the provisions it set.
-    - jorf_cid: JORFTEXT000000527376
-      title: "Décret n° 94-203 du 4 mars 1994 (accord franco-marocain du 9 octobre 1987)"
+    - jorf_cid: JORFTEXT000000546208
+      title: "Décret n° 94-203 du 4 mars 1994, JORF du 11 mars 1994 (accord franco-marocain du 9 octobre 1987)"
       status: pending
       nationality_scope: moroccan
       note: >-
+        JORF id corrected 2026-12-10 (verified via consult/jorf: JORFTEXT000000527376 is an
+        unrelated 1991 arrêté; JORFTEXT000000546208 is the JO issue 1994-03-11 n° 0059).
         No text in the Légifrance API; indexed via the verified consolidation below (v2_029, v2_030).
-    - jorf_cid: JORFTEXT000000701193
-      title: "Décret n° 89-87 du 8 février 1989 (accord franco-tunisien du 17 mars 1988)"
+    - jorf_cid: JORFTEXT000000701093
+      title: "Décret n° 89-87 du 8 février 1989, JORF du 11 février 1989 (accord franco-tunisien du 17 mars 1988)"
       status: pending
       nationality_scope: tunisian
       note: >-
+        JORF id corrected 2026-12-10 (verified via consult/jorf: JORFTEXT000000701193 is an
+        unrelated 1985 décret; JORFTEXT000000701093 is Décret n° 89-87 du 8 février 1989).
         No text in the Légifrance API; indexed via the verified consolidation below (v2_027, v2_028).
+    # Work-authorization document list (arrêté du 1er avril 2021), amended by the arrêté du
+    # 3 janvier 2025. JORF ids verified via consult/jorf on 2026-12-10.
+    - jorf_cid: JORFTEXT000043317454
+      title: "Arrêté du 1er avril 2021 fixant la liste des pièces à fournir à l'appui d'une demande d'autorisation de travail"
+      status: pending
+      nationality_scope: all
+      domain: labor
+      note: >-
+        The 2021 original is scan-only in the Légifrance API (no articles/section content via
+        consult/jorf; the consolidated LODA text could not be fetched programmatically on
+        2026-12-10). Amended by JORFTEXT000050966185, which IS indexed below. Maintainer needs
+        the paper scan to index the consolidated en-vigueur text.
+    - jorf_cid: JORFTEXT000050966185
+      title: "Arrêté du 3 janvier 2025 modifiant l'arrêté du 1er avril 2021 fixant la liste des pièces à fournir à l'appui d'une demande d'autorisation de travail"
+      status: included
+      nationality_scope: all
+      domain: labor
+      note: >-
+        Machine-readable amending articles (8 articles with content via consult/jorf, verified
+        2026-12-10); indexes the amended provisions of the 2021 document list.
   consolidations:
     # Current text of bilateral agreements, rebuilt from official texts and amendments.
     # Indexed once `status` is `verified` by the maintainer.

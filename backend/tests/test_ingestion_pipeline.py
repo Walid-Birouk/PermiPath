@@ -163,8 +163,9 @@ def test_repository_manifest_is_valid() -> None:
     assert by_id["F2213"].domain == "civil_status"
     assert by_id["F2651"].nationality_scope == "eu_eea"
     treaty_scopes = {t.jorf_cid: t.nationality_scope for t in manifest.treaties.texts}
-    assert treaty_scopes["JORFTEXT000000527376"] == "moroccan"
-    assert treaty_scopes["JORFTEXT000000701193"] == "tunisian"
+    # JORF ids corrected 2026-12-10 against live consult/jorf metadata.
+    assert treaty_scopes["JORFTEXT000000546208"] == "moroccan"
+    assert treaty_scopes["JORFTEXT000000701093"] == "tunisian"
 
 
 def test_journey_stage_literal_matches_database_values() -> None:

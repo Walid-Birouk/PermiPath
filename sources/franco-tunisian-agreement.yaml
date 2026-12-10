@@ -16,37 +16,48 @@ title: >-
 short_title: Accord franco-tunisien du 17 mars 1988
 
 instruments:
+  # JORF ids verified via Légifrance consult/jorf on 2026-12-10: the previously used
+  # JORFTEXT000000701193 is an unrelated 1985 décret (nomination de conseillers à la Cour de
+  # cassation). The 2008 Protocol (Décret n° 2009-905 du 24 juillet 2009,
+  # JORFTEXT000020900798) has NO machine-readable text in the API (its Annexe section is empty;
+  # scan only), so it is deliberately NOT consolidated here — it needs the maintainer's paper
+  # scan sign-off before any clause is added (see docs/decisions.md D-033 note on scan-only texts).
   - id: accord-1988
     title: Accord du 17 mars 1988 en matière de séjour et de travail
     signed_on: 1988-03-17
     in_force_from: 1989-02-01
     publication: Décret n° 89-87 du 8 février 1989, JORF du 11 février 1989
-    publication_url: https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000000701193
+    publication_url: https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000000701093
     transcribed_from: >-
       internal coms/scans/accord-franco-tunisien-17-mars.pdf (verified against the original paper
       scan by the maintainer, 2026-12-03).
-    transcription_url: https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000000701193
+    transcription_url: https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000000701093
   - id: avenant-1991
     title: Avenant du 19 décembre 1991 à l'accord du 17 mars 1988
     signed_on: 1991-12-19
     in_force_from: 1992-07-01
-    publication: Décret n° 92-616 du 3 juillet 1992
-    publication_url: https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000000701193
+    publication: Décret n° 92-616 du 3 juillet 1992, JORF du 7 juillet 1992
+    publication_url: https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000000174459
     transcribed_from: >-
       internal coms/scans/accord-franco-tunisien-17-mars.pdf (consolidated with the 2000 amendment).
-    transcription_url: https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000000701193
+    transcription_url: https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000000174459
   - id: avenant-2000
     title: Avenant du 8 septembre 2000 à l'accord du 17 mars 1988 modifié par l'avenant du 19 décembre 1991
     signed_on: 2000-09-08
     in_force_from: 2003-11-01
-    publication: Décret n° 2003-976 du 8 octobre 2003
-    publication_url: https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000000701193
+    publication: Décret n° 2003-976 du 8 octobre 2003, JORF du 16 octobre 2003
+    publication_url: https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000000429909
     transcribed_from: >-
       internal coms/scans/accord-franco-tunisien-17-mars.pdf (verified against the original paper
       scan by the maintainer, 2026-12-03).
-    transcription_url: https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000000701193
+    transcription_url: https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000000429909
 
 provisions:
+  # Editorial note (2026-12-10): this "preambule" holds the PREAMBLE OF THE 2000 AMENDMENT
+  # (avenant-2000), not the 1988 accord's own preamble. The 1988 original JO text is scan-only
+  # in the Légifrance API (JORFTEXT000000701093 returns no article content), so the 1988
+  # preamble could not be transcribed verbatim; it must be added from the maintainer's paper
+  # scan before this provision can be called the accord's preamble.
   - id: preambule
     part: accord
     label: Préambule

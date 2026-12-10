@@ -103,14 +103,15 @@ items:
     nationality: any
     expected_behaviour: answer
     origin: "reg-anef-api-hr-suspension (Batch 1 regression)"
-    notes: "Regression criteria: no tool runs; infers renewing stage (no F2713 pre-hiring verification bleed); confirms API maintains right to work; states 4-month implicit refusal and 2-month recourse window when grounded."
+    notes: "Regression criteria: no tool runs; infers renewing stage (no F2713 pre-hiring verification bleed); confirms API maintains right to work; states the 90-day implicit refusal (CESEDA R. 432-2, in force 2026-10-30, Décret n° 2026-1001) and 2-month recourse window when grounded. Updated 2026-12-10: the former 4-month figure was superseded by the 90-day rule."
     must_cite:
       - "fact_sheet:F2728"
       - "fact_sheet:F15898"
+      - "law:LEGIARTI000042801368"
     winning_source: null
     key_facts:
       - "Une attestation de prolongation d'instruction (API) en cours de validité délivrée dans le cadre du renouvellement d'une carte de séjour autorisant à travailler permet de continuer à travailler."
-      - "En l'absence de réponse de la préfecture au bout de 4 mois, il s'agit d'un refus implicite ouvrant un délai de 2 mois pour former un recours administratif et/ou contentieux."
+      - "En l'absence de réponse de la préfecture au bout de 90 jours à compter du dépôt d'une demande complète (délai pouvant être prolongé de 30 jours en cas de complexité particulière), il s'agit d'un refus implicite ouvrant un délai de 2 mois pour former un recours administratif et/ou contentieux."
     verified_by: maintainer
     verified_at: 2026-12-08
   - id: v3_005
