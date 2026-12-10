@@ -11,8 +11,10 @@ from app.limits import (
     Prices,
     QuotaSnapshot,
     account_hash,
+    canonical_ip,
     month_spend,
     rates_for_model,
+    resolve_outcome,
     seconds_to_next_day,
     seconds_to_next_month,
     visitor_hash,
@@ -22,6 +24,54 @@ from db.models import AnalyticsDaily, QueryLog, UsageCounter
 PRICES = Prices(chat_input_per_m=2.0, chat_output_per_m=4.0, embed_input_per_m=1.0)
 NOW = datetime(2026, 11, 27, 23, 0, tzinfo=UTC)
 TODAY = date(2026, 11, 27)
+
+
+# -------------------------------------------------------------------------------------------
+# canonical_ip (audit H2): validation + /64 aggregation before hashing
+# -------------------------------------------------------------------------------------------
+
+
+def test_canonical_ip_passes_ipv4_through() -> None:
+    assert canonical_ip("1.2.3.4") == "1.2.3.4"
+    assert canonical_ip("  203.0.113.7 ") == "203.0.113.7"  # stripped
+
+
+def test_canonical_ip_collapses_ipv4_mapped_ipv6() -> None:
+    assert canonical_ip("::ffff:1.2.3.4") == "1.2.3.4"
+
+
+def test_canonical_ip_aggregates_ipv6_to_its_64_prefix() -> None:
+    assert canonical_ip("2001:db8:aa:bb::1") == canonical_ip("2001:db8:aa:bb::ffff:7")
+    assert canonical_ip("2001:db8:aa:bb::1") != canonical_ip("2001:db8:aa:bc::1")
+
+
+def test_canonical_ip_maps_garbage_to_unknown() -> None:
+    assert canonical_ip("not-an-ip") == "unknown"
+    assert canonical_ip("") == "unknown"
+    assert canonical_ip("1.2.3.4.5") == "unknown"
+    assert canonical_ip("203.0.113.7, 9.9.9.9") == "unknown"  # a whole XFF list is not an IP
+
+
+def test_visitor_hash_aggregates_ipv6_inside_a_64_prefix() -> None:
+    """Rotation inside a /64 shares one anonymous counter (audit H2); a different /64 is
+    a different visitor. Only the HMAC is stored, never the address."""
+    day, secret = date(2026, 11, 27), b"s"
+    same_prefix = visitor_hash("2001:db8:aa:bb::1", day, secret)
+    assert same_prefix == visitor_hash("2001:db8:aa:bb::2", day, secret)
+    assert same_prefix != visitor_hash("2001:db8:aa:bc::1", day, secret)
+    # IPv4-mapped IPv6 and the plain IPv4 are one identity.
+    assert visitor_hash("::ffff:203.0.113.7", day, secret) == visitor_hash(
+        "203.0.113.7", day, secret
+    )
+
+
+def test_resolve_outcome_applies_the_account_and_ip_ceilings() -> None:
+    """Pure decision (audit H2): the account tier answers to BOTH the account counter and
+    the per-IP visitor ceiling; ok only when both are within their limits."""
+    assert resolve_outcome(1, 100, 5, 10) == "ok"
+    assert resolve_outcome(1, 100, 11, 10) == "rate_limited"  # IP over, account fine
+    assert resolve_outcome(101, 100, 1, 10) == "rate_limited"  # account over
+    assert resolve_outcome(101, 100, 11, 10) == "rate_limited"  # both over
 
 
 def test_visitor_hash_is_stable_within_a_day_and_unlinkable_across_days() -> None:
@@ -164,21 +214,24 @@ def _analytics(session: Session, day: date = TODAY) -> AnalyticsDaily | None:
 def test_logged_in_accounts_get_the_account_limit(migrated_engine: Engine) -> None:
     """Two tiers (D-020): an account is limited at `account_limit`, not the anonymous
     `daily_limit`; its counter key is the day-salted per-account HMAC, never an
-    IP-derived hash."""
-    guard = _guard(migrated_engine, limit=2, account_limit=3)
-    anonymous = [guard.admit("198.51.100.1", NOW) for _ in range(3)]
-    assert [a.outcome for a in anonymous] == ["ok", "ok", "rate_limited"]
-    account = [guard.admit("198.51.100.1", NOW, user_id="7") for _ in range(4)]
+    IP-derived hash. The anonymous and account admissions use different IPs so the shared
+    per-IP ceiling (audit H2) does not interfere — it has its own test below."""
+    guard = _guard(migrated_engine, limit=4, account_limit=3)
+    anonymous = [guard.admit("198.51.100.1", NOW) for _ in range(5)]
+    assert [a.outcome for a in anonymous] == ["ok", "ok", "ok", "ok", "rate_limited"]
+    account = [guard.admit("198.51.100.2", NOW, user_id="7") for _ in range(4)]
     assert [a.outcome for a in account] == ["ok", "ok", "ok", "rate_limited"]
     # Admission carries the tier quota back to the response/headers.
     assert account[3].limit == 3 and account[3].used == 4
-    assert anonymous[2].limit == 2 and anonymous[2].used == 3
+    assert anonymous[4].limit == 4 and anonymous[4].used == 5
     with Session(migrated_engine) as session:
         rows = session.execute(select(UsageCounter)).scalars().all()
-        ip_key = visitor_hash("198.51.100.1", TODAY, b"test-secret")
-        account_keys = [r for r in rows if r.visitor != ip_key]
+        ip_keys = {
+            visitor_hash(ip, TODAY, b"test-secret") for ip in ("198.51.100.1", "198.51.100.2")
+        }
+        account_keys = [r for r in rows if r.visitor not in ip_keys]
         assert len(account_keys) == 1 and account_keys[0].questions == 4
-        # The stored key is exactly the day-salted account HMAC, never the IP-derived hash.
+        # The stored key is exactly the day-salted account HMAC, never an IP-derived hash.
         assert account_keys[0].visitor == account_hash("7", TODAY, b"test-secret")
         assert all("198.51.100" not in r.visitor and "user" not in r.visitor for r in account_keys)
 
@@ -191,7 +244,9 @@ def test_analytics_daily_counts_visitors_questions_and_refusals(migrated_engine:
     assert guard.admit("198.51.100.1", NOW).outcome == "ok"
     assert guard.admit("198.51.100.1", NOW).outcome == "rate_limited"
     assert guard.admit("198.51.100.2", NOW).outcome == "ok"
-    assert guard.admit("198.51.100.2", NOW, user_id="7").outcome == "ok"  # a 3rd distinct visitor
+    # A fresh IP for the account-tier call: the per-IP ceiling (audit H2) does not apply,
+    # so this is a 3rd distinct visitor reaching its first question of the day.
+    assert guard.admit("198.51.100.3", NOW, user_id="7").outcome == "ok"
     with Session(migrated_engine) as session:
         row = _analytics(session)
     assert row is not None
@@ -219,3 +274,63 @@ def test_spend_cap_refusal_only_counts_refused(migrated_engine: Engine) -> None:
     assert row is not None
     assert (row.visitors, row.questions, row.refused) == (0, 0, 1)
     assert counters == []  # the visitor never reached its counter
+
+
+@pytestmark_db
+def test_account_tier_is_also_capped_by_the_ip_ceiling(migrated_engine: Engine) -> None:
+    """Audit H2: N signups from one IP cannot multiply the quota against the global spend
+    cap — once the shared per-IP visitor counter is past the anonymous `daily_limit`, even
+    the account tier is refused, while the same account from a fresh IP is admitted."""
+    guard = _guard(migrated_engine, limit=2, account_limit=100)
+    assert [guard.admit("198.51.100.1", NOW).outcome for _ in range(2)] == ["ok", "ok"]
+    refused = guard.admit("198.51.100.1", NOW, user_id="fresh-account")
+    assert refused.outcome == "rate_limited"
+    # The account tier still reports its own quota and its own counter.
+    assert refused.limit == 100 and refused.used == 1
+    assert guard.admit("198.51.100.2", NOW, user_id="fresh-account").outcome == "ok"
+    with Session(migrated_engine) as session:
+        row = _analytics(session)
+    assert row is not None
+    assert row.refused == 1  # the IP-ceiling refusal counted, nothing else did
+
+
+@pytestmark_db
+def test_admit_feedback_throttles_in_a_separate_namespace(migrated_engine: Engine) -> None:
+    """Audit H1: feedback votes count in their OWN visitor namespace (brand `"feedback"`),
+    limited at `daily_limit`, with no spend-cap check (a vote is free) and no analytics
+    bump; the question quotas are untouched by the votes."""
+    with Session(migrated_engine) as session, session.begin():
+        session.add(
+            QueryLog(
+                created_at=datetime(2026, 11, 2, tzinfo=UTC),
+                prompt_tokens=9_000_000,
+                completion_tokens=0,
+                eval_flags={"embedding_tokens": 0},
+            )
+        )
+    guard = _guard(migrated_engine, limit=1, cap=0.5)  # month spend ~18 EUR >> 0.5 cap
+    assert guard.admit("203.0.113.1", NOW).outcome == "spend_cap"  # /ask is capped
+    assert guard.admit_feedback("203.0.113.1", NOW).outcome == "ok"  # a vote is free
+    second = guard.admit_feedback("203.0.113.1", NOW)
+    assert second.outcome == "rate_limited"
+    assert second.retry_after_s == seconds_to_next_day(NOW)
+    with Session(migrated_engine) as session:
+        feedback_key = visitor_hash("203.0.113.1", TODAY, b"test-secret", "feedback")
+        rows = session.execute(select(UsageCounter)).scalars().all()
+        assert [r.questions for r in rows if r.visitor == feedback_key] == [2]
+        # No b2c question counter was created (the only /ask call was refused pre-counter),
+        # and the two feedback votes bumped no analytics — only the /ask spend-cap refusal
+        # did (refused=1).
+        assert all(r.visitor != visitor_hash("203.0.113.1", TODAY, b"test-secret") for r in rows)
+        row = _analytics(session)
+    assert row is not None
+    assert (row.visitors, row.questions, row.refused) == (0, 0, 1)
+
+
+@pytestmark_db
+def test_admit_feedback_aggregates_ipv6_inside_a_64_prefix(migrated_engine: Engine) -> None:
+    """The feedback throttle inherits `visitor_hash`'s canonicalization (audit H2): two
+    addresses inside one IPv6 /64 share the feedback counter."""
+    guard = _guard(migrated_engine, limit=1)
+    assert guard.admit_feedback("2001:db8:aa:bb::1", NOW).outcome == "ok"
+    assert guard.admit_feedback("2001:db8:aa:bb::2", NOW).outcome == "rate_limited"

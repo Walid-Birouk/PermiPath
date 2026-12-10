@@ -171,7 +171,7 @@ def test_quota_endpoint_reports_the_anonymous_tier_without_consuming(
     response = client.get("/quota")
     assert response.status_code == 200
     assert response.json() == {"tier": "anonymous", "limit": 10, "used": 4, "remaining": 6}
-    assert reader.seen == [("testclient", None)]
+    assert reader.seen == [("unknown", None)]  # TestClient's peer host is not an IP
 
 
 def test_quota_endpoint_resolves_the_account_tier_from_the_bearer_token(
@@ -188,7 +188,7 @@ def test_quota_endpoint_resolves_the_account_tier_from_the_bearer_token(
     response = client.get("/quota", headers={"Authorization": "Bearer some.jwt.token"})
     assert response.status_code == 200
     assert response.json() == {"tier": "account", "limit": 100, "used": 12, "remaining": 88}
-    assert reader.seen == [("testclient", "auth-user-42")]
+    assert reader.seen == [("unknown", "auth-user-42")]
 
 
 def test_explicit_permit_type_is_accepted_and_wins_over_extraction(client: TestClient) -> None:
@@ -252,7 +252,23 @@ def test_a_failing_log_write_does_not_fail_the_answer(client: TestClient) -> Non
         raise RuntimeError("db down")
 
     client.app.dependency_overrides[get_query_logger] = lambda: broken  # type: ignore[attr-defined]
-    assert client.post("/ask", json={"question": QUESTION}).status_code == 200
+    body = client.post("/ask", json={"question": QUESTION}).json()
+    assert body["query_log_id"] is None
+    assert body["feedback_token"] is None  # no row: no token to send with a vote
+
+
+def test_ask_response_carries_the_feedback_token_for_the_log_row(client: TestClient) -> None:
+    """Audit H1: the answer carries an HMAC `feedback_token` over its `query_log_id`,
+    which `POST /feedback` requires with the vote — an id alone is useless."""
+    from app.feedback import make_feedback_token
+
+    def logger(entry: dict[str, Any]) -> int:
+        return 42
+
+    client.app.dependency_overrides[get_query_logger] = lambda: logger  # type: ignore[attr-defined]
+    body = client.post("/ask", json={"question": QUESTION}).json()
+    assert body["query_log_id"] == 42
+    assert body["feedback_token"] == make_feedback_token(42)
 
 
 @pytest.mark.parametrize(("outcome", "status"), [("rate_limited", 429), ("spend_cap", 503)])
@@ -275,7 +291,7 @@ def test_guardrails_refuse_before_any_model_call(
     assert logs[0]["outcome"] == ("rate_limited" if outcome == "rate_limited" else "refused")
     assert logs[0]["question_text"] == QUESTION
     assert logs[0]["tier"] == "anon"
-    assert guard.seen == ["testclient"]
+    assert guard.seen == ["unknown"]  # TestClient's peer host is not an IP: canonicalized
 
 
 def test_upstream_failure_returns_503_with_retry_after(
@@ -666,6 +682,81 @@ def test_client_ip_falls_back_when_x_client_ip_is_malformed(
             ]
         )
         assert client_ip(request) == "5.6.7.8"
+    finally:
+        get_settings.cache_clear()
+
+
+def test_client_ip_validates_the_rightmost_xff_entry(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Audit H2: an invalid rightmost XFF entry falls through to the peer host — a
+    non-IP string never becomes a rate-limit identity."""
+    from types import SimpleNamespace
+
+    from app.ask import client_ip
+
+    monkeypatch.setattr(
+        "app.config.get_settings",
+        lambda: SimpleNamespace(trust_forwarded_for=True, internal_proxy_secret=None),
+    )
+    request = _ip_request([(b"x-forwarded-for", b"1.2.3.4, not-an-ip")], peer="9.9.9.9")
+    assert client_ip(request) == "9.9.9.9"
+
+
+def test_client_ip_aggregates_ipv6_to_its_64_prefix_from_the_trusted_proxy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Audit H2: two client addresses inside one IPv6 /64 canonicalize to the same
+    identity, a different /64 to a different one — rotation cannot multiply the tier."""
+    from app.ask import client_ip
+
+    _trusted_proxy_env(monkeypatch, "proxy-secret")
+    from app.config import get_settings
+
+    try:
+        first = client_ip(
+            _ip_request(
+                [(b"x-proxy-secret", b"proxy-secret"), (b"x-client-ip", b"2001:db8:aa:bb::1")]
+            )
+        )
+        second = client_ip(
+            _ip_request(
+                [(b"x-proxy-secret", b"proxy-secret"), (b"x-client-ip", b"2001:db8:aa:bb::2")]
+            )
+        )
+        assert first == second == "2001:db8:aa:bb::"
+        assert (
+            client_ip(
+                _ip_request(
+                    [
+                        (b"x-proxy-secret", b"proxy-secret"),
+                        (b"x-client-ip", b"2001:db8:aa:bc::1"),
+                    ]
+                )
+            )
+            != first
+        )
+    finally:
+        get_settings.cache_clear()
+
+
+def test_client_ip_normalizes_ipv4_mapped_ipv6(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An IPv4-mapped IPv6 client address collapses to its mapped IPv4 (audit H2)."""
+    from app.ask import client_ip
+
+    _trusted_proxy_env(monkeypatch, "proxy-secret")
+    from app.config import get_settings
+
+    try:
+        assert (
+            client_ip(
+                _ip_request(
+                    [
+                        (b"x-proxy-secret", b"proxy-secret"),
+                        (b"x-client-ip", b"::ffff:203.0.113.7"),
+                    ]
+                )
+            )
+            == "203.0.113.7"
+        )
     finally:
         get_settings.cache_clear()
 

@@ -103,8 +103,10 @@ class Settings(BaseSettings):
     DEEPSEEK_API_KEY. Off by default; local compose sets it, production does not."""
     brand_api_keys: Annotated[dict[str, SecretStr], NoDecode] = Field(default_factory=dict)
     """Per-brand API keys for B2B access to brand-scoped routes (D-030), parsed from
-    `BRAND_API_KEYS=brand1:key1,brand2:key2`. Empty (local dev): brand-scoped routes run with
-    `brand_id="dev"`. Brand ids are slugs; keys are secrets compared in constant time."""
+    `BRAND_API_KEYS=brand1:key1,brand2:key2`. Empty or unset: brand-scoped routes FAIL
+    CLOSED with `403 brand_auth_not_configured` (`app.brands`) — there is no implicit "dev"
+    brand; local stacks configure a dev pair (compose sets `dev:dev`). Brand ids are slugs;
+    keys are secrets compared in constant time on bytes."""
 
     @field_validator("brand_api_keys", mode="before")
     @classmethod

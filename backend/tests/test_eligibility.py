@@ -7,6 +7,7 @@ with in-memory stubs, the location search with a stubbed API Géo client.
 """
 
 import json
+from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
 from typing import Any
@@ -313,6 +314,17 @@ def guard() -> CaptureGuard:
     return CaptureGuard()
 
 
+@pytest.fixture(autouse=True)
+def _brand_keys(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Brand auth fails closed (audit H3), so the route tests run with a configured "dev"
+    brand key instead of the removed unset-keys fallback. The brand id stays "dev", keeping
+    the guard/log assertions unchanged."""
+    monkeypatch.setenv("BRAND_API_KEYS", "dev:k-dev")
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
+
+
 @pytest.fixture
 def client(logs: list[dict[str, Any]], guard: CaptureGuard) -> TestClient:
     application = create_app()
@@ -322,7 +334,7 @@ def client(logs: list[dict[str, Any]], guard: CaptureGuard) -> TestClient:
     application.dependency_overrides[get_guard] = lambda: guard
     application.dependency_overrides[get_query_logger] = lambda: logs.append
     application.dependency_overrides[get_breaker] = lambda: CircuitBreaker()
-    return TestClient(application)
+    return TestClient(application, headers={"X-API-Key": "k-dev"})
 
 
 # -------------------------------------------------------------------------------------------
@@ -850,8 +862,10 @@ def test_guardrails_refuse_before_any_engine_call(
     assert response.json() == {"detail": outcome}
     assert response.headers["retry-after"] == "3600"
     assert logs == []  # the engine did not run
-    # BRAND_API_KEYS unset (local dev): the request runs as the "dev" brand, never B2C.
-    assert refused.seen == [("testclient", "dev")]
+    # BRAND_API_KEYS configured with a "dev" brand (fail-closed auth, audit H3): the request
+    # runs as the "dev" brand, never B2C. TestClient's peer host is not an IP address, so the
+    # caller identity canonicalizes to "unknown" (audit H2).
+    assert refused.seen == [("unknown", "dev")]
 
 
 def test_forwarded_for_scopes_rate_limit_to_visitor_ip(

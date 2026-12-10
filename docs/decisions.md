@@ -821,7 +821,10 @@ location, job title) may be logged (rule 5).
    equivalent is named as such and routed to `needs_review`, never transposed.
 2. **Brand auth (`app.brands`):** `BRAND_API_KEYS=brand1:key1,brand2:key2` (env, parsed in
    `app.config`). When set, brand-scoped routes require a valid `X-API-Key` (constant-time
-   compare) and run as the matching brand; when unset (local dev) they run as `brand_id="dev"`.
+   compare on bytes) and run as the matching brand; when unset or empty they FAIL CLOSED
+   with `403 brand_auth_not_configured` — the earlier implicit `brand_id="dev"` fallback was
+   removed after the 2026-12-10 audit (H3): a blank env value must never silently open the
+   paid endpoint (local stacks configure a dev `brand:key` pair instead).
    The B2C endpoints stay anonymous (`brand_id="b2c"`), and `X-API-Key` is added to the CORS
    allowed headers so a second frontend can call the API from the browser.
 3. **Brand-scoped rate limits:** `DatabaseGuard.admit(ip, brand=...)` scopes the daily

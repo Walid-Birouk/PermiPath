@@ -11,9 +11,9 @@ their reasons are in `decisions.md`; measured results are in `eval-results.md`.
 |---|---|---|
 | API `/ask` | `backend/app/ask.py` | `POST /ask`: validates the request, enforces rate/spend guards and an upstream circuit breaker, runs the graph, writes one `query_logs` row (30-day retention, D-044). |
 | Auth | `backend/app/supabase_auth.py` | Verifies the Supabase Auth Bearer JWT against `{SUPABASE_URL}/auth/v1/.well-known/jwks.json` (JWKS cache); `sub` selects the account rate-limit tier (D-044). Accounts themselves live in Supabase Auth (`@supabase/ssr` on the frontend). |
-| Feedback | `backend/app/feedback.py` | `POST /feedback`: first thumbs vote on a `query_logs` row (409 on repeat, 404 unknown/purged) (D-044). |
+| Feedback | `backend/app/feedback.py` | `POST /feedback`: per-IP-throttled first thumbs vote on a `query_logs` row, bound to the caller by the HMAC `feedback_token` from `/ask` (401 invalid token, 409 on repeat, 404 unknown/purged, 503 write failure) (D-044). |
 | Retention | `backend/app/retention.py` | 30-day rolling purge of `query_logs`, at startup and every 6 h (D-044). |
-| API `/eligibility/check` & brand auth | `backend/app/eligibility.py`, `app/brands.py`, `app/schemas/eligibility.py` | Brand-scoped structured eligibility verdict on the same engine (constant-time `X-API-Key` check when `BRAND_API_KEYS` is set; D-030). |
+| API `/eligibility/check` & brand auth | `backend/app/eligibility.py`, `app/brands.py`, `app/schemas/eligibility.py` | Brand-scoped structured eligibility verdict on the same engine (fail-closed `X-API-Key` brand auth; D-030). |
 | Agent graph | `backend/rag/graph.py` | LangGraph `StateGraph`; wires the nodes below. |
 | Silent intent extractor | `backend/rag/extract.py` (`extract.md` prompt) | `mistral-small-2506` extracts nationality, location, salary, employer, job and permit type; explicit request fields always win. |
 | Scope & PII guardrails | `backend/guardrails/scope.py`, `guardrails/injection.py`, `guardrails/pii.py` | Pre-API PII redaction, prompt-injection detection (with NFKC/`Cf` normalisation and echo-command checks), scope routing (refuse/handoff), personal-question flag. |
@@ -95,12 +95,15 @@ hybrid retrieval, the verified rules table and the deterministic tools — and r
 schema-stable verdict (governing regime, recommended permit, per-check outcomes for salary
 thresholds, job tension, employer and local office, sources with in-force dates).
 
-- **Brand auth:** when `BRAND_API_KEYS` is set, the route requires a valid `X-API-Key`
-  (constant-time compare, `app/brands.py`) and runs as the matching brand; local dev runs as
-  `brand_id="dev"`. `POST /ask` stays anonymous (`brand_id="b2c"`).
-- **Rate limits:** the daily counter is scoped to `HMAC(day_key, "{brand}:{ip}")`, so B2B and
-  B2C traffic never collide and no brand id or IP is stored raw; eligibility tokens count
-  through the same `query_logs` row and spend cap as `/ask` (D-030).
+- **Brand auth (fail closed):** the route requires a valid `X-API-Key` (constant-time
+  compare on bytes, `app/brands.py`) and runs as the matching brand; when `BRAND_API_KEYS`
+  is unset or empty it returns `403 brand_auth_not_configured` instead of falling back to
+  an implicit `brand_id="dev"` (audit H3). `POST /ask` stays anonymous (`brand_id="b2c"`).
+- **Rate limits:** the daily counter is scoped to `HMAC(day_key, "{brand}:{canonical ip}")`
+  (IPv4-mapped IPv6 collapsed to IPv4, IPv6 aggregated to its /64), so B2B and B2C traffic
+  never collide, IPv6 rotation cannot multiply an anonymous tier, and no brand id or IP is
+  stored raw; eligibility tokens count through the same `query_logs` row and spend cap as
+  `/ask` (D-030).
 - **Privacy:** one metadata-only log row per check (brand, regime, verdict, latency, tokens,
   retrieved chunk ids) — never salary, SIREN, location, job title or the raw payload.
 
