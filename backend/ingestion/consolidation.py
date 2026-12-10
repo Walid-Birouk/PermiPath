@@ -16,7 +16,7 @@ from ingestion.chunker import MAX_CHUNK_CHARS, TextChunk, pack
 from ingestion.drafts import ChunkDraft, SourceMeta
 from ingestion.manifest import JourneyStage
 
-PART_LABELS = {"accord": "Accord", "protocole": "Protocole"}
+PART_LABELS = {"accord": "Accord", "protocole": "Protocole", "arrete": "Arrêté"}
 
 
 class _Model(BaseModel):
@@ -45,7 +45,7 @@ class Change(_Model):
 
 class Provision(_Model):
     id: str = Field(pattern=r"^[a-z0-9-]+$")
-    part: Literal["accord", "protocole"]
+    part: Literal["accord", "protocole", "arrete"]
     label: str
     status: Literal["in_force", "repealed"] = "in_force"
     journey_stages: tuple[JourneyStage, ...] = ()

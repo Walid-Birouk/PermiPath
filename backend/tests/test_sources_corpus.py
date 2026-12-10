@@ -60,12 +60,12 @@ def test_manifest_fixes_and_additions() -> None:
     assert "JORFTEXT000000701093" in texts  # Décret n° 89-87, JO 1989-02-11 (Tunisia 1988)
     assert "JORFTEXT000000527376" not in texts
     assert "JORFTEXT000000701193" not in texts
-    # Arrêté du 1er avril 2021 + its 2025-01-03 amendment (both verified live).
+    # Arrêté du 1er avril 2021 + its 2025-01-03 amendment (both verified live): both are
+    # pending metadata only; the in-force consolidated text lives in the curated consolidation.
     assert (
         texts["JORFTEXT000043317454"].status == "pending"
     )  # 2021 original is scan-only in the API
-    assert texts["JORFTEXT000050966185"].status == "included"
-    assert texts["JORFTEXT000050966185"].nationality_scope == "all"
+    assert texts["JORFTEXT000050966185"].status == "pending"
 
 
 def test_regimes_algerian_non_applicable_permits() -> None:
@@ -115,9 +115,67 @@ def test_treaty_consolidations_jorf_ids_and_stages() -> None:
     assert "JORFTEXT000000174459" in instruments["avenant-1991"].publication_url
     assert "JORFTEXT000000429909" in instruments["avenant-2000"].publication_url
     assert all("JORFTEXT000000701193" not in (i.publication_url or "") for i in tunisie.instruments)
-    # The 2008 Protocol is NOT consolidated: no machine-readable text exists in the API
-    # (verified 2026-12-10), so no protocole-2008 instrument may be present.
-    assert "protocole-2008" not in instruments
+    # 2008 Protocol consolidated verbatim from the official JO PDF (JORF 26 juillet 2009).
+    proto = instruments["protocole-2008"]
+    assert "JORFTEXT000020900798" in proto.publication_url
+    assert proto.signed_on.isoformat() == "2008-04-28"
+    assert proto.in_force_from is not None
+    assert proto.in_force_from.isoformat() == "2009-07-01"
+    provisions = {p.id: p for p in tunisie.provisions}
+    # Article 3 bis inserted by article 2.1.1 a) (CAI for first admission / regular entry at 16-18).
+    assert "contrat d'accueil et d'intégration" in provisions["article-3-bis"].text
+    assert "entre l'âge de seize ans et l'âge de dix-huit ans" in provisions["article-3-bis"].text
+    # Article 7 ter c)/d) 2e alinéas replaced with the 2008 cutoff wording.
+    a7 = provisions["article-7-ter"].text
+    assert a7.count("à la date d'entrée en vigueur de l'accord signé à Tunis le 28 avril 2008") == 2
+    cutoff = "depuis plus de dix ans, le séjour en qualité d'étudiant n'étant pas pris en compte"
+    assert cutoff in a7
+    # Operative protocol provisions for residence/work in France.
+    a22 = provisions["protocole-2008-article-2-2"].text
+    assert "six mois, renouvelable une fois" in a22
+    assert "une fois et demie la rémunération mensuelle minimale" in a22
+    assert "sans que la situation de l'emploi ne lui soit opposable" in a22
+    a23 = provisions["protocole-2008-article-2-3"].text
+    assert "1 500 par an" in a23 and "24 mois" in a23
+    assert "trois ans, renouvelable une fois" in a23 and "1 500 ressortissants tunisiens" in a23
+    assert "3 500 ressortissants tunisiens" in a23 and "2 500 ressortissants tunisiens" in a23
+    assert "sans que soit prise en compte la situation de l'emploi" in a23
+    annexe1 = provisions["protocole-2008-annexe-1"]
+    assert annexe1.journey_stages == ("job_offer", "working")
+    assert "Couvreur." in annexe1.text and "Cuisinier." in annexe1.text
+
+
+def test_arrete_2021_consolidation_in_force() -> None:
+    m = load_manifest()
+    consol = {c.source_id: c for c in m.treaties.consolidations}
+    assert "arrete-2021-04-01-autorisation-travail" in consol
+    texts = {t.jorf_cid: t for t in m.treaties.texts}
+    # No standalone amendment text indexed: both JORF texts are pending metadata only, so no
+    # duplicate/conflicting chunks; the single consolidated in-force arrêté is indexed.
+    assert texts["JORFTEXT000043317454"].status == "pending"
+    assert texts["JORFTEXT000050966185"].status == "pending"
+    c = load_consolidation(SOURCES / "arrete-2021-04-01-autorisation-travail.yaml")
+    assert c.status == "verified"
+    provisions = {p.id: p for p in c.provisions}
+    assert len(provisions) == 9
+    # Article 3 (recruiting a foreign national residing regularly in France), consolidated with
+    # the 2025-01-03 amendment: 2° 3-week SPE posting, 5° diplomas + experience + CV.
+    a3 = provisions["article-3"].text
+    assert "trois semaines consécutives dans les six mois précédant le dépôt de la demande" in a3
+    assert "organisme concourant au service public de l'emploi" in a3
+    assert "copies des diplômes obtenus en France et à l'étranger" in a3
+    assert "bulletins de paie" in a3 and "curriculum vitae" in a3
+    assert "avenant au contrat de travail en cours" in a3
+    # 2025 amendment merged everywhere: social-contributions attestation added to arts 1-5 and 7.
+    for pid in ("article-1", "article-2", "article-3", "article-4", "article-5", "article-7"):
+        assert (
+            "attestation de versement des cotisations et contributions sociales"
+            in provisions[pid].text
+        )
+    assert "logement décent" in provisions["article-5"].text  # art. 5, 9° added 2025
+    assert provisions["article-8"].text.startswith(
+        "Les articles 1er à 7 de l'arrêté du 28 octobre 2016"
+    )
 
     algerie = load_consolidation(SOURCES / "franco-algerian-agreement.yaml")
     article6 = next(p for p in algerie.provisions if p.id == "article-6")

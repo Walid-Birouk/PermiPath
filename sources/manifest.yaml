@@ -439,17 +439,19 @@ treaties:
       domain: labor
       note: >-
         The 2021 original is scan-only in the Légifrance API (no articles/section content via
-        consult/jorf; the consolidated LODA text could not be fetched programmatically on
-        2026-12-10). Amended by JORFTEXT000050966185, which IS indexed below. Maintainer needs
-        the paper scan to index the consolidated en-vigueur text.
+        consult/jorf; the LODA endpoints consult/lawDecree and consult/legiPart return no
+        consolidated text either, checked 2026-12-10). The IN-FORCE consolidated text
+        (2021 + 2025-01-03 amendment) is indexed via the curated consolidation below, built from
+        the official JO PDF and the live API text of JORFTEXT000050966185.
     - jorf_cid: JORFTEXT000050966185
       title: "Arrêté du 3 janvier 2025 modifiant l'arrêté du 1er avril 2021 fixant la liste des pièces à fournir à l'appui d'une demande d'autorisation de travail"
-      status: included
+      status: pending
       nationality_scope: all
       domain: labor
       note: >-
-        Machine-readable amending articles (8 articles with content via consult/jorf, verified
-        2026-12-10); indexes the amended provisions of the 2021 document list.
+        Machine-readable amending articles exist via consult/jorf (verified 2026-12-10), but the
+        amendment is NOT indexed as a standalone text anymore: its modifications are merged
+        into the curated consolidation below, so no duplicate/conflicting chunks exist.
   consolidations:
     # Current text of bilateral agreements, rebuilt from official texts and amendments.
     # Indexed once `status` is `verified` by the maintainer.
@@ -462,6 +464,13 @@ treaties:
     - source_id: accord-franco-marocain-1987
       path: franco-maroccan-agreement.yaml
       nationality_scope: moroccan
+    - source_id: arrete-2021-04-01-autorisation-travail
+      path: arrete-2021-04-01-autorisation-travail.yaml
+      nationality_scope: all
+      domain: labor
+      note: >-
+        Consolidated in-force text of the arrêté du 1er avril 2021 (work-authorization document
+        list) incl. the 2025-01-03 amendment, from the official JO PDF + live PISTE API text.
 
 case_law:
   # Légifrance / DILA, Licence Ouverte 2.0. Decisions as published (pseudonymised by Légifrance).

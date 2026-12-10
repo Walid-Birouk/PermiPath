@@ -1,0 +1,205 @@
+# Consolidated IN-FORCE text of the Arrêté du 1er avril 2021 fixant la liste des pièces à
+# fournir à l'appui d'une demande d'autorisation de travail (NOR MTRD2110626A), as amended by
+# the Arrêté du 3 janvier 2025 (JORFTEXT000050966185). Read by `ingestion.consolidation`;
+# indexed only once `status` is `verified`.
+#
+# The 2021 original is transcribed verbatim from the official JO PDF
+# (joe_20210402_0079_0017.pdf, JORF 2 avril 2021 n° 0079, texte 17 sur 195); the 2025-01-03
+# modifications are transcribed verbatim from the live Légifrance API (consult/jorf,
+# JORFTEXT000050966185, 8 articles with full content, fetched 2026-12-10) and merged below.
+# The PISTE LODA endpoints (consult/lawDecree, consult/legiPart) return no consolidated text
+# for JORFTEXT000043317454 (HTTP 500 / scan-only), so this curated consolidation is the indexed
+# source of truth. Each provision's history records which articles the 2025 amendment changed.
+
+version: 1
+status: verified         # draft | verified
+verified_by: maintainer
+verified_at: 2026-12-10
+consolidated_at: 2026-12-10
+title: >-
+  Arrêté du 1er avril 2021 fixant la liste des pièces à fournir à l'appui d'une demande
+  d'autorisation de travail, modifié par l'arrêté du 3 janvier 2025 (texte consolidé en vigueur)
+short_title: Arrêté du 1er avril 2021 (autorisation de travail)
+
+instruments:
+  - id: arrete-2021
+    title: Arrêté du 1er avril 2021 fixant la liste des pièces à fournir à l'appui d'une demande d'autorisation de travail
+    signed_on: 2021-04-01
+    in_force_from: 2021-04-03
+    publication: Arrêté du 1er avril 2021, NOR MTRD2110626A, JORF du 2 avril 2021, n° 0079, texte 17
+    publication_url: https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000043317454
+    transcribed_from: >-
+      Official JO PDF joe_20210402_0079_0017.pdf (JORF 2 avril 2021, n° 0079, texte 17 sur 195),
+      transcribed verbatim on 2026-12-10 (OCR artifacts fixed, legal wording exact).
+    transcription_url: https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000043317454
+  - id: arrete-2025
+    title: Arrêté du 3 janvier 2025 modifiant l'arrêté du 1er avril 2021 fixant la liste des pièces à fournir à l'appui d'une demande d'autorisation de travail
+    signed_on: 2025-01-03
+    in_force_from: 2025-01-12
+    publication: Arrêté du 3 janvier 2025, NOR INTV2429924A, JORF du 11 janvier 2025, n° 0009
+    publication_url: https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000050966185
+    transcribed_from: >-
+      Live Légifrance PISTE API consult/jorf on JORFTEXT000050966185 (8 articles with full
+      machine-readable content, fetched 2026-12-10), transcribed verbatim.
+    transcription_url: https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000050966185
+
+provisions:
+  # TITRE IER — LISTE DES PIÈCES À FOURNIR PAR L'EMPLOYEUR
+  - id: article-1
+    part: arrete
+    label: Article 1er
+    journey_stages: [job_offer]
+    text: |-
+      Pour le recrutement dans le cadre d'un contrat à durée déterminée ou indéterminée, en dehors des cas de détachement et de prêt de main d'œuvre à but non lucratif prévus à l'article 2, d'un ressortissant étranger ayant, au moment de la demande, sa résidence habituelle hors de France, l'employeur qui sollicite une autorisation de travail sur le fondement de l'article R. 5221-1 du code du travail, verse les pièces justificatives suivantes :
+      1° Une copie des pages relatives à l'état-civil et aux dates de validité du passeport ou du recto et du verso de la carte d'identité du ressortissant étranger ;
+      2° Si le projet de recrutement est soumis à l'opposabilité de la situation de l'emploi :
+      a) Une copie de l'offre d'emploi déposée auprès d'un organisme concourant au service public de l'emploi ;
+      b) Un document attestant du dépôt de l'offre d'emploi auprès d'un organisme concourant au service public de l'emploi et de sa publication pendant trois semaines consécutives dans les six mois précédant le dépôt de la demande ;
+      c) Un document établi par l'employeur mentionnant le nombre de candidatures reçues et attestant de l'absence de candidat répondant aux caractéristiques du poste de travail proposé ;
+      3° Si la profession est réglementée, la ou les preuves du respect des conditions réglementaires d'exercice par l'employeur ou par le salarié ;
+      4° Si l'emploi est proposé par un employeur particulier, une copie de son dernier avis d'imposition ;
+      5° Si l'employeur se fait représenter, une copie du mandat dûment rempli et signé ;
+      6° L'attestation de versement des cotisations et contributions sociales de l'employeur à l'organisme chargé de leur recouvrement, datant de moins de six mois.
+    history:
+      - {instrument: arrete-2021, change: original}
+      - {instrument: arrete-2025, provision: "Article 1er (1er alinéa, 2° remplacé, 6° ajouté)", change: amended}
+
+  - id: article-2
+    part: arrete
+    label: Article 2
+    journey_stages: [job_offer]
+    text: |-
+      Pour un détachement sur le fondement des articles L. 1262-1 et L. 1262-2 du code du travail ou un prêt de main d'œuvre à but non lucratif sur le fondement de l'article L. 8241-2 du code du travail d'un ressortissant étranger ayant, au moment de la demande d'autorisation de travail, sa résidence habituelle hors de France, l'employeur, le cas échéant, le donneur d'ordre, l'entreprise utilisatrice ou l'entreprise d'accueil, qui sollicite une autorisation de travail sur le fondement de l'article R. 5221-1 du code du travail, verse les pièces justificatives suivantes :
+      1° Une copie des pages relatives à l'état-civil et aux dates de validité du passeport ou du recto et du verso de la carte d'identité du ressortissant étranger ;
+      2° Une copie de l'attestation de déclaration préalable de détachement, si elle est requise par la nature du détachement ;
+      3° Si la profession est réglementée, la ou les preuves du respect des conditions réglementaires d'exercice par l'employeur, le cas échéant, le donneur d'ordre, l'entreprise utilisatrice ou l'entreprise d'accueil, ou par le salarié ;
+      4° Si le détachement est réalisé pour le compte d'un particulier, une copie du dernier avis d'imposition de celui-ci ;
+      5° Si l'employeur, le cas échéant, le donneur d'ordre, l'entreprise utilisatrice ou l'entreprise d'accueil se fait représenter, une copie du mandat dûment rempli et signé ;
+      6° L'attestation de versement des cotisations et contributions sociales de l'employeur à l'organisme chargé de leur recouvrement, datant de moins de six mois.
+    history:
+      - {instrument: arrete-2021, change: original}
+      - {instrument: arrete-2025, provision: "Article 2 (1er alinéa, 1°, 3°, 5°, 6° ajouté)", change: amended}
+
+  - id: article-3
+    part: arrete
+    label: Article 3
+    journey_stages: [job_offer, working]
+    text: |-
+      Pour le recrutement d'un ressortissant dans le cadre d'un contrat à durée déterminée ou indéterminée d'un étranger résidant régulièrement en France, l'employeur qui sollicite une autorisation de travail sur le fondement de l'article R. 5221-1 du code du travail, verse les pièces justificatives suivantes :
+      1° Une copie recto verso du ou des documents en cours de validité justifiant de la régularité de séjour du ressortissant étranger ;
+      2° Si le projet de recrutement est soumis à l'opposabilité de la situation de l'emploi :
+      a) Une copie de l'offre d'emploi déposée auprès d'un organisme concourant au service public de l'emploi ;
+      b) Un document attestant du dépôt de l'offre d'emploi auprès d'un organisme concourant au service public de l'emploi et de sa publication pendant trois semaines consécutives dans les six mois précédant le dépôt de la demande ;
+      c) Un document établi par l'employeur mentionnant le nombre de candidatures reçues et attestant de l'absence de candidat répondant aux caractéristiques du poste de travail proposé ;
+      3° Si la profession est réglementée, la ou les preuves du respect des conditions réglementaires d'exercice par l'employeur ou par le salarié ;
+      4° S'il s'agit d'un renouvellement pour un contrat à durée déterminée identique au contrat de travail en cours ou d'un avenant au contrat de travail en cours, une copie de l'autorisation de travail initialement accordée ;
+      5° Si le ressortissant étranger dont le recrutement est envisagé est titulaire d'un titre de séjour portant la mention « étudiant » ou « étudiant programme de mobilité » et a achevé son cursus en France, ou s'il est détenteur du titre de séjour mentionné « Recherche d'emploi et création d'entreprise » : les documents justifiant de la qualification et de l'expérience du salarié pour occuper le poste sollicité : copies des diplômes obtenus en France et à l'étranger, copies des attestations d'activité professionnelle ou des bulletins de paie, et curriculum vitae du ressortissant étranger ;
+      6° Si l'emploi est proposé par un employeur particulier, une copie de son dernier avis d'imposition ;
+      7° Si l'employeur se fait représenter, le mandat dûment rempli et signé ;
+      8° L'attestation de versement des cotisations et contributions sociales de l'employeur à l'organisme chargé de leur recouvrement, datant de moins de six mois.
+    history:
+      - {instrument: arrete-2021, change: original}
+      - {instrument: arrete-2025, provision: "Article 3 (1°, 2° remplacés, 4° et 5° modifiés, 8° ajouté)", change: amended}
+
+  - id: article-4
+    part: arrete
+    label: Article 4
+    journey_stages: [working, renewing]
+    text: |-
+      Pour le renouvellement de l'autorisation de travail accordée à un étranger séjournant régulièrement en France, pour une activité exercée dans le cadre des articles L. 1262-1, L. 1262-2 et L. 8241-2 du code du travail, l'employeur, le cas échéant, le donneur d'ordre, l'entreprise utilisatrice ou l'entreprise d'accueil, sur le fondement de l'article R. 5221-1 du code du travail, verse les pièces justificatives suivantes :
+      1° Une copie recto verso du ou des documents en cours de validité justifiant de la régularité de séjour du ressortissant étranger ;
+      2° Une copie de l'attestation de déclaration préalable de détachement, si elle est requise par la nature du détachement ;
+      3° L'autorisation de travail initialement délivrée, en cas de prolongation de la mission ;
+      4° Si la profession est réglementée, la ou les preuves du respect des conditions réglementaires d'exercice par l'employeur, le cas échéant, le donneur d'ordre, l'entreprise utilisatrice ou l'entreprise d'accueil, ou par le salarié ;
+      5° Si le détachement est réalisé pour le compte d'un particulier, une copie du dernier avis d'imposition de celui-ci ;
+      6° Si l'employeur, le cas échéant, le donneur d'ordre, l'entreprise utilisatrice ou l'entreprise d'accueil se fait représenter, une copie du mandat dûment rempli et signé ;
+      7° L'attestation de versement des cotisations et contributions sociales de l'employeur à l'organisme chargé de leur recouvrement, datant de moins de six mois.
+    history:
+      - {instrument: arrete-2021, change: original}
+      - {instrument: arrete-2025, provision: "Article 4 (références, 1°, 4°, 6°, 7° ajouté)", change: amended}
+
+  - id: article-5
+    part: arrete
+    label: Article 5
+    journey_stages: [working]
+    text: |-
+      Pour le recrutement d'un ressortissant étranger dans le cadre d'un emploi à caractère saisonnier, en introduction ou qui bénéficie d'une carte de séjour pluriannuelle portant la mention « travailleur saisonnier », l'employeur qui sollicite une autorisation de travail sur le fondement de l'article R. 5221-1 du code du travail, verse les pièces justificatives suivantes :
+      1° En introduction, une copie des pages relatives à l'état-civil et aux dates de validité du passeport du ressortissant étranger ou la copie recto et verso de sa carte d'identité ;
+      2° Si l'étranger bénéficie d'une carte de séjour pluriannuelle portant la mention « travailleur saisonnier » en cours de validité, la copie du recto et du verso de ce titre ;
+      3° Si le projet de recrutement est soumis à l'opposabilité de la situation de l'emploi (hors renouvellement de l'autorisation de travail) :
+      a) Une copie de l'offre d'emploi déposée auprès d'un organisme concourant au service public de l'emploi ;
+      b) Un document attestant du dépôt de l'offre d'emploi auprès d'un organisme concourant au service public de l'emploi et de sa publication pendant trois semaines consécutives dans les six mois précédant le dépôt de la demande ;
+      c) Un document établi par l'employeur mentionnant le nombre de candidatures reçues et attestant de l'absence de candidat répondant aux caractéristiques du poste de travail proposé ;
+      4° Si la profession est réglementée, la ou les preuves du respect des conditions réglementaires d'exercice par l'employeur ou par le salarié ;
+      5° Si l'emploi est proposé par un employeur particulier, une copie de son dernier avis d'imposition ;
+      6° Si l'employeur se fait représenter, une copie du mandat dûment rempli et signé ;
+      7° En cas de renouvellement d'un contrat à durée déterminée identique au contrat en cours, une copie de l'autorisation de travail initialement accordée ;
+      8° L'attestation de versement des cotisations et contributions sociales de l'employeur à l'organisme chargé de leur recouvrement, datant de moins de six mois ;
+      9° Concernant le logement du salarié :
+      a) Une attestation sur l'honneur de l'employeur que le salarié disposera d'un logement décent conformément aux dispositions applicables à sa typologie, et qui comporte l'adresse précise dudit logement ;
+      b) Une copie du recto et du verso de la pièce d'identité de l'employeur : carte nationale d'identité (CNI) ou carte de séjour ;
+      10° Une copie du contrat de travail, signé par l'employeur et le salarié, et correspondant à l'emploi pour lequel l'autorisation est demandée.
+    history:
+      - {instrument: arrete-2021, change: original}
+      - {instrument: arrete-2025, provision: "Article 5 (3° remplacé, 8°, 9°, 10° ajoutés)", change: amended}
+
+  - id: article-6
+    part: arrete
+    label: Article 6
+    journey_stages: [working]
+    text: |-
+      L'employeur qui sollicite une autorisation de travail sur le fondement de l'article R. 5221-1 du code du travail pour recruter un ressortissant étranger bénéficiant d'un titre de séjour portant la mention « étudiant » ou « étudiant programme de mobilité », n'ayant pas achevé son cursus au moment de la demande et dépassant la durée de travail autorisée par son titre du fait de l'activité salariée envisagée, verse les pièces justificatives suivantes :
+      1° Une copie du recto et du verso du titre de séjour du ressortissant étranger en cours de validité ;
+      2° Une copie du certificat de scolarité ou certificat d'inscription ou de la carte d'étudiant en cours de validité du ressortissant étranger ;
+      3° En cas de renouvellement d'un contrat à durée déterminée identique au contrat en cours, une copie de l'autorisation de travail initialement accordée ;
+      4° Si la profession est réglementée, la ou les preuves du respect des conditions réglementaires d'exercice par l'employeur ou par le salarié ;
+      5° Si l'emploi est proposé par un employeur particulier, une copie de son dernier avis d'imposition ;
+      6° Si l'employeur se fait représenter, une copie du mandat dûment rempli et signé.
+    history:
+      - {instrument: arrete-2021, change: original}
+      - {instrument: arrete-2025, provision: "Article 6, 2° (« en cours de validité » ajouté)", change: amended}
+
+  - id: article-7
+    part: arrete
+    label: Article 7
+    journey_stages: [job_offer]
+    text: |-
+      Pour recruter temporairement un ressortissant étranger demandeur d'asile en France relevant du 2° du II de l'article R. 5221-3 du code du travail, l'employeur qui sollicite une autorisation de travail verse les justificatifs suivants :
+      1° Une copie de l'attestation de demande d'asile de plus de six mois ;
+      2° Si le projet de recrutement est soumis à l'opposabilité de la situation de l'emploi :
+      a) Une copie de l'offre d'emploi déposée auprès d'un organisme concourant au service public de l'emploi ;
+      b) Un document attestant du dépôt de l'offre d'emploi auprès d'un organisme concourant au service public de l'emploi et de sa publication pendant trois semaines consécutives dans les six mois précédant le dépôt de la demande ;
+      c) Un document établi par l'employeur mentionnant le nombre de candidatures reçues et attestant de l'absence de candidat répondant aux caractéristiques du poste de travail proposé ;
+      3° S'il s'agit du renouvellement d'un contrat à durée déterminée identique au contrat en cours, copie de l'autorisation de travail initialement accordée ;
+      4° Si la profession est réglementée, la ou les preuves du respect des conditions réglementaires d'exercice par l'employeur ou par le salarié ;
+      5° Si l'emploi est proposé par un employeur particulier, une copie de son dernier avis d'imposition ;
+      6° Si l'employeur se fait représenter, une copie du mandat dûment rempli et signé ;
+      7° L'attestation de versement des cotisations et contributions sociales de l'employeur à l'organisme chargé de leur recouvrement, datant de moins de six mois.
+    history:
+      - {instrument: arrete-2021, change: original}
+      - {instrument: arrete-2025, provision: "Article 7 (1er alinéa, 2° remplacé, 7° ajouté)", change: amended}
+
+  # TITRE II — DISPOSITIONS FINALES
+  - id: article-8
+    part: arrete
+    label: Article 8
+    journey_stages: []
+    text: |-
+      Les articles 1er à 7 de l'arrêté du 28 octobre 2016 susvisé sont abrogés.
+    history:
+      - {instrument: arrete-2021, change: original}
+
+  - id: article-9
+    part: arrete
+    label: Article 9
+    journey_stages: []
+    text: |-
+      Le présent arrêté sera publié au Journal officiel de la République française.
+    history:
+      - {instrument: arrete-2021, change: original}
+
+not_consolidated: []
+
+editorial_notes:
+  - "Consolidation merges Articles 1er-7 of the 2021 original (JO PDF joe_20210402_0079_0017.pdf) with the exact modifications of the 2025-01-03 amendment (PISTE consult/jorf JORFTEXT000050966185): art. 1er (1er al., 2°, new 6°), art. 2 (1er al., 1°, 3°, 5°, new 6°), art. 3 (1°, 2°, 4°, 5°, new 8°), art. 4 (refs, 1°, 4°, 6°, new 7°), art. 5 (3°, new 8°-10°), art. 6 (2°), art. 7 (1er al., 2°, new 7°). Articles 8 and 9 are unchanged by the 2025 amendment."
+  - "OCR artifacts fixed against the JO PDF (e.g. « Art. 1cr. » -> « Art. 1er. », « << >> » -> « « » », hyphen line-wraps rejoined); every legal word kept exact."
