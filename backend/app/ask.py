@@ -4,13 +4,14 @@ Privacy (AGENTS.md, rule 5, D-044): one `query_logs` row per request keeps the q
 the rewritten retrieval query, the top score, the cited sources, the outcome and thumbs
 feedback for product debugging on a 30-day rolling retention (purged by `app.retention`),
 plus the journey stage, retrieved chunk ids, latency, token counts and eval flags. The raw
-IP and the account id are never stored. An optional `Authorization: Bearer <jwt>` header is a
+IP and the account id are never stored. The response also carries the row's
+`feedback_token` (an HMAC over the id, `app.feedback`), which `POST /feedback` requires with
+the vote. An optional `Authorization: Bearer <jwt>` header is a
 Supabase Auth access token, verified against the project's JWKS (`app.supabase_auth`); its
 `sub` selects the account rate-limit tier.
 """
 
 import hmac
-import ipaddress
 import logging
 import math
 import secrets
@@ -25,7 +26,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import Engine
 
-from app.limits import Admission, DatabaseGuard, Guard, Prices, QuotaReader
+from app.feedback import make_feedback_token
+from app.limits import Admission, DatabaseGuard, Guard, Prices, QuotaReader, canonical_ip
 from app.models import DEEPSEEK_MODEL_ID, default_model_id
 from app.supabase_auth import user_id_from_authorization
 from app.tracing import Tracing
@@ -225,6 +227,10 @@ class AskResponse(BaseModel):
     query_log_id: int | None = None
     """The `query_logs` row id for this request, so the UI can attach `POST /feedback`
     thumbs to it. Null when logging failed or is disabled."""
+    feedback_token: str | None = None
+    """The HMAC feedback token for `query_log_id` (`app.feedback`): the frontend must send
+    it back with the vote, so feedback cannot be written against ids the caller never
+    received (audit H1). Null when there is no log row."""
 
 
 Agent = Callable[[dict[str, Any]], dict[str, Any]]
@@ -301,7 +307,7 @@ def make_agent(
     from rag.tracing import TracedEmbedder, text
     from tools.employer import EmployerLookupTool
     from tools.runtime import PostgresToolCache
-    from tools.salary import SalaryThresholdTool
+    from tools.salary import SalaryThresholdTool, load_salary_thresholds
     from tools.tension import JobTensionTool, PostgresTensionStore
 
     tracing = tracing or OFF
@@ -335,7 +341,9 @@ def make_agent(
                 if enabled_topics is not None
                 else frozenset(settings.enabled_topics)
             ),
-            salary_tool=SalaryThresholdTool(cache=tool_cache),
+            salary_tool=SalaryThresholdTool(
+                cache=tool_cache, thresholds=load_salary_thresholds(engine)
+            ),
             employer_tool=EmployerLookupTool(cache=tool_cache),
             tension_tool=JobTensionTool(store=PostgresTensionStore(engine), cache=tool_cache),
             extractor=MistralIntentExtractor(key, model=settings.extractor_model),
@@ -591,6 +599,10 @@ def client_ip(http_request: Request) -> str:
     # secret we fall back to the rightmost `X-Forwarded-For` entry when
     # TRUST_FORWARDED_FOR is set (the proxy-appended one; client-supplied left entries
     # are spoofable and never drive the rate-limit identity), else the peer host.
+    # EVERY candidate runs through `canonical_ip` (audit H2): an invalid value falls
+    # through to the next source — a non-IP string never becomes a rate-limit identity —
+    # IPv4-mapped IPv6 collapses to IPv4, and IPv6 is aggregated to its /64 so rotation
+    # inside a /64 cannot multiply the anonymous tier. Final fallback: "unknown".
     settings = get_settings()
     if settings.internal_proxy_secret is not None:
         presented = http_request.headers.get("x-proxy-secret", "")
@@ -600,21 +612,20 @@ def client_ip(http_request: Request) -> str:
         if presented and hmac.compare_digest(
             presented.encode("latin-1"), settings.internal_proxy_secret.get_secret_value().encode()
         ):
-            candidate = http_request.headers.get("x-client-ip", "").strip()
-            if candidate:
-                try:
-                    ipaddress.ip_address(candidate)
-                except ValueError:
-                    pass  # not an IP address: ignore the header and fall through
-                else:
-                    return candidate
+            candidate = canonical_ip(http_request.headers.get("x-client-ip", ""))
+            if candidate != "unknown":
+                return candidate
     if settings.trust_forwarded_for:
         forwarded = http_request.headers.get("x-forwarded-for", "")
         # Rightmost (last) entry: the one appended by the trusted proxy. Client-supplied
         # left entries are spoofable and must never drive the rate-limit identity.
         if last := forwarded.split(",")[-1].strip():
-            return last
-    return http_request.client.host if http_request.client else "unknown"
+            candidate = canonical_ip(last)
+            if candidate != "unknown":
+                return candidate
+    if http_request.client:
+        return canonical_ip(http_request.client.host)
+    return "unknown"
 
 
 def _quota_headers(admission: Admission) -> dict[str, str]:
@@ -794,4 +805,8 @@ def ask(
         remaining=max(0, admission.limit - admission.used),
     )
     response.query_log_id = log_id
+    if log_id is not None:
+        # Bind the vote to this row id: the token is required by `POST /feedback`, so the
+        # sequential id alone is not an enumeration/write key (audit H1).
+        response.feedback_token = make_feedback_token(log_id)
     return response

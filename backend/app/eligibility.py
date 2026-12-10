@@ -280,6 +280,14 @@ def _verdict(
 ) -> Verdict:
     """Deterministic mapping from the check outcomes to the verdict; conservative by design."""
     if regime.exclusivity == "eu_free_movement":
+        # Free movement needs no permit, but the applicable hard checks still gate the
+        # verdict: the response must never pair `eligible` with a `fail` check.
+        if checks["salary"].status == "fail":
+            return "ineligible"
+        if checks["employer"].status == "fail":
+            return "ineligible"
+        if checks["salary"].status == "unavailable":
+            return "needs_review"
         return "eligible"
     if request.current_status == "other":
         # An unclassifiable situation cannot be evaluated deterministically.
@@ -441,7 +449,14 @@ def run_check(deps: EligibilityDeps, request: EligibilityRequest, on: date) -> C
         salary_tool = deps.salary_tool
         salary_out = _safe(
             lambda: salary_tool.execute(
-                SalaryThresholdInput(gross_amount=request.salary_annual_eur, period="annual")
+                SalaryThresholdInput(
+                    gross_amount=request.salary_annual_eur,
+                    period="annual",
+                    # The resolved regime drives threshold applicability: under a complete
+                    # bilateral regime (e.g. algerian_1968) CESEDA-only thresholds (talent,
+                    # Blue Card, RECE) are flagged `applicable: false`, never transposed.
+                    regime_id=regime.id,
+                )
             )
         )
     employer_out: ToolOutput | None = None
@@ -532,9 +547,11 @@ def run_check(deps: EligibilityDeps, request: EligibilityRequest, on: date) -> C
     citations, summary_sentences, summary = _cited_summary(
         checked, found.chunks, rules, tool_outputs, on
     )
-    if verdict == "eligible" and regime.exclusivity != "eu_free_movement" and not citations:
-        # Ungrounded eligibility is never returned (rule 2): if the model declined or the
-        # citation gate dropped every sentence, the check cannot justify `eligible`.
+    if regime.exclusivity != "eu_free_movement" and verdict != "needs_review" and not citations:
+        # No uncited legal determination is ever returned (rule 2): if the model declined
+        # or the citation gate dropped every sentence, whatever verdict the deterministic
+        # checks produced (`eligible`, `conditional` or `ineligible`) abstains to
+        # `needs_review` — the same insufficient-evidence discipline as `/ask`.
         verdict = "needs_review"
     response = EligibilityResponse(
         regime=RegimeOut(code=regime.id, label=regime.label, treaty_override=regime.exclusivity),
@@ -570,7 +587,7 @@ def _default_engine() -> EligibilityEngine:
     from rag.rules import RulesTool
     from tools.employer import EmployerLookupTool
     from tools.runtime import PostgresToolCache
-    from tools.salary import SalaryThresholdTool
+    from tools.salary import SalaryThresholdTool, load_salary_thresholds
     from tools.tension import JobTensionTool, PostgresTensionStore
 
     settings = get_settings()
@@ -589,7 +606,9 @@ def _default_engine() -> EligibilityEngine:
         answerer=MistralAnswerer(key),
         fallback_answerer=fallback_answerer,
         rules=RulesTool(engine),
-        salary_tool=SalaryThresholdTool(cache=tool_cache),
+        salary_tool=SalaryThresholdTool(
+            cache=tool_cache, thresholds=load_salary_thresholds(engine)
+        ),
         employer_tool=EmployerLookupTool(cache=tool_cache),
         tension_tool=JobTensionTool(store=PostgresTensionStore(engine), cache=tool_cache),
         local_office=LocalOfficeTool(AnnuaireClient(), cache=PostgresOfficeCache(engine)),
@@ -627,6 +646,11 @@ def _log_entry(brand_id: str, result: CheckResult, latency_ms: int) -> dict[str,
     response_model=EligibilityResponse,
     responses={
         401: {"description": "Missing or invalid `X-API-Key` (`BRAND_API_KEYS` configured)."},
+        403: {
+            "description": (
+                "Brand auth not configured (`BRAND_API_KEYS` unset or empty; fail closed)."
+            )
+        },
         429: {"description": "Daily question limit reached for this brand and IP (`Retry-After`)."},
         503: {
             "description": (

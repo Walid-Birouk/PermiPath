@@ -152,6 +152,9 @@ export interface AskResponse {
   quota?: { limit: number; used: number; remaining: number } | null;
   /** The `query_logs` row id for this answer, so the UI can attach feedback (POST /feedback). */
   query_log_id?: number | null;
+  /** The HMAC token for `query_log_id` that POST /feedback requires with the vote
+   *  (backend `app.feedback`); absent on older backends — turns without it cannot vote. */
+  feedback_token?: string | null;
 }
 
 export interface StarterExample {

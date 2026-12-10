@@ -33,6 +33,9 @@ services:
       # Local-only resilience: fall back to the direct DeepSeek API when the Mistral answerer
       # fails (separate budget; D-033). Not set in render.yaml — production behaviour unchanged.
       FALLBACK_ANSWER_MODEL: "deepseek"
+      # Local-only dev brand for the fail-closed B2B auth (audit H3): matches the frontend's
+      # PERMIPATH_API_KEY default below. Production sets real pairs in render.yaml, never this.
+      BRAND_API_KEYS: ${BRAND_API_KEYS:-dev:dev}
     ports:
       - "8000:8000"
     depends_on:

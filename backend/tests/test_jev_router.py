@@ -33,7 +33,6 @@ def _make_response(
     topic_conf: float = 0.9,
     handoff: float = 0.1,
     personal: float = 0.1,
-    injection: float = 0.05,
     needs_slot_extraction: float = 0.1,
     missing_critical_context: float = 0.1,
     missing_field: str = "none",
@@ -59,7 +58,6 @@ def _make_response(
     resp.nouls = {
         "handoff": MagicMock(noul=handoff),
         "personal": MagicMock(noul=personal),
-        "injection": MagicMock(noul=injection),
         "needs_slot_extraction": MagicMock(noul=needs_slot_extraction),
         "missing_critical_context": MagicMock(noul=missing_critical_context),
     }
@@ -170,7 +168,6 @@ class TestClassifyRouting:
         assert result.topic == "rights"
         assert result.handoff is False
         assert result.personal is False
-        assert result.injection is False
         assert result.confidences["domain"] == pytest.approx(0.95)
 
     def test_handoff_above_threshold(self) -> None:
@@ -366,6 +363,9 @@ class TestNewQuestions:
         assert "needs_slot_extraction" in _QUESTIONS
         assert "missing_critical_context" in _QUESTIONS
         assert "missing_field" in _QUESTIONS
+        # M1: the unconsumed, uncalibrated `injection` Noul is no longer billed —
+        # `guardrails.scope.detect_injection` is the sole injection gate.
+        assert "injection" not in _QUESTIONS
 
 
 class TestDualRegimes:
@@ -381,7 +381,6 @@ class TestDualRegimes:
             topic="rights",
             handoff=False,
             personal=False,
-            injection=False,
             regime_probabilities={"general": 0.95, "algerian_1968": 0.05},
         )
         assert dual_regimes(routing) == ["general"]
@@ -396,7 +395,6 @@ class TestDualRegimes:
             topic="rights",
             handoff=False,
             personal=False,
-            injection=False,
             regime_probabilities={"algerian_1968": 0.55, "eu_eea_swiss": 0.40, "general": 0.05},
         )
         result = dual_regimes(routing)
@@ -412,7 +410,6 @@ class TestDualRegimes:
             topic="rights",
             handoff=False,
             personal=False,
-            injection=False,
             regime_probabilities={"algerian_1968": 0.40, "eu_eea_swiss": 0.30, "general": 0.30},
         )
         result = dual_regimes(routing)
@@ -428,7 +425,6 @@ class TestDualRegimes:
             topic="rights",
             handoff=False,
             personal=False,
-            injection=False,
             regime_probabilities={},
         )
         assert dual_regimes(routing) == ["tunisian_1988"]

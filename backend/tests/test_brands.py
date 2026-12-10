@@ -140,19 +140,45 @@ def test_valid_api_key_passes_and_scopes_the_brand(
     response = client.post("/eligibility/check", json=payload(), headers={"X-API-Key": "k-inrocks"})
     assert response.status_code == 200
     # The rate-limit key is scoped by the brand resolved from the key, not "b2c"/"dev".
-    assert guard.seen == [("testclient", "inrocks")]
+    # TestClient's peer host ("testclient") is not an IP, so client_ip canonicalizes to
+    # "unknown" (candidates are validated, never returned raw).
+    assert guard.seen == [("unknown", "inrocks")]
     assert logs[0]["eval_flags"]["brand_id"] == "inrocks"
 
 
-def test_unset_keys_run_as_dev_brand(logs: list[dict[str, Any]], guard: CaptureGuard) -> None:
-    get_settings.cache_clear()
-    try:
-        client = make_app_client(logs, guard)
-        assert client.post("/eligibility/check", json=payload()).status_code == 200
-        assert guard.seen == [("testclient", "dev")]
-        assert logs[0]["eval_flags"]["brand_id"] == "dev"
-    finally:
-        get_settings.cache_clear()
+def test_unset_keys_fail_closed_before_any_guard_or_engine_call(
+    monkeypatch: pytest.MonkeyPatch, logs: list[dict[str, Any]], guard: CaptureGuard
+) -> None:
+    """Audit H3: an unset/empty BRAND_API_KEYS must never open the paid endpoint with an
+    implicit "dev" brand — the route fails closed with 403 before any guard counter or
+    engine call. (`app.brands.get_settings` is stubbed so a developer's real `.env`
+    BRAND_API_KEYS cannot leak into the test.)"""
+    from types import SimpleNamespace
+
+    monkeypatch.setattr("app.brands.get_settings", lambda: SimpleNamespace(brand_api_keys={}))
+    client = make_app_client(logs, guard)
+    response = client.post("/eligibility/check", json=payload())
+    assert response.status_code == 403
+    assert response.json() == {"detail": "brand_auth_not_configured"}
+    assert guard.seen == [] and logs == []
+
+
+def test_non_ascii_api_key_is_401_not_500(
+    keys_env: None, logs: list[dict[str, Any]], guard: CaptureGuard
+) -> None:
+    """Audit H3: the key comparison happens on BYTES (latin-1 round-trip of the raw header),
+    so a non-ASCII X-API-Key is a plain 401 mismatch, never a TypeError 500. The header is
+    sent as raw latin-1 bytes — what a real client puts on the wire and uvicorn decodes
+    back with latin-1 (Starlette's header decoding)."""
+    client = make_app_client(logs, guard)
+    response = client.post(
+        "/eligibility/check",
+        json=payload(),
+        headers=[(b"x-api-key", "clé-sécrète".encode("latin-1"))],
+    )
+    assert response.status_code == 401
+    assert response.json() == {"detail": "invalid_api_key"}
+    assert guard.seen == []
 
 
 def test_b2c_ask_stays_public_with_keys_configured(
@@ -162,4 +188,4 @@ def test_b2c_ask_stays_public_with_keys_configured(
     # No X-API-Key: the public B2C endpoint still answers and counts as "b2c".
     response = client.post("/ask", json={"question": QUESTION})
     assert response.status_code == 200
-    assert guard.seen == [("testclient", "b2c")]
+    assert guard.seen == [("unknown", "b2c")]

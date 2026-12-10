@@ -13,8 +13,20 @@ from pydantic import ValidationError
 
 from tools.employer import EmployerLookupInput, EmployerLookupTool, EntreprisesClient
 from tools.runtime import CachedExecutor, ToolError, clean_text, safe_url
-from tools.salary import PublicodesClient, SalaryThresholdInput, SalaryThresholdTool
-from tools.tension import JobTensionInput, JobTensionTool, TensionRecord, parse_tension_csv
+from tools.salary import (
+    PublicodesClient,
+    SalaryThresholdInput,
+    SalaryThresholds,
+    SalaryThresholdTool,
+    SourcedThreshold,
+)
+from tools.tension import (
+    TENSION_SOURCE_URL,
+    JobTensionInput,
+    JobTensionTool,
+    TensionRecord,
+    parse_tension_csv,
+)
 
 NOW = datetime(2026, 12, 3, 12, 0, tzinfo=UTC)
 
@@ -58,7 +70,53 @@ def test_cached_executor_caches_and_opens_circuit_breaker() -> None:
     assert executor.run("k1", flaky) == {"ok": True}
 
 
-def test_salary_tool_evaluates_publicodes_and_checks_thresholds() -> None:
+# Test thresholds: obviously fake amounts with Service-Public-style citations, injected
+# exactly like the production loader would inject DB rule rows (AGENTS.md rule 6: test
+# fixtures use obviously fake values, never real legal figures).
+TEST_RECE_SOURCE = "Service-Public F17319 (test fixture)"
+TEST_RECE_URL = "https://www.service-public.fr/test-f17319"
+TEST_TALENT_SOURCE = "Service-Public F16922 (test fixture)"
+TEST_TALENT_URL = "https://www.service-public.fr/test-f16922"
+TEST_BLUE_CARD_SOURCE = "Service-Public F16922 (test fixture)"
+TEST_BLUE_CARD_URL = "https://www.service-public.fr/test-f16922"
+
+
+def _test_thresholds(
+    rece: float = 2846.02,
+    talent: float = 39582.0,
+    blue_card: float = 59373.0,
+) -> SalaryThresholds:
+    return SalaryThresholds(
+        rece_monthly_gross=SourcedThreshold(rece, TEST_RECE_SOURCE, TEST_RECE_URL),
+        talent_annual_gross=SourcedThreshold(talent, TEST_TALENT_SOURCE, TEST_TALENT_URL),
+        blue_card_annual_gross=SourcedThreshold(
+            blue_card, TEST_BLUE_CARD_SOURCE, TEST_BLUE_CARD_URL
+        ),
+    )
+
+
+_DEFAULT = object()
+
+
+def _salary_tool(thresholds: SalaryThresholds | object | None = _DEFAULT) -> SalaryThresholdTool:
+    def handler(_: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(
+            200,
+            json={"evaluate": [{"nodeValue": 1801.8}, {"nodeValue": 2730.5}]},
+        )
+
+    http = httpx2.Client(
+        base_url="https://mon-entreprise.urssaf.fr", transport=httpx2.MockTransport(handler)
+    )
+    resolved = _test_thresholds() if thresholds is _DEFAULT else thresholds
+    return SalaryThresholdTool(
+        client=PublicodesClient(http=http),
+        now_fn=lambda: NOW,
+        thresholds=resolved,  # type: ignore[arg-type]
+    )
+
+
+def test_salary_tool_evaluates_publicodes_and_checks_injected_thresholds() -> None:
     def handler(request: httpx2.Request) -> httpx2.Response:
         assert request.url.path == "/api/v1/evaluate"
         return httpx2.Response(
@@ -74,7 +132,9 @@ def test_salary_tool_evaluates_publicodes_and_checks_thresholds() -> None:
     http = httpx2.Client(
         base_url="https://mon-entreprise.urssaf.fr", transport=httpx2.MockTransport(handler)
     )
-    tool = SalaryThresholdTool(client=PublicodesClient(http=http), now_fn=lambda: NOW)
+    tool = SalaryThresholdTool(
+        client=PublicodesClient(http=http), now_fn=lambda: NOW, thresholds=_test_thresholds()
+    )
     out = tool.execute(SalaryThresholdInput(gross_amount=42000, period="annual"))
     assert out is not None
     assert out.card["monthly_gross_eur"] == 3500.0
@@ -83,27 +143,66 @@ def test_salary_tool_evaluates_publicodes_and_checks_thresholds() -> None:
     assert out.card["thresholds"]["rece_master_exemption"]["meets"] is True
     assert out.card["thresholds"]["talent_salarie_qualifie"]["meets"] is True
     assert out.card["thresholds"]["carte_bleue_europeenne"]["meets"] is False
-    assert len(out.facts) == 3
+    # 2 Publicodes facts (SMIC + net) + 3 permit-threshold facts with rule citations.
+    assert len(out.facts) == 5
 
     with pytest.raises(ValidationError):
         SalaryThresholdInput.model_validate({"gross_amount": 40000, "unknown_field": 1})
+
+
+def test_salary_tool_threshold_facts_cite_the_rule_source_not_publicodes() -> None:
+    """Permit salary threshold ToolFacts must cite the sourced rule (Service-Public fact
+    sheet), never URSSAF/Publicodes (H4: misattributed citation)."""
+    tool = _salary_tool()
+    out = tool.execute(SalaryThresholdInput(gross_amount=42000, period="annual"))
+    assert out is not None
+    for fact in out.facts:
+        if fact.id.startswith("salary:threshold:"):
+            assert "Publicodes" not in fact.source_name
+            assert "URSSAF" not in fact.source_name
+            assert "service-public.fr" in fact.source_url
+    # SMIC and net estimate facts still legitimately cite Publicodes.
+    smic_fact = next(f for f in out.facts if f.id == "salary:smic")
+    assert "Publicodes" in smic_fact.source_name
+
+
+def test_salary_tool_injected_thresholds_override_output_and_verdict() -> None:
+    """Changing a threshold value in the injected rules changes the tool's output and
+    verdict accordingly (acceptance criterion)."""
+    tool_low = _salary_tool(_test_thresholds(talent=50000.0))
+    out_low = tool_low.execute(SalaryThresholdInput(gross_amount=42000, period="annual"))
+    assert out_low is not None
+    assert out_low.card["thresholds"]["talent_salarie_qualifie"]["meets"] is False
+    assert out_low.card["thresholds"]["talent_salarie_qualifie"]["required_annual_eur"] == 50000.0
+
+    tool_high = _salary_tool(_test_thresholds(talent=30000.0))
+    out_high = tool_high.execute(SalaryThresholdInput(gross_amount=42000, period="annual"))
+    assert out_high is not None
+    assert out_high.card["thresholds"]["talent_salarie_qualifie"]["meets"] is True
+    assert out_high.card["thresholds"]["talent_salarie_qualifie"]["required_annual_eur"] == 30000.0
+
+
+def test_salary_tool_fails_closed_when_thresholds_are_missing() -> None:
+    """When no thresholds are injected (rule rows missing from DB), the tool omits every
+    non-SMIC threshold instead of falling back to hardcoded numbers."""
+    tool = _salary_tool(thresholds=None)
+    out = tool.execute(SalaryThresholdInput(gross_amount=42000, period="annual"))
+    assert out is not None
+    thresholds = out.card["thresholds"]
+    assert "smic_salarie" in thresholds
+    assert "rece_master_exemption" not in thresholds
+    assert "talent_salarie_qualifie" not in thresholds
+    assert "carte_bleue_europeenne" not in thresholds
+    # Only SMIC + net facts; no threshold facts.
+    assert len(out.facts) == 2
+    assert all(not f.id.startswith("salary:threshold:") for f in out.facts)
 
 
 def test_salary_tool_thresholds_use_the_exact_annual_amount() -> None:
     """An annual salary just below a threshold must not be rounded up to it: the
     annual -> monthly -> annual round trip drifts by a few cents (59372.96 -> 4947.75
     -> 59373.00) and would flip the boundary verdict."""
-
-    def handler(_: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(
-            200,
-            json={"evaluate": [{"nodeValue": 1801.8}, {"nodeValue": 2730.5}]},
-        )
-
-    http = httpx2.Client(
-        base_url="https://mon-entreprise.urssaf.fr", transport=httpx2.MockTransport(handler)
-    )
-    tool = SalaryThresholdTool(client=PublicodesClient(http=http), now_fn=lambda: NOW)
+    tool = _salary_tool()
 
     just_below = tool.execute(SalaryThresholdInput(gross_amount=59372.96, period="annual"))
     assert just_below is not None
@@ -125,39 +224,16 @@ def test_salary_tool_thresholds_use_the_exact_annual_amount() -> None:
     assert monthly_boundary.card["thresholds"]["carte_bleue_europeenne"]["meets"] is True
 
 
-def test_rece_master_exemption_threshold_matches_the_regulatory_floor() -> None:
-    """The RECE master-exemption floor is the sources/rules.yaml `rece-salary` value
-    (F17319: monthly gross above 2 846,02 €). Boundary: 2 846,01 € fails, 2 846,02 € passes."""
-
-    def handler(_: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(
-            200,
-            json={"evaluate": [{"nodeValue": 1801.8}, {"nodeValue": 2730.5}]},
-        )
-
-    http = httpx2.Client(
-        base_url="https://mon-entreprise.urssaf.fr", transport=httpx2.MockTransport(handler)
-    )
-    tool = SalaryThresholdTool(client=PublicodesClient(http=http), now_fn=lambda: NOW)
+def test_rece_master_exemption_threshold_matches_the_injected_floor() -> None:
+    """The RECE floor comes from the injected rule value. Boundary: 2 846,01 € fails,
+    2 846,02 € passes (test fixture values)."""
+    tool = _salary_tool()
     below = tool.execute(SalaryThresholdInput(gross_amount=2846.01, period="monthly"))
     assert below is not None
     assert below.card["thresholds"]["rece_master_exemption"]["meets"] is False
     at = tool.execute(SalaryThresholdInput(gross_amount=2846.02, period="monthly"))
     assert at is not None
     assert at.card["thresholds"]["rece_master_exemption"]["meets"] is True
-
-
-def _salary_tool() -> SalaryThresholdTool:
-    def handler(_: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(
-            200,
-            json={"evaluate": [{"nodeValue": 1801.8}, {"nodeValue": 2730.5}]},
-        )
-
-    http = httpx2.Client(
-        base_url="https://mon-entreprise.urssaf.fr", transport=httpx2.MockTransport(handler)
-    )
-    return SalaryThresholdTool(client=PublicodesClient(http=http), now_fn=lambda: NOW)
 
 
 @pytest.mark.parametrize("regime_id", ["algerian_1968", "eu_eea_swiss"])
@@ -179,7 +255,7 @@ def test_salary_thresholds_flag_permit_thresholds_not_applicable_per_regime(
     # Gross/net figures are regime-blind; only threshold applicability adapts.
     assert out.card["monthly_gross_eur"] == 3500.0
     assert out.card["estimated_monthly_net_eur"] == 2730.5
-    summary = next(f for f in out.facts if f.id == "salary:thresholds").value
+    summary = out.card["threshold_summary"]
     assert "SMIC=" in summary
     assert "RECE" not in summary
     assert "Talent" not in summary
@@ -197,8 +273,8 @@ def test_salary_thresholds_keep_every_threshold_under_general_and_partial_treaty
     assert out is not None
     thresholds = out.card["thresholds"]
     assert all(entry["applicable"] is True for entry in thresholds.values())
-    summary = next(f for f in out.facts if f.id == "salary:thresholds").value
-    # Byte-for-byte the pre-regime summary: no threshold is dropped under these regimes.
+    summary = out.card["threshold_summary"]
+    # No threshold is dropped under these regimes.
     assert summary == (
         "SMIC=oui, RECE/dispense (2846.02 €/mois)=oui, "
         "Talent (39582 €/an)=oui, Carte bleue UE (59373 €/an)=non"
@@ -224,7 +300,9 @@ def test_salary_tool_degrades_gracefully_on_http_500() -> None:
         base_url="https://mon-entreprise.urssaf.fr",
         transport=httpx2.MockTransport(lambda _: httpx2.Response(500)),
     )
-    tool = SalaryThresholdTool(client=PublicodesClient(http=http), now_fn=lambda: NOW)
+    tool = SalaryThresholdTool(
+        client=PublicodesClient(http=http), now_fn=lambda: NOW, thresholds=_test_thresholds()
+    )
     assert tool.execute(SalaryThresholdInput(gross_amount=3000, period="monthly")) is None
 
 
@@ -540,6 +618,66 @@ def test_tension_tool_and_csv_parser(tmp_path: Path) -> None:
 
     with pytest.raises(ValidationError):
         JobTensionInput(rome_code="NOT_A_ROME")
+
+
+def test_tension_csv_unsafe_source_urls_are_rejected(tmp_path: Path) -> None:
+    """M1: a hostile `source_url` in the tension CSV (`javascript:`, plain http, lookalike
+    host) is stripped by `safe_url` at ingest and never reaches user-visible output."""
+    csv_file = tmp_path / "tension.csv"
+    csv_file.write_text(
+        "region_code,region_name,rome_code,fap_code,job_label,source_url\n"
+        "11,Île-de-France,M1805,M2Z90,Développeur,javascript:alert(document.domain)\n"
+        "84,Auvergne-Rhône-Alpes,I1401,M1Z81,Cuisinier,http://evil.example.com/phish\n"
+        "69,AURA,K0000,K1,Couvreur,https://legifrance.gouv.fr.evil.com/x\n",
+        encoding="utf-8",
+    )
+    records = parse_tension_csv(csv_file)
+    assert len(records) == 3
+    assert all(r.source_url == TENSION_SOURCE_URL for r in records)
+
+
+def test_tension_tool_strips_unsafe_record_source_url() -> None:
+    """M1: even a hostile URL already in the store (legacy row) is sanitized at exposure:
+    `card["source_url"]`, `facts[].source_url` and `output.source_url` stay official."""
+    hostile = TensionRecord(
+        region_code="11",
+        region_name="Île-de-France",
+        rome_code="M1805",
+        fap_code="M2Z90",
+        job_label="Développeur",
+        arrete_nor="TSSD2508346A",
+        arrete_date=date(2025, 5, 21),
+        source_url="javascript:alert(1)",
+    )
+
+    class HostileStore:
+        def find(self, rome_code: str, region_code: str | None = None) -> list[TensionRecord]:
+            return [hostile]
+
+        def find_by_region(self, region_code: str) -> list[TensionRecord]:
+            return [hostile]
+
+        def search_by_label(
+            self, query: str, region_code: str | None = None, limit: int = 25
+        ) -> list[TensionRecord]:
+            return [hostile]
+
+        def closest_by_label(
+            self, query: str, region_code: str | None = None, limit: int = 5
+        ) -> list[TensionRecord]:
+            return []
+
+    tool = JobTensionTool(store=HostileStore(), now_fn=lambda: NOW)
+    for params in (
+        JobTensionInput(rome_code="M1805"),
+        JobTensionInput(mode="search_job", job_query="développeur"),
+        JobTensionInput(mode="list_region", region_code="11"),
+    ):
+        out = tool.execute(params)
+        assert out is not None
+        assert out.source_url == TENSION_SOURCE_URL
+        assert out.card["source_url"] == TENSION_SOURCE_URL
+        assert all(f.source_url == TENSION_SOURCE_URL for f in out.facts)
 
 
 def test_tension_tool_search_job_and_list_region_modes() -> None:

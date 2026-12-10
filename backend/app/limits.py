@@ -2,11 +2,19 @@
 monthly spend cap, with aggregate-only daily analytics.
 
 Two tiers per UTC day: anonymous visitors get `daily_limit` questions, logged-in accounts
-`account_limit`. The visitor key is `HMAC(daily_key, client IP)` with
-`daily_key = HMAC(secret, day)`; an account is keyed the same way as
+`account_limit` — but the account tier also answers to the per-IP visitor ceiling
+(`daily_limit`), so N signups from one IP cannot multiply the quota against the global
+monthly spend cap (audit H2). The visitor key is `HMAC(daily_key, canonical client IP)`
+with `daily_key = HMAC(secret, day)`; an account is keyed the same way as
 `HMAC(daily_key, "{brand}:user:{id}")` — day-salted per account, stable within the day,
-never linkable to an IP or across days. The raw IP and any user text are never stored;
-counters of past days are deleted on every write (AGENTS.md, rule 5).
+never linkable to an IP or across days. `canonical_ip` (audit H2) collapses IPv4-mapped
+IPv6 to IPv4 and any other IPv6 to its /64 prefix, so address rotation inside a /64 cannot
+multiply an anonymous tier. The raw IP and any user text are never stored; counters of past
+days are deleted on every write (AGENTS.md, rule 5).
+
+`POST /feedback` (audit H1) is throttled separately: `admit_feedback` counts the visitor in
+its OWN counter namespace (`brand="feedback"`) at `daily_limit` per day, with no spend-cap
+check (a vote is free) and no analytics bump.
 
 Spend: tokens of the current month in `query_logs` (prompt, completion and query-embedding
 tokens) times the configured list prices. Prices are in USD and counted 1:1 as EUR, which
@@ -20,8 +28,10 @@ visitor's first question of the day, `questions` on `ok`, `refused` on `rate_lim
 
 import hashlib
 import hmac
+import ipaddress
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from ipaddress import IPv6Address
 from typing import Literal, Protocol
 
 from sqlalchemy import Engine, Integer, cast, delete, func, select
@@ -88,6 +98,19 @@ class Guard(Protocol):
     ) -> Admission: ...
 
 
+class FeedbackGuard(Protocol):
+    """`POST /feedback` admission (audit H1): a cheaper, separate throttle so a flood of
+    votes can neither write poison thumbs nor eat into the question quotas."""
+
+    def admit_feedback(
+        self,
+        client_ip: str,
+        now: datetime | None = None,
+        *,
+        brand: str = "feedback",
+    ) -> Admission: ...
+
+
 @dataclass(frozen=True)
 class QuotaSnapshot:
     """Read-only view of one caller's daily counter (`GET /quota`): `peek` never writes it."""
@@ -119,10 +142,31 @@ def daily_key(secret: bytes, day: date) -> bytes:
     return hmac.new(secret, day.isoformat().encode(), hashlib.sha256).digest()
 
 
+def canonical_ip(value: str) -> str:
+    """The canonical form of a client-IP candidate, or `"unknown"` when it is not an IP.
+
+    IPv4 passes through. An IPv4-mapped IPv6 address (`::ffff:1.2.3.4`) is collapsed to
+    its mapped IPv4 so v4-mapped and plain-v4 callers share one identity. Any other IPv6
+    address is reduced to its /64 network address, so rotating inside the customer-side
+    /64 (the standard IPv6 allocation) cannot multiply an anonymous tier (audit H2).
+    Anything unparseable canonicalizes to `"unknown"` — never a free-form string reaching
+    the hash keys."""
+    try:
+        ip = ipaddress.ip_address(value.strip())
+    except ValueError:
+        return "unknown"
+    if isinstance(ip, IPv6Address):
+        if ip.ipv4_mapped is not None:
+            return str(ip.ipv4_mapped)
+        return str(ipaddress.ip_network(f"{ip}/64", strict=False).network_address)
+    return str(ip)
+
+
 def visitor_hash(client_ip: str, day: date, secret: bytes, brand: str = "b2c") -> str:
-    """`brand` scopes the counter so B2B and B2C traffic never collide (D-030); only the
-    HMAC is stored, never the brand id, the IP or the pair."""
-    message = f"{brand}:{client_ip}".encode()
+    """`brand` scopes the counter so B2B and B2C traffic never collide (D-030); the IP is
+    canonicalized first (`canonical_ip`), so IPv6 rotation inside a /64 shares one counter
+    (audit H2). Only the HMAC is stored, never the brand id, the IP or the pair."""
+    message = f"{brand}:{canonical_ip(client_ip)}".encode()
     return hmac.new(daily_key(secret, day), message, hashlib.sha256).hexdigest()
 
 
@@ -138,6 +182,19 @@ def account_hash(user_id: str, day: date, secret: bytes, brand: str = "b2c") -> 
 
 def month_start(now: datetime) -> datetime:
     return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+
+
+def resolve_outcome(
+    account_count: int, account_limit: int, ip_count: int, ip_limit: int
+) -> Outcome:
+    """The pure admission decision, extracted so it is unit-testable without a database:
+    `ok` only when the account counter is within `account_limit` AND the per-IP visitor
+    counter is within `ip_limit`. The account tier answers to BOTH ceilings (audit H2: N
+    signups from one IP must not multiply the quota); the anonymous tier passes its single
+    visitor counter as both arguments."""
+    if account_count > account_limit or ip_count > ip_limit:
+        return "rate_limited"
+    return "ok"
 
 
 def seconds_to_next_day(now: datetime) -> int:
@@ -194,30 +251,28 @@ class DatabaseGuard:
     ) -> Admission:
         now = now or datetime.now(UTC)
         today = now.date()
+        limit = self.account_limit if user_id is not None else self.daily_limit
         with Session(self.engine) as session, session.begin():
-            if user_id is None:
-                visitor = visitor_hash(client_ip, today, self.secret, brand)
-                limit = self.daily_limit
-            else:
-                # Day-salted per account, like the IP keys (rule 5): stable within the
-                # day, never linkable to an IP or across days.
-                visitor = account_hash(user_id, today, self.secret, brand)
-                limit = self.account_limit
             if month_spend(session, now, self.prices) >= self.monthly_cap:
                 # Refused before the visitor counter: count the refusal only.
                 _bump_analytics(session, today, refused=1)
                 return Admission("spend_cap", seconds_to_next_month(now), limit=limit, used=0)
             session.execute(delete(UsageCounter).where(UsageCounter.day < today))
-            count = session.execute(
-                insert(UsageCounter)
-                .values(day=today, visitor=visitor, questions=1)
-                .on_conflict_do_update(
-                    index_elements=[UsageCounter.day, UsageCounter.visitor],
-                    set_={"questions": UsageCounter.questions + 1},
+            # The per-IP visitor counter always applies (audit H2): for the anonymous tier
+            # it IS the quota; for an account it is a second ceiling, so N signups from
+            # one IP cannot multiply the quota against the global monthly spend cap.
+            ip_count = _upsert_counter(
+                session, today, visitor_hash(client_ip, today, self.secret, brand)
+            )
+            if user_id is None:
+                count = ip_count
+            else:
+                # Day-salted per account, like the IP keys (rule 5): stable within the
+                # day, never linkable to an IP or across days.
+                count = _upsert_counter(
+                    session, today, account_hash(user_id, today, self.secret, brand)
                 )
-                .returning(UsageCounter.questions)
-            ).scalar_one()
-            outcome: Outcome = "ok" if count <= limit else "rate_limited"
+            outcome = resolve_outcome(count, limit, ip_count, self.daily_limit)
             _bump_analytics(
                 session,
                 today,
@@ -227,6 +282,30 @@ class DatabaseGuard:
             )
         retry = seconds_to_next_day(now) if outcome == "rate_limited" else 0
         return Admission(outcome, retry, limit=limit, used=count)
+
+    def admit_feedback(
+        self,
+        client_ip: str,
+        now: datetime | None = None,
+        *,
+        brand: str = "feedback",
+    ) -> Admission:
+        """Feedback throttle (audit H1): the visitor counter in a SEPARATE namespace
+        (`brand="feedback"`, so votes never eat into the question quotas), limited at
+        `daily_limit` per day. No spend-cap check (a vote is free) and no analytics bump
+        (a vote is not a question)."""
+        now = now or datetime.now(UTC)
+        today = now.date()
+        with Session(self.engine) as session, session.begin():
+            session.execute(delete(UsageCounter).where(UsageCounter.day < today))
+            count = _upsert_counter(
+                session, today, visitor_hash(client_ip, today, self.secret, brand)
+            )
+        if count > self.daily_limit:
+            return Admission(
+                "rate_limited", seconds_to_next_day(now), limit=self.daily_limit, used=count
+            )
+        return Admission("ok", 0, limit=self.daily_limit, used=count)
 
     def peek(
         self,
@@ -257,6 +336,22 @@ class DatabaseGuard:
                 )
             ).scalar_one_or_none()
         return QuotaSnapshot(limit=limit, used=int(used or 0), tier=tier)
+
+
+def _upsert_counter(session: Session, day: date, visitor: str) -> int:
+    """Increment (or create) one visitor counter and return the new count. The atomic
+    upsert makes the counter race-free under concurrent requests."""
+    return int(
+        session.execute(
+            insert(UsageCounter)
+            .values(day=day, visitor=visitor, questions=1)
+            .on_conflict_do_update(
+                index_elements=[UsageCounter.day, UsageCounter.visitor],
+                set_={"questions": UsageCounter.questions + 1},
+            )
+            .returning(UsageCounter.questions)
+        ).scalar_one()
+    )
 
 
 def _bump_analytics(
