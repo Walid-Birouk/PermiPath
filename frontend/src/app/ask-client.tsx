@@ -715,10 +715,14 @@ export function AskClient({ statusSlot }: AskClientProps) {
   }
 
   /** Thumbs feedback on a turn's logged query (POST /feedback, optimistic — the first
-   *  vote wins server-side; the local state records it for this visit). */
+   *  vote wins server-side; the local state records it for this visit). The backend
+   *  requires the per-row HMAC `feedback_token` from the /ask response; a turn without
+   *  one (e.g. persisted before the token existed) cannot vote, so we skip the request
+   *  instead of sending a guaranteed 401. */
   function handleFeedback(turn: ThreadTurn, value: "up" | "down") {
     const queryLogId = turn.response?.query_log_id;
-    if (!queryLogId || turn.feedback) return;
+    const feedbackToken = turn.response?.feedback_token;
+    if (!queryLogId || !feedbackToken || turn.feedback) return;
     setThreads((prev) =>
       prev.map((th) => ({
         ...th,
@@ -728,7 +732,11 @@ export function AskClient({ statusSlot }: AskClientProps) {
     fetch("/api/feedback", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ query_log_id: queryLogId, feedback: value }),
+      body: JSON.stringify({
+        query_log_id: queryLogId,
+        feedback: value,
+        feedback_token: feedbackToken,
+      }),
     }).catch(() => {
       // Non-fatal: the vote stays local for this visit.
     });

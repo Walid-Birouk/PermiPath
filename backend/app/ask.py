@@ -307,7 +307,7 @@ def make_agent(
     from rag.tracing import TracedEmbedder, text
     from tools.employer import EmployerLookupTool
     from tools.runtime import PostgresToolCache
-    from tools.salary import SalaryThresholdTool
+    from tools.salary import SalaryThresholdTool, load_salary_thresholds
     from tools.tension import JobTensionTool, PostgresTensionStore
 
     tracing = tracing or OFF
@@ -341,7 +341,9 @@ def make_agent(
                 if enabled_topics is not None
                 else frozenset(settings.enabled_topics)
             ),
-            salary_tool=SalaryThresholdTool(cache=tool_cache),
+            salary_tool=SalaryThresholdTool(
+                cache=tool_cache, thresholds=load_salary_thresholds(engine)
+            ),
             employer_tool=EmployerLookupTool(cache=tool_cache),
             tension_tool=JobTensionTool(store=PostgresTensionStore(engine), cache=tool_cache),
             extractor=MistralIntentExtractor(key, model=settings.extractor_model),

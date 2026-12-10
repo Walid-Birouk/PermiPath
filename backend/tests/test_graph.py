@@ -1788,7 +1788,6 @@ def _jev(
     handoff: bool = False,
     handoff_noul: float | None = None,
     personal: bool = False,
-    injection: bool = False,
     regime_probabilities: dict[str, float] | None = None,
     needs_slot_extraction: float = 0.1,
     missing_critical_context: float = 0.1,
@@ -1810,7 +1809,6 @@ def _jev(
         topic=topic,  # type: ignore[arg-type]
         handoff=handoff,
         personal=personal,
-        injection=injection,
         regime_probabilities=regime_probabilities,
         needs_slot_extraction=needs_slot_extraction,
         missing_critical_context=missing_critical_context,

@@ -874,8 +874,10 @@ export function TurnCard({
                     {showAllSources ? t.hideSources : t.showAllSources(res.sources.length)}
                   </button>
                 )}
-                {/* Thumbs feedback on the logged query (POST /feedback) — first vote wins */}
-                {onFeedback && res.query_log_id != null && (
+                {/* Thumbs feedback on the logged query (POST /feedback) — first vote wins.
+                    Needs both the row id and its HMAC token; turns persisted before the
+                    token existed (or answers with logging disabled) stay unvoteable. */}
+                {onFeedback && res.query_log_id != null && res.feedback_token != null && (
                   <FeedbackButton
                     turn={turn}
                     disabled={disabled}

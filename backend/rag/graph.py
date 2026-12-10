@@ -40,7 +40,7 @@ from app.locations import (
 from guardrails import texts
 from guardrails.nationality import detect_nationality, detect_regime, detect_unindexed_iso
 from guardrails.pii import scrub_pii
-from guardrails.scope import ScopeDecision, classify
+from guardrails.scope import ScopeDecision, classify, detect_history_injection
 from ingestion.annuaire.client import LocalOffice
 from rag.abstain import abstain_reason
 from rag.answer import MISSING_CONTEXT_KEYS, Answerer, DraftAnswer
@@ -655,6 +655,12 @@ def build_graph(deps: Deps) -> Any:
             "classify-scope", "guardrail", input=text(tracer, scrubbed.text)
         ) as obs:
             scope = classify(scrubbed.text, enabled_topics=deps.enabled_topics)
+            # H6: screen every client-supplied history turn (question AND answer) before the
+            # graph may proceed to extract/answer. A history-borne injection takes the same
+            # refusal path as a question-borne one; scope.py stays the source of truth.
+            history_injection = detect_history_injection(clean_history)
+            if history_injection is not None:
+                scope = ScopeDecision("out_of_scope", "prompt_injection", scope.personal)
             # Jev routing: refine handoff only when scope.py already flagged it as handoff
             # via refusal_appeal (regex) and Jev disagrees, or when Jev detects an active
             # personal refusal that regex missed. scope.py remains the source of truth for
@@ -698,6 +704,7 @@ def build_graph(deps: Deps) -> Any:
                     "lang_detected": lang_detected,
                     "pii_redacted": list(scrubbed.redacted),
                     "history_turns": len(clean_history),
+                    "history_injection": history_injection.category if history_injection else None,
                     "jev_domain": jev.domain if jev else None,
                     "jev_regime": jev.regime if jev else None,
                     "jev_topic": jev.topic if jev else None,

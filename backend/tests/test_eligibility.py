@@ -12,6 +12,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
 from typing import Any
 
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
 
@@ -32,10 +33,17 @@ from guardrails import texts
 from ingestion.annuaire.client import AnnuaireClient, Commune, LocalOffice
 from rag.answer import DraftAnswer
 from rag.citations import AnswerSentence
+from rag.graph import SalaryToolProto
 from rag.precedence import get_regime
 from tests.test_graph import AGREEMENT, SHEET, SHEET_2, FakeAnswerer, FakeRetriever
 from tools.runtime import ToolFact, ToolOutput
-from tools.salary import SalaryThresholdInput
+from tools.salary import (
+    PublicodesClient,
+    SalaryThresholdInput,
+    SalaryThresholds,
+    SalaryThresholdTool,
+    SourcedThreshold,
+)
 from tools.tension import TENSION_SOURCE_NAME, TENSION_SOURCE_URL
 
 TODAY_ISO = datetime.now(UTC).date().isoformat()
@@ -262,7 +270,7 @@ class CaptureGuard:
 def make_deps(
     draft: DraftAnswer | None = None,
     chunks: list[Any] | None = None,
-    salary: FakeSalaryTool | None = None,
+    salary: SalaryToolProto | None = None,
     tension: FakeTensionTool | None = None,
     employer: FakeEmployerTool | None = None,
     office: FakeOfficeLookup | None = None,
@@ -316,9 +324,9 @@ def guard() -> CaptureGuard:
 
 @pytest.fixture(autouse=True)
 def _brand_keys(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Brand auth fails closed (audit H3), so the route tests run with a configured "dev"
-    brand key instead of the removed unset-keys fallback. The brand id stays "dev", keeping
-    the guard/log assertions unchanged."""
+    """Brand auth fails closed (audit H3), so the route tests run as a configured "dev"
+    brand key instead of the removed unset-keys "dev" fallback. The brand id stays "dev",
+    keeping the guard/log assertions unchanged."""
     monkeypatch.setenv("BRAND_API_KEYS", "dev:k-dev")
     get_settings.cache_clear()
     yield
@@ -862,9 +870,9 @@ def test_guardrails_refuse_before_any_engine_call(
     assert response.json() == {"detail": outcome}
     assert response.headers["retry-after"] == "3600"
     assert logs == []  # the engine did not run
-    # BRAND_API_KEYS configured with a "dev" brand (fail-closed auth, audit H3): the request
-    # runs as the "dev" brand, never B2C. TestClient's peer host is not an IP address, so the
-    # caller identity canonicalizes to "unknown" (audit H2).
+    # BRAND_API_KEYS configured with a "dev" brand (fail-closed auth, audit H3): the
+    # request runs as the "dev" brand, never B2C. TestClient's peer host is not an IP,
+    # so the caller identity is the canonical "unknown".
     assert refused.seen == [("unknown", "dev")]
 
 
@@ -1028,3 +1036,122 @@ def test_country_without_agreement_gets_no_caveat(client: TestClient) -> None:
     body = client.post("/eligibility/check", json=payload()).json()
     assert body["verdict"] == "eligible"
     assert body["caveats"] == []
+
+
+# -------------------------------------------------------------------------------------------
+# Regime propagation, citation/abstain discipline, EU check consistency (H5, M2)
+# -------------------------------------------------------------------------------------------
+
+
+def test_salary_tool_receives_the_resolved_regime_id(client: TestClient) -> None:
+    """The resolved regime id reaches the salary tool, so threshold applicability is
+    computed against the governing regime instead of always defaulting to `general`."""
+    salary = FakeSalaryTool()
+    swap_engine(client, make_deps(salary=salary))
+    client.post("/eligibility/check", json=payload(nationality="DZ"))
+    assert salary.seen[0].regime_id == "algerian_1968"
+    client.post("/eligibility/check", json=payload(nationality="US"))
+    assert salary.seen[1].regime_id == "general"
+    client.post("/eligibility/check", json=payload(nationality="DE"))
+    assert salary.seen[2].regime_id == "eu_eea_swiss"
+
+
+def test_dz_ceseda_only_thresholds_are_not_applicable(client: TestClient) -> None:
+    """An Algerian national under the 1968 Franco-Algerian agreement (complete exclusivity)
+    never receives CESEDA-only salary thresholds marked `applicable: true`: the tool
+    resolves `algerian_1968` from the propagated regime id and flags talent / Blue Card /
+    RECE as not applicable; only the SMIC floor applies."""
+
+    def handler(_: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(
+            200,
+            json={"evaluate": [{"nodeValue": 1801.8}, {"nodeValue": 2730.5}]},
+        )
+
+    http = httpx2.Client(
+        base_url="https://mon-entreprise.urssaf.fr", transport=httpx2.MockTransport(handler)
+    )
+    # Obviously fake sourced thresholds (AGENTS.md, rule 6), as the rules table would load them.
+    thresholds = SalaryThresholds(
+        rece_monthly_gross=SourcedThreshold(
+            2846.02, "Fiche fictive RECE", "https://example.test/rece"
+        ),
+        talent_annual_gross=SourcedThreshold(
+            39582.0, "Fiche fictive talent", "https://example.test/talent"
+        ),
+        blue_card_annual_gross=SourcedThreshold(
+            59373.0, "Fiche fictive carte bleue", "https://example.test/blue-card"
+        ),
+    )
+    real_tool = SalaryThresholdTool(client=PublicodesClient(http=http), thresholds=thresholds)
+    swap_engine(client, make_deps(salary=real_tool))
+    body = client.post(
+        "/eligibility/check", json=payload(nationality="DZ", gross_salary_annual=80000.0)
+    ).json()
+    salary = next(c for c in body["checks"] if c["name"] == "salary")
+    thresholds = salary["data"]["thresholds"]
+    assert thresholds["smic_salarie"]["applicable"] is True
+    for key in ("rece_master_exemption", "talent_salarie_qualifie", "carte_bleue_europeenne"):
+        assert thresholds[key]["applicable"] is False, key
+
+
+def test_ungrounded_ineligible_verdict_abstains(client: TestClient) -> None:
+    """A below-SMIC offer would deterministically be `ineligible`, but with no supporting
+    citation (model declined, no fallback) the check abstains to `needs_review` instead of
+    shipping an uncited legal determination (rule 2)."""
+    swap_engine(
+        client,
+        make_deps(
+            salary=FakeSalaryTool(meets_smic=False),
+            draft=DraftAnswer(declined=True, sentences=[]),
+        ),
+    )
+    body = client.post("/eligibility/check", json=payload()).json()
+    assert body["citations"] == []
+    salary = next(c for c in body["checks"] if c["name"] == "salary")
+    assert salary["status"] == "fail"  # the check still reports the failed SMIC floor
+    assert body["verdict"] == "needs_review"
+
+
+def test_ungrounded_conditional_verdict_abstains(client: TestClient) -> None:
+    """Same abstain discipline for `conditional`: no grounded sentence, no verdict."""
+    swap_engine(
+        client,
+        make_deps(
+            tension=FakeTensionTool(in_tension=False),
+            draft=DraftAnswer(declined=True, sentences=[]),
+        ),
+    )
+    body = client.post("/eligibility/check", json=payload()).json()
+    assert body["citations"] == []
+    assert body["verdict"] == "needs_review"
+
+
+def test_eu_below_smic_is_ineligible_never_eligible_with_fail(client: TestClient) -> None:
+    """EU free movement needs no permit, but the SMIC floor still applies: the verdict
+    path evaluates the applicable checks first and can never return `eligible` alongside
+    a `fail` check."""
+    swap_engine(client, make_deps(salary=FakeSalaryTool(meets_smic=False)))
+    body = client.post("/eligibility/check", json=payload(nationality="DE")).json()
+    assert body["regime"]["code"] == "eu_eea_swiss"
+    salary = next(c for c in body["checks"] if c["name"] == "salary")
+    assert salary["status"] == "fail"
+    assert body["verdict"] == "ineligible"
+
+
+def test_eu_inactive_employer_is_ineligible_never_eligible_with_fail(client: TestClient) -> None:
+    swap_engine(client, make_deps(employer=FakeEmployerTool(is_active=False)))
+    body = client.post(
+        "/eligibility/check", json=payload(nationality="DE", employer_siren="123456789")
+    ).json()
+    employer = next(c for c in body["checks"] if c["name"] == "employer")
+    assert employer["status"] == "fail"
+    assert body["verdict"] == "ineligible"
+
+
+def test_eu_passing_checks_stay_eligible(client: TestClient) -> None:
+    """The EU path is unchanged when no check fails: free movement remains `eligible`."""
+    body = client.post("/eligibility/check", json=payload(nationality="DE")).json()
+    assert body["verdict"] == "eligible"
+    assert body["recommended_permit"] is None
+    assert all(c["status"] != "fail" for c in body["checks"])

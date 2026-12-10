@@ -2,9 +2,11 @@
 
 Calls the zero-auth URSSAF Publicodes REST API (`POST https://mon-entreprise.urssaf.fr/api/v1/evaluate`)
 to retrieve the live statutory SMIC and compute exact gross-to-net salary, then compares the offer
-deterministically against verified residence-permit salary thresholds.
+deterministically against residence-permit salary thresholds loaded from the sourced `rules`
+table (no hardcoded figures; AGENTS.md rule 6).
 """
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -12,7 +14,10 @@ from typing import Any, Literal
 
 import httpx2
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import Engine, select
+from sqlalchemy.orm import Session
 
+from db.models import Rule
 from rag.precedence import RegimeSpec, get_regime
 from tools.runtime import (
     DEFAULT_TIMEOUT_S,
@@ -28,11 +33,12 @@ PUBLICODES_SOURCE_NAME = "URSSAF Mon-Entreprise (Publicodes)"
 PUBLICODES_SOURCE_URL = "https://mon-entreprise.urssaf.fr/simulateurs/salaire-brut-net"
 SALARY_CACHE_TTL = timedelta(hours=24)
 
-# Verified regulatory floors (sources/rules.yaml & F16922 / F17319); callers may inject live DB
-# rules overrides at construction time.
-DEFAULT_RECE_MONTHLY_GROSS = 2846.02
-DEFAULT_TALENT_ANNUAL_GROSS = 39582.0
-DEFAULT_BLUE_CARD_ANNUAL_GROSS = 59373.0
+# Rule ids in `sources/rules.yaml` that carry the sourced permit salary thresholds.
+RECE_SALARY_RULE_ID = "rece-salary"
+TALENT_SALARY_RULE_ID = "talent-salary"
+BLUE_CARD_SALARY_RULE_ID = "blue-card-salary"
+
+_EURO_AMOUNT = re.compile(r"([\d\s\u00a0\u202f]+(?:[.,]\d+)?)\s*€")
 
 # Data-driven applicability (`sources/regimes.yaml`): a threshold tied to a CESEDA permit the
 # regime's agreement does not provide is not applicable (e.g. RECE or passeport talent for an
@@ -51,6 +57,74 @@ def _is_threshold_applicable(key: str, regime: RegimeSpec) -> bool:
         return False
     permits = _THRESHOLD_PERMITS.get(key, ())
     return not any(p in regime.non_applicable_permits for p in permits)
+
+
+@dataclass(frozen=True)
+class SourcedThreshold:
+    """A salary threshold amount plus the citation of the sourced rule that carries it."""
+
+    amount: float
+    source_name: str
+    source_url: str
+
+
+@dataclass(frozen=True)
+class SalaryThresholds:
+    """The three permit salary thresholds injected from the sourced `rules` table.
+
+    A `None` field means the rule row was missing from the DB: the tool fails closed and
+    omits that threshold from its output instead of falling back to a hardcoded number.
+    """
+
+    rece_monthly_gross: SourcedThreshold | None = None
+    talent_annual_gross: SourcedThreshold | None = None
+    blue_card_annual_gross: SourcedThreshold | None = None
+
+
+def _parse_euro_amount(value: str) -> float | None:
+    """Extract the euro-denominated figure from a rule `value` string (e.g. `2 846,02 €`)."""
+    match = _EURO_AMOUNT.search(value)
+    if match is None:
+        return None
+    raw = match.group(1).replace("\u00a0", "").replace("\u202f", "").replace(" ", "")
+    raw = raw.replace(",", ".")
+    try:
+        return float(raw)
+    except ValueError:
+        return None
+
+
+def load_salary_thresholds(engine: Engine) -> SalaryThresholds | None:
+    """Load the three permit salary thresholds from the verified `rules` table.
+
+    Returns `None` when none of the three rule rows are present (fail closed: the tool
+    will omit every non-SMIC threshold). Individual missing rows become `None` fields.
+    """
+    rule_ids = (RECE_SALARY_RULE_ID, TALENT_SALARY_RULE_ID, BLUE_CARD_SALARY_RULE_ID)
+    with Session(engine) as session:
+        rows = list(
+            session.execute(
+                select(Rule).where(Rule.id.in_(rule_ids), Rule.verified_at.is_not(None))
+            ).scalars()
+        )
+    by_id = {r.id: r for r in rows}
+    if not by_id:
+        return None
+
+    def _sourced(rule_id: str) -> SourcedThreshold | None:
+        row = by_id.get(rule_id)
+        if row is None:
+            return None
+        amount = _parse_euro_amount(row.value)
+        if amount is None:
+            return None
+        return SourcedThreshold(amount=amount, source_name=row.source_title, source_url=row.url)
+
+    return SalaryThresholds(
+        rece_monthly_gross=_sourced(RECE_SALARY_RULE_ID),
+        talent_annual_gross=_sourced(TALENT_SALARY_RULE_ID),
+        blue_card_annual_gross=_sourced(BLUE_CARD_SALARY_RULE_ID),
+    )
 
 
 class SalaryThresholdInput(BaseModel):
@@ -120,14 +194,17 @@ def _extract_number(entry: Any) -> float | None:
 
 @dataclass
 class SalaryThresholdTool:
-    """Cached, circuit-broken deterministic salary & permit-threshold checker."""
+    """Cached, circuit-broken deterministic salary & permit-threshold checker.
+
+    Permit thresholds come from `thresholds` (loaded from the sourced `rules` table); when a
+    threshold is `None` the corresponding check is omitted from the card and facts (fail
+    closed). SMIC and net estimates always come from the live Publicodes API.
+    """
 
     client: PublicodesClient = field(default_factory=PublicodesClient)
     cache: ToolCacheStore | None = None
     ttl: timedelta = SALARY_CACHE_TTL
-    rece_monthly_gross: float = DEFAULT_RECE_MONTHLY_GROSS
-    talent_annual_gross: float = DEFAULT_TALENT_ANNUAL_GROSS
-    blue_card_annual_gross: float = DEFAULT_BLUE_CARD_ANNUAL_GROSS
+    thresholds: SalaryThresholds | None = None
     now_fn: Callable[[], datetime] = lambda: datetime.now(UTC)
     monotonic_fn: Callable[[], float] = lambda: __import__("time").monotonic()
     _executor: CachedExecutor = field(init=False)
@@ -169,10 +246,40 @@ class SalaryThresholdTool:
         net_monthly = float(data["estimated_monthly_net_eur"])
         fetched_at = str(data["fetched_at"])
         regime = get_regime(params.regime_id)
+        t = self.thresholds
         meets_smic = monthly_gross >= smic_monthly
-        meets_rece = monthly_gross >= self.rece_monthly_gross
-        meets_talent = annual_gross >= self.talent_annual_gross
-        meets_blue_card = annual_gross >= self.blue_card_annual_gross
+        rece = t.rece_monthly_gross if t is not None else None
+        talent = t.talent_annual_gross if t is not None else None
+        blue_card = t.blue_card_annual_gross if t is not None else None
+        meets_rece = rece is not None and monthly_gross >= rece.amount
+        meets_talent = talent is not None and annual_gross >= talent.amount
+        meets_blue_card = blue_card is not None and annual_gross >= blue_card.amount
+
+        thresholds_card: dict[str, Any] = {
+            "smic_salarie": {
+                "required_monthly_eur": smic_monthly,
+                "meets": meets_smic,
+                "applicable": _is_threshold_applicable("smic_salarie", regime),
+            },
+        }
+        if rece is not None:
+            thresholds_card["rece_master_exemption"] = {
+                "required_monthly_eur": rece.amount,
+                "meets": meets_rece,
+                "applicable": _is_threshold_applicable("rece_master_exemption", regime),
+            }
+        if talent is not None:
+            thresholds_card["talent_salarie_qualifie"] = {
+                "required_annual_eur": talent.amount,
+                "meets": meets_talent,
+                "applicable": _is_threshold_applicable("talent_salarie_qualifie", regime),
+            }
+        if blue_card is not None:
+            thresholds_card["carte_bleue_europeenne"] = {
+                "required_annual_eur": blue_card.amount,
+                "meets": meets_blue_card,
+                "applicable": _is_threshold_applicable("carte_bleue_europeenne", regime),
+            }
 
         card: dict[str, Any] = {
             "tool": "compute_salary_thresholds",
@@ -181,28 +288,7 @@ class SalaryThresholdTool:
             "estimated_monthly_net_eur": net_monthly,
             "smic_monthly_gross_eur": smic_monthly,
             "cadre": params.cadre,
-            "thresholds": {
-                "smic_salarie": {
-                    "required_monthly_eur": smic_monthly,
-                    "meets": meets_smic,
-                    "applicable": _is_threshold_applicable("smic_salarie", regime),
-                },
-                "rece_master_exemption": {
-                    "required_monthly_eur": self.rece_monthly_gross,
-                    "meets": meets_rece,
-                    "applicable": _is_threshold_applicable("rece_master_exemption", regime),
-                },
-                "talent_salarie_qualifie": {
-                    "required_annual_eur": self.talent_annual_gross,
-                    "meets": meets_talent,
-                    "applicable": _is_threshold_applicable("talent_salarie_qualifie", regime),
-                },
-                "carte_bleue_europeenne": {
-                    "required_annual_eur": self.blue_card_annual_gross,
-                    "meets": meets_blue_card,
-                    "applicable": _is_threshold_applicable("carte_bleue_europeenne", regime),
-                },
-            },
+            "thresholds": thresholds_card,
             "source_name": PUBLICODES_SOURCE_NAME,
             "source_url": PUBLICODES_SOURCE_URL,
             "fetched_at": fetched_at,
@@ -212,16 +298,16 @@ class SalaryThresholdTool:
             return "oui" if ok else "non"
 
         parts = [f"SMIC={_yn(meets_smic)}"]
-        if _is_threshold_applicable("rece_master_exemption", regime):
-            parts.append(f"RECE/dispense ({self.rece_monthly_gross:.2f} €/mois)={_yn(meets_rece)}")
-        if _is_threshold_applicable("talent_salarie_qualifie", regime):
-            parts.append(f"Talent ({self.talent_annual_gross:.0f} €/an)={_yn(meets_talent)}")
-        if _is_threshold_applicable("carte_bleue_europeenne", regime):
-            parts.append(
-                f"Carte bleue UE ({self.blue_card_annual_gross:.0f} €/an)={_yn(meets_blue_card)}"
-            )
-        threshold_summary = ", ".join(parts)
-        facts = (
+        if rece is not None and _is_threshold_applicable("rece_master_exemption", regime):
+            parts.append(f"RECE/dispense ({rece.amount:.2f} €/mois)={_yn(meets_rece)}")
+        if talent is not None and _is_threshold_applicable("talent_salarie_qualifie", regime):
+            parts.append(f"Talent ({talent.amount:.0f} €/an)={_yn(meets_talent)}")
+        if blue_card is not None and _is_threshold_applicable("carte_bleue_europeenne", regime):
+            parts.append(f"Carte bleue UE ({blue_card.amount:.0f} €/an)={_yn(meets_blue_card)}")
+        card["threshold_summary"] = ", ".join(parts)
+        # SMIC and net estimate come from Publicodes; each permit threshold cites its own
+        # sourced rule (Service-Public fact sheet), never Publicodes.
+        facts = [
             ToolFact(
                 id="salary:smic",
                 label="SMIC mensuel brut (Publicodes)",
@@ -238,19 +324,56 @@ class SalaryThresholdTool:
                 source_url=PUBLICODES_SOURCE_URL,
                 fetched_at=fetched_at,
             ),
-            ToolFact(
-                id="salary:thresholds",
-                label=f"Comparaison seuils pour {annual_gross:.2f} € brut/an",
-                value=threshold_summary,
-                source_name=PUBLICODES_SOURCE_NAME,
-                source_url=PUBLICODES_SOURCE_URL,
-                fetched_at=fetched_at,
-            ),
-        )
+        ]
+        if rece is not None:
+            rece_label = (
+                f"Seuil RECE/dispense pour {annual_gross:.2f} € brut/an : "
+                f"{rece.amount:.2f} €/mois requis ({_yn(meets_rece)})"
+            )
+            facts.append(
+                ToolFact(
+                    id="salary:threshold:rece",
+                    label=rece_label,
+                    value=f"{rece.amount:.2f} €/mois",
+                    source_name=rece.source_name,
+                    source_url=rece.source_url,
+                    fetched_at=fetched_at,
+                )
+            )
+        if talent is not None:
+            talent_label = (
+                f"Seuil Talent salarié qualifié pour {annual_gross:.2f} € brut/an : "
+                f"{talent.amount:.0f} €/an requis ({_yn(meets_talent)})"
+            )
+            facts.append(
+                ToolFact(
+                    id="salary:threshold:talent",
+                    label=talent_label,
+                    value=f"{talent.amount:.0f} €/an",
+                    source_name=talent.source_name,
+                    source_url=talent.source_url,
+                    fetched_at=fetched_at,
+                )
+            )
+        if blue_card is not None:
+            blue_label = (
+                f"Seuil Carte bleue UE pour {annual_gross:.2f} € brut/an : "
+                f"{blue_card.amount:.0f} €/an requis ({_yn(meets_blue_card)})"
+            )
+            facts.append(
+                ToolFact(
+                    id="salary:threshold:blue_card",
+                    label=blue_label,
+                    value=f"{blue_card.amount:.0f} €/an",
+                    source_name=blue_card.source_name,
+                    source_url=blue_card.source_url,
+                    fetched_at=fetched_at,
+                )
+            )
         return ToolOutput(
             tool_name="compute_salary_thresholds",
             card=card,
-            facts=facts,
+            facts=tuple(facts),
             source_name=PUBLICODES_SOURCE_NAME,
             source_url=PUBLICODES_SOURCE_URL,
             fetched_at=fetched_at,

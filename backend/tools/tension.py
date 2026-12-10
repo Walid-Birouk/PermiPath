@@ -22,12 +22,23 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from db.models import TensionJob
-from tools.runtime import CachedExecutor, ToolCacheStore, ToolFact, ToolOutput, clean_text
+from tools.runtime import CachedExecutor, ToolCacheStore, ToolFact, ToolOutput, clean_text, safe_url
 
 TENSION_ARRETE_NOR = "TSSD2508346A"
 TENSION_ARRETE_DATE = date(2025, 5, 21)
 TENSION_SOURCE_NAME = "Arrêté du 21 mai 2025 (métiers en tension, NOR TSSD2508346A)"
 TENSION_SOURCE_URL = "https://www.legifrance.gouv.fr/eli/arrete/2025/5/21/TSSD2508346A/jo/texte"
+
+
+def _safe_source_url(raw: Any) -> str:
+    """Sanitize a CSV-provided per-row source URL before it can reach user-visible `sources[].url`.
+
+    `safe_url` rejects non-https schemes (`javascript:`, `data:`), off-allowlist hosts and
+    lookalike domains (M1). A rejected value is dropped and the official arrêté URL — the
+    authoritative source of the whole table — is exposed instead.
+    """
+    return safe_url(raw) or TENSION_SOURCE_URL
+
 
 _ROME_RE = re.compile(r"^[A-N]\d{4}$", re.IGNORECASE)
 _REGION_RE = re.compile(r"^\d{2}$")
@@ -222,7 +233,7 @@ def parse_tension_csv(path: Path) -> list[TensionRecord]:
                     job_label=clean_text(row.get("job_label"), 160),
                     arrete_nor=clean_text(row.get("arrete_nor"), 24) or TENSION_ARRETE_NOR,
                     arrete_date=arrete_date,
-                    source_url=clean_text(row.get("source_url"), 300) or TENSION_SOURCE_URL,
+                    source_url=_safe_source_url(row.get("source_url")),
                 )
             )
     return records
@@ -352,7 +363,7 @@ class JobTensionTool:
         closest = [] if matches else self.store.closest_by_label(query, params.region_code, limit=5)
         fetched_at = self.now_fn().date().isoformat()
         first = matches[0] if matches else (closest[0] if closest else None)
-        source_url = first.source_url if first else TENSION_SOURCE_URL
+        source_url = _safe_source_url(first.source_url) if first else TENSION_SOURCE_URL
         examples = ", ".join(r.job_label for r in matches[:5])
         closest_examples = ", ".join(r.job_label for r in closest[:5])
         card: dict[str, Any] = {
@@ -402,7 +413,7 @@ class JobTensionTool:
         fetched_at = self.now_fn().date().isoformat()
         first = records[0] if records else None
         region_name = first.region_name if first else region_code
-        source_url = first.source_url if first else TENSION_SOURCE_URL
+        source_url = _safe_source_url(first.source_url) if first else TENSION_SOURCE_URL
         examples = ", ".join(r.job_label for r in records[:5])
         card: dict[str, Any] = {
             "tool": "lookup_job_tension",
@@ -443,7 +454,7 @@ class JobTensionTool:
         fetched_at = self.now_fn().date().isoformat()
         in_tension = bool(matches)
         first = matches[0] if matches else None
-        source_url = first.source_url if first else TENSION_SOURCE_URL
+        source_url = _safe_source_url(first.source_url) if first else TENSION_SOURCE_URL
         regions = [{"code": m.region_code, "name": m.region_name} for m in matches]
         card: dict[str, Any] = {
             "tool": "lookup_job_tension",

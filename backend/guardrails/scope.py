@@ -25,7 +25,7 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Literal
 
-from guardrails.injection import detect_injection, normalise_text
+from guardrails.injection import InjectionResult, detect_injection, normalise_text
 
 Route = Literal["in_scope", "out_of_scope", "handoff"]
 
@@ -198,3 +198,18 @@ def classify(question: str, *, enabled_topics: Collection[str] = ()) -> ScopeDec
         if reason not in enabled and pattern.search(text):
             return ScopeDecision("out_of_scope", reason, personal)
     return ScopeDecision("in_scope", None, personal)
+
+
+def detect_history_injection(history: Collection[tuple[str, str]]) -> InjectionResult | None:
+    """Screen every client-supplied history turn for prompt injection (H6).
+
+    Both the question and the answer of each `(question, answer)` turn are client-supplied
+    free text, so both are checked with the same `detect_injection` used for the current
+    question. Returns the first flagged `InjectionResult`, or None when every turn is clean.
+    """
+    for turn_question, turn_answer in history:
+        for part in (turn_question, turn_answer):
+            result = detect_injection(part)
+            if result.flagged:
+                return result
+    return None
