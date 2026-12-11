@@ -34,6 +34,9 @@ from app.tracing import Tracing
 from ingestion.manifest import JourneyStage
 from rag.answer import ANSWER_MODEL
 
+_UNSET: Any = object()
+"""Sentinel for `make_agent` overrides: distinct from None, which disables the component."""
+
 log = logging.getLogger(__name__)
 router = APIRouter()
 
@@ -122,6 +125,10 @@ class AskRequest(BaseModel):
         max_length=6,
         description="Ephemeral prior turns from the current browser session; never persisted.",
     )
+    dossier: dict[str, Any] | None = None
+    """Optional persistent dossier from the client (previous `/ask` response's `dossier`):
+    known facts (nationality, regime_id, permit, journey_stage, city, department, occupation,
+    salary_eur) are merged into this turn without clobbering fields the follow-up omits."""
 
 
 class AnswerSentenceOut(BaseModel):
@@ -222,6 +229,9 @@ class AskResponse(BaseModel):
     regime_id: str | None = None
     reason: str | None = None
     abstain_reason: str | None = None
+    dossier: dict[str, Any] | None = None
+    """The merged persistent dossier after this turn; the client sends it back on the next
+    `/ask` call so known facts survive across turns."""
     quota: QuotaOut | None = None
     """The daily quota in force for this visitor (anonymous or account tier)."""
     query_log_id: int | None = None
@@ -285,6 +295,9 @@ def make_agent(
     engine: Engine | None = None,
     answerer: Any = None,
     enabled_topics: Collection[str] | None = None,
+    entailment_judge: Any = None,
+    embedder: Any = _UNSET,
+    extractor: Any = _UNSET,
 ) -> Agent:
     """The agent graph wired to the database, Mistral and (optionally) Langfuse. `rules`: rows
     of the rules table the agent may use (`all` includes unverified rows, for evals). `engine`:
@@ -319,7 +332,8 @@ def make_agent(
         raise RuntimeError("MISTRAL_API_KEY is not set")
     key = settings.mistral_api_key.get_secret_value()
     engine = engine or make_engine(settings.database_url)
-    embedder = TracedEmbedder(MistralEmbedder(key), tracing.tracer)
+    if embedder is _UNSET:
+        embedder = TracedEmbedder(MistralEmbedder(key), tracing.tracer)
     retriever = HybridRetriever(engine, embedder)
     tool = None if rules == "none" else RulesTool(engine, include_unverified=rules == "all")
     office_tool = LocalOfficeTool(AnnuaireClient(), cache=PostgresOfficeCache(engine))
@@ -329,6 +343,29 @@ def make_agent(
         from rag.answer import DeepSeekAnswerer
 
         fallback_answerer = DeepSeekAnswerer(settings.deepseek_api_key.get_secret_value())
+    # Regime Pack CAG layer (opt-in via REGIME_PACK_ENABLED): deterministic high-priority
+    # regime chunks merged into hybrid retrieval, deduplicated by chunk id.
+    pack_source = None
+    if settings.regime_pack_enabled:
+        from rag.regime_pack import PostgresRegimePackSource
+
+        pack_source = PostgresRegimePackSource(engine)
+    # Two-tier entailment gate (opt-in via TWO_TIER_ENTAILMENT_ENABLED): fast System 1 Noul
+    # per claim sentence, mid-band probabilities escalate to the LLM judge (mistral-large-4-0
+    # by default; `entailment_judge` overrides it, e.g. DeepSeekJudge for DeepSeek-only evals).
+    entailment_gate = None
+    if settings.two_tier_entailment_enabled:
+        from rag.entailment import EntailmentConfig, TwoTierEntailmentGate
+        from rag.faithfulness import MistralJudge
+
+        entailment_gate = TwoTierEntailmentGate(
+            EntailmentConfig(
+                fast_provider=settings.entailment_fast_provider,
+                uncertain_low=settings.entailment_uncertain_low,
+                uncertain_high=settings.entailment_uncertain_high,
+            ),
+            judge=entailment_judge if entailment_judge is not None else MistralJudge(key),
+        )
     graph = build_graph(
         Deps(
             retriever,
@@ -336,6 +373,8 @@ def make_agent(
             tool,
             tracing.tracer,
             local_office=office_tool,
+            pack_source=pack_source,
+            entailment_gate=entailment_gate,
             enabled_topics=(
                 frozenset(enabled_topics)
                 if enabled_topics is not None
@@ -346,7 +385,11 @@ def make_agent(
             ),
             employer_tool=EmployerLookupTool(cache=tool_cache),
             tension_tool=JobTensionTool(store=PostgresTensionStore(engine), cache=tool_cache),
-            extractor=MistralIntentExtractor(key, model=settings.extractor_model),
+            extractor=(
+                MistralIntentExtractor(key, model=settings.extractor_model)
+                if extractor is _UNSET
+                else extractor
+            ),
             location_searcher=get_location_searcher(),
             fallback_answerer=fallback_answerer,
         )
@@ -631,12 +674,13 @@ def client_ip(http_request: Request) -> str:
 def _quota_headers(admission: Admission) -> dict[str, str]:
     """The visitor's quota, as headers: refusals keep the `{"detail": outcome}` body the
     frontend relies on, so the quota rides on `X-Quota-*` headers instead. `used` is
-    clamped to the limit so an over-limit refusal can never report more than the limit."""
+    clamped to the limit so an over-limit refusal can never report more than the limit;
+    `remaining` is the admission's own (IP-capped) headroom."""
     used = min(admission.used, admission.limit)
     return {
         "X-Quota-Limit": str(admission.limit),
         "X-Quota-Used": str(used),
-        "X-Quota-Remaining": str(max(0, admission.limit - used)),
+        "X-Quota-Remaining": str(admission.remaining),
     }
 
 
@@ -764,6 +808,7 @@ def ask(
                     if request.history
                     else {}
                 ),
+                **({"dossier": request.dossier} if request.dossier else {}),
             }
         )
     except HTTPException:
@@ -799,10 +844,12 @@ def ask(
         ),
     )
     response = AskResponse.model_validate(state["response"])
+    if state.get("dossier") is not None:
+        response.dossier = state["dossier"].to_mapping()
     response.quota = QuotaOut(
         limit=admission.limit,
         used=admission.used,
-        remaining=max(0, admission.limit - admission.used),
+        remaining=admission.remaining,
     )
     response.query_log_id = log_id
     if log_id is not None:

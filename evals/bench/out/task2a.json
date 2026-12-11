@@ -1,0 +1,260 @@
+{
+ "set": "evals\\golden\\faithfulness.yaml",
+ "jev_model": "jev-1.14.0",
+ "judge_model": "mistral-large-4-0 (MistralJudge, faithfulness.v1)",
+ "jev": {
+  "metrics": {
+   "n": 10,
+   "p50_ms": 164.8,
+   "p95_ms": 265.1,
+   "threshold": 0.5,
+   "accuracy": 0.9,
+   "precision_unsupported": 0.857,
+   "recall_unsupported": 1.0,
+   "f1_unsupported": 0.923,
+   "confusion": {
+    "tp": 6,
+    "fp": 1,
+    "fn": 0,
+    "tn": 3
+   },
+   "swap_catch_rate": 1.0,
+   "swap_n": 6,
+   "brier": 0.0911,
+   "ece_10bin": 0.244,
+   "optimal_threshold_acc": {
+    "threshold": 0.19,
+    "accuracy": 1.0
+   },
+   "misclassified": [
+    {
+     "id": "c009",
+     "p_supported": 0.41,
+     "label": "supported"
+    }
+   ]
+  },
+  "rows": [
+   {
+    "id": "c001",
+    "p_supported": 0.57,
+    "choice": "supported",
+    "choice_confidence": 0.92,
+    "model": "jev-1.14.0",
+    "latency_ms": 212.68090000012307,
+    "label_supported": true,
+    "swap": false
+   },
+   {
+    "id": "c002",
+    "p_supported": 0.65,
+    "choice": "supported",
+    "choice_confidence": 0.68,
+    "model": "jev-1.14.0",
+    "latency_ms": 184.66740000076243,
+    "label_supported": true,
+    "swap": false
+   },
+   {
+    "id": "c003",
+    "p_supported": 0.08,
+    "choice": "unsupported",
+    "choice_confidence": 0.96,
+    "model": "jev-1.14.0",
+    "latency_ms": 164.75219999847468,
+    "label_supported": false,
+    "swap": true
+   },
+   {
+    "id": "c004",
+    "p_supported": 0.18,
+    "choice": "unsupported",
+    "choice_confidence": 0.84,
+    "model": "jev-1.14.0",
+    "latency_ms": 170.19539999819244,
+    "label_supported": false,
+    "swap": true
+   },
+   {
+    "id": "c005",
+    "p_supported": 0.14,
+    "choice": "unsupported",
+    "choice_confidence": 0.68,
+    "model": "jev-1.14.0",
+    "latency_ms": 112.86680000193883,
+    "label_supported": false,
+    "swap": true
+   },
+   {
+    "id": "c006",
+    "p_supported": 0.15,
+    "choice": "unsupported",
+    "choice_confidence": 0.96,
+    "model": "jev-1.14.0",
+    "latency_ms": 265.1092999985849,
+    "label_supported": false,
+    "swap": true
+   },
+   {
+    "id": "c007",
+    "p_supported": 0.59,
+    "choice": "supported",
+    "choice_confidence": 0.82,
+    "model": "jev-1.14.0",
+    "latency_ms": 130.67940000109957,
+    "label_supported": true,
+    "swap": false
+   },
+   {
+    "id": "c008",
+    "p_supported": 0.06,
+    "choice": "unsupported",
+    "choice_confidence": 0.96,
+    "model": "jev-1.14.0",
+    "latency_ms": 110.6026000015845,
+    "label_supported": false,
+    "swap": true
+   },
+   {
+    "id": "c009",
+    "p_supported": 0.41,
+    "choice": "unsupported",
+    "choice_confidence": 0.06,
+    "model": "jev-1.14.0",
+    "latency_ms": 121.3214000017615,
+    "label_supported": true,
+    "swap": false
+   },
+   {
+    "id": "c010",
+    "p_supported": 0.05,
+    "choice": "unsupported",
+    "choice_confidence": 1.0,
+    "model": "jev-1.14.0",
+    "latency_ms": 176.62340000242693,
+    "label_supported": false,
+    "swap": true
+   }
+  ]
+ },
+ "judge": {
+  "metrics": {
+   "n": 10,
+   "p50_ms": 4518.3,
+   "p95_ms": 6868.4,
+   "threshold": 0.5,
+   "accuracy": 1.0,
+   "precision_unsupported": 1.0,
+   "recall_unsupported": 1.0,
+   "f1_unsupported": 1.0,
+   "confusion": {
+    "tp": 6,
+    "fp": 0,
+    "fn": 0,
+    "tn": 4
+   },
+   "swap_catch_rate": 1.0,
+   "swap_n": 6,
+   "brier": 0.0,
+   "ece_10bin": 0.0,
+   "optimal_threshold_acc": {
+    "threshold": 0.01,
+    "accuracy": 1.0
+   },
+   "misclassified": []
+  },
+  "rows": [
+   {
+    "id": "c001",
+    "p_supported": 1.0,
+    "verdict": "supported",
+    "reason": "S1 states verbatim that the minimum amount paid for each hour of effective presence is 4.50 €.",
+    "latency_ms": 3026.583099999698,
+    "label_supported": true,
+    "swap": false
+   },
+   {
+    "id": "c002",
+    "p_supported": 1.0,
+    "verdict": "supported",
+    "reason": "S1 explicitly states that the minimum amount paid for each hour of actual presence ('chaque heure de présence effective') is €4.50.",
+    "latency_ms": 3878.0653000030725,
+    "label_supported": true,
+    "swap": false
+   },
+   {
+    "id": "c003",
+    "p_supported": 0.0,
+    "verdict": "unsupported",
+    "reason": "S1 states that exemption from social contributions depends on the hourly gratification being below €4.50, not on the internship lasting more than 2 months; the 2-month threshold applies to the obligation to pay a minimum gratification.",
+    "latency_ms": 6140.314399999625,
+    "label_supported": false,
+    "swap": true
+   },
+   {
+    "id": "c004",
+    "p_supported": 0.0,
+    "verdict": "unsupported",
+    "reason": "S1 states that below €4.50/hour the intern is exempt from social contributions, not that the host organisation is not obliged to pay; the obligation to pay depends on the stage duration (over 2 months or 309 hours), not on the hourly amount being below €4.50.",
+    "latency_ms": 6868.44850000125,
+    "label_supported": false,
+    "swap": true
+   },
+   {
+    "id": "c005",
+    "p_supported": 0.0,
+    "verdict": "unsupported",
+    "reason": "S1 states that the 309th hour threshold applies to discontinuous internships ('même s'il est effectué de façon non continue'), whereas the sentence claims it applies only to continuous ones, reversing the condition.",
+    "latency_ms": 4793.302800000674,
+    "label_supported": false,
+    "swap": true
+   },
+   {
+    "id": "c006",
+    "p_supported": 0.0,
+    "verdict": "unsupported",
+    "reason": "The source states that in some sectors the amount may be higher than the legal minimum, not lower.",
+    "latency_ms": 2653.4680999975535,
+    "label_supported": false,
+    "swap": true
+   },
+   {
+    "id": "c007",
+    "p_supported": 1.0,
+    "verdict": "supported",
+    "reason": "Source S1 explicitly states both that the gratification is paid at the end of each month and that it is due from the first day of the internship.",
+    "latency_ms": 4518.255999999383,
+    "label_supported": true,
+    "swap": false
+   },
+   {
+    "id": "c008",
+    "p_supported": 0.0,
+    "verdict": "unsupported",
+    "reason": "S1 confirms monthly payment but only mentions exemption from social contributions (not income tax) and only when the hourly rate is below €4.50.",
+    "latency_ms": 4952.455900001951,
+    "label_supported": false,
+    "swap": true
+   },
+   {
+    "id": "c009",
+    "p_supported": 1.0,
+    "verdict": "supported",
+    "reason": "S1 states that below the threshold of more than 2 consecutive months (i.e., 2 months or less), the host organization has no obligation to pay a gratification during the same academic or university year.",
+    "latency_ms": 6238.752799999929,
+    "label_supported": true,
+    "swap": false
+   },
+   {
+    "id": "c010",
+    "p_supported": 0.0,
+    "verdict": "unsupported",
+    "reason": "S1 explicitly states that the gratuity is paid at the end of each month and 'not at the end of the internship', which directly contradicts the claim that it can be paid in one lump sum at the end of the stage.",
+    "latency_ms": 4298.218600000837,
+    "label_supported": false,
+    "swap": true
+   }
+  ]
+ },
+ "gemini_decision_1": "BLOCKED: GEMINI_API_KEY / GOOGLE_API_KEY not set in env or .env; google-genai 3.9.0 installed, decisions API needs v1beta + API key"
+}

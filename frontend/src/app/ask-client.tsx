@@ -25,7 +25,9 @@ import { ThemeToggle } from "./theme-toggle";
 import { AccountModal } from "./account-modal";
 import { AuthModal, AuthMode } from "./auth-modal";
 import { ContextPatch, ThreadTurn, TurnCard } from "./turn-card";
+import { DossierStrip } from "./dossier-strip";
 import { BrandMark } from "../components/brand-mark";
+import { mergeDossier, withDossier, type Dossier } from "../lib/dossier";
 import {
   ArrowUpIcon,
   BriefcaseIcon,
@@ -90,6 +92,8 @@ function loadSession(): PersistedSession | null {
       .map((th) => ({
         ...th,
         permitType: th.permitType ?? "",
+        // Sessions saved before the dossier existed simply start blank.
+        dossier: th.dossier ?? null,
         turns: th.turns.filter((t) => t && t.status !== "loading"),
       }));
     // A session saved by an older or newer build may carry a model or lang this
@@ -111,6 +115,10 @@ interface Thread {
   stage: JourneyStage | "";
   location: CommuneOption | null;
   permitType: PermitType | "";
+  /** Persistent dossier round-tripped through `/ask` (`AskResponse.dossier`); sent back
+   *  on every turn so known facts survive follow-ups. Null until the backend extracts
+   *  something; cleared by the "Reset dossier" action for a new scenario. */
+  dossier: Dossier | null;
   turns: ThreadTurn[];
 }
 
@@ -466,6 +474,10 @@ export function AskClient({ statusSlot }: AskClientProps) {
       ? threads.find((th) => th.id === targetThreadId)
       : undefined;
 
+    // The conversation's persistent dossier: sent with every turn (follow-ups
+    // included) so the backend can merge it into this turn's facts.
+    const threadDossier = existingThread?.dossier ?? null;
+
     const priorTurns = existingThread
       ? existingThread.turns.filter(
           (turn) =>
@@ -517,6 +529,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
         stage: stg,
         location: loc,
         permitType: permit,
+        dossier: null,
         turns: [pendingTurn],
       };
       setThreads((prev) => [newThread, ...prev]);
@@ -552,19 +565,24 @@ export function AskClient({ statusSlot }: AskClientProps) {
           // the access token as a Bearer header itself — signed-in users get the higher
           // account daily limit without the client handling any token.
         },
-        body: JSON.stringify({
-          question: cleaned,
-          fallback_lang: currentLang,
-          nationality: nat,
-          ...(NATIONALITY_ISO[nat] ? { nationality_code: NATIONALITY_ISO[nat] } : {}),
-          ...(permit ? { permit_type: permit } : {}),
-          // Omit the model when it equals the backend default (or is unresolved) so
-          // the backend's own default applies, including after a backend-side change.
-          ...(model && model !== defaultModel ? { model } : {}),
-          ...(loc ? { commune_code: loc.code } : {}),
-          ...(stg ? { stage: stg } : {}),
-          ...(history.length > 0 ? { history } : {}),
-        }),
+        body: JSON.stringify(
+          withDossier(
+            {
+              question: cleaned,
+              fallback_lang: currentLang,
+              nationality: nat,
+              ...(NATIONALITY_ISO[nat] ? { nationality_code: NATIONALITY_ISO[nat] } : {}),
+              ...(permit ? { permit_type: permit } : {}),
+              // Omit the model when it equals the backend default (or is unresolved) so
+              // the backend's own default applies, including after a backend-side change.
+              ...(model && model !== defaultModel ? { model } : {}),
+              ...(loc ? { commune_code: loc.code } : {}),
+              ...(stg ? { stage: stg } : {}),
+              ...(history.length > 0 ? { history } : {}),
+            },
+            threadDossier,
+          ),
+        ),
       });
 
       if (response.status === 429) {
@@ -596,6 +614,11 @@ export function AskClient({ statusSlot }: AskClientProps) {
       }
       if (response.status === 422) {
         updateTurn({ status: "error", error: copy.errors.tooShort });
+        return;
+      }
+      if (response.status === 504) {
+        // Proxy timeout: the backend is alive but the answer took too long.
+        updateTurn({ status: "error", error: copy.errors.timeout });
         return;
       }
       if (response.status === 502) {
@@ -642,6 +665,13 @@ export function AskClient({ statusSlot }: AskClientProps) {
           prev.map((th) => (th.id === threadId ? { ...th, nationality: detectedNat } : th)),
         );
       }
+      // Round-trip the persistent dossier: fold the backend's merged `response.dossier`
+      // into the thread state. The merge keeps fields a partial follow-up omitted, and
+      // yields null when nothing is known (older backends omit the field entirely).
+      const nextDossier = mergeDossier(threadDossier, data.dossier ?? null);
+      setThreads((prev) =>
+        prev.map((th) => (th.id === threadId ? { ...th, dossier: nextDossier } : th)),
+      );
       updateTurn({
         status: "done",
         response: data,
@@ -749,6 +779,15 @@ export function AskClient({ statusSlot }: AskClientProps) {
       return;
     }
     void createClient().auth.signOut();
+  }
+
+  /** "Reset dossier": clears the active conversation's dossier so the next question
+   *  starts a new scenario (nothing is sent as `dossier` until the backend re-extracts). */
+  function handleResetDossier() {
+    if (!activeThread) return;
+    setThreads((prev) =>
+      prev.map((th) => (th.id === activeThread.id ? { ...th, dossier: null } : th)),
+    );
   }
 
   async function handleLocationChange(commune: CommuneOption | null, targetTurnId?: string) {
@@ -1355,6 +1394,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
           /* Active Multi-Turn Thread View */
           <>
             <main className="mx-auto flex w-full max-w-3xl min-h-0 flex-1 flex-col gap-8 overflow-y-auto px-4 pt-8 pb-6 sm:px-6">
+              <DossierStrip lang={lang} dossier={activeThread.dossier} onReset={handleResetDossier} />
               {activeThread.turns.map((turn, idx) => {
                 const currentKey = officeKey(turn.response?.local_office);
                 return (

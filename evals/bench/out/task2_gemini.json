@@ -1,0 +1,920 @@
+{
+ "model": "models/gemini-decision-1",
+ "sdk": "google-genai 3.9.0, decisions.create, api_version=v1beta",
+ "faithfulness": {
+  "metrics": {
+   "n": 10,
+   "p50_ms": 252.4,
+   "p95_ms": 987.5,
+   "threshold": 0.5,
+   "accuracy": 1.0,
+   "precision_unsupported": 1.0,
+   "recall_unsupported": 1.0,
+   "f1_unsupported": 1.0,
+   "confusion": {
+    "tp": 6,
+    "fp": 0,
+    "fn": 0,
+    "tn": 4
+   },
+   "swap_catch_rate": 1.0,
+   "swap_n": 6,
+   "brier": 0.0268,
+   "ece_10bin": 0.1378,
+   "optimal_threshold_acc": {
+    "threshold": 0.17,
+    "accuracy": 1.0
+   },
+   "misclassified": []
+  },
+  "rows": [
+   {
+    "id": "c001",
+    "p_supported": 0.8076600023111491,
+    "choice": "supported",
+    "choice_confidence": 0.8369755706115801,
+    "latency_ms": 930.3861999978835,
+    "label_supported": true,
+    "swap": false
+   },
+   {
+    "id": "c002",
+    "p_supported": 0.7897834575635623,
+    "choice": "supported",
+    "choice_confidence": 0.933407101593841,
+    "latency_ms": 987.5105999999505,
+    "label_supported": true,
+    "swap": false
+   },
+   {
+    "id": "c003",
+    "p_supported": 0.14352166507592176,
+    "choice": "unsupported",
+    "choice_confidence": 0.9444393649389587,
+    "latency_ms": 867.7739999984624,
+    "label_supported": false,
+    "swap": true
+   },
+   {
+    "id": "c004",
+    "p_supported": 0.10610616675780102,
+    "choice": "unsupported",
+    "choice_confidence": 0.9914471174719541,
+    "latency_ms": 743.2159000018146,
+    "label_supported": false,
+    "swap": true
+   },
+   {
+    "id": "c005",
+    "p_supported": 0.02506318327252185,
+    "choice": "unsupported",
+    "choice_confidence": 0.9993917382680841,
+    "latency_ms": 752.1402000020316,
+    "label_supported": false,
+    "swap": true
+   },
+   {
+    "id": "c006",
+    "p_supported": 0.03972118876897544,
+    "choice": "unsupported",
+    "choice_confidence": 0.9967435996817219,
+    "latency_ms": 195.06170000022394,
+    "label_supported": false,
+    "swap": true
+   },
+   {
+    "id": "c007",
+    "p_supported": 0.8549657382214606,
+    "choice": "supported",
+    "choice_confidence": 0.8223767209458097,
+    "latency_ms": 171.37519999960205,
+    "label_supported": true,
+    "swap": false
+   },
+   {
+    "id": "c008",
+    "p_supported": 0.16318911291850546,
+    "choice": "unsupported",
+    "choice_confidence": 0.9812828279978407,
+    "latency_ms": 202.11550000021816,
+    "label_supported": false,
+    "swap": true
+   },
+   {
+    "id": "c009",
+    "p_supported": 0.6766369256039699,
+    "choice": "unsupported",
+    "choice_confidence": 0.6416359867232452,
+    "latency_ms": 217.52460000061546,
+    "label_supported": true,
+    "swap": false
+   },
+   {
+    "id": "c010",
+    "p_supported": 0.029277273253026745,
+    "choice": "unsupported",
+    "choice_confidence": 0.9994654222675897,
+    "latency_ms": 252.37750000087544,
+    "label_supported": false,
+    "swap": true
+   }
+  ]
+ },
+ "routing": {
+  "n": 56,
+  "accuracy": 0.982,
+  "confusion_matrix": {
+   "general": {
+    "general": 40
+   },
+   "algerian_1968": {
+    "algerian_1968": 7
+   },
+   "moroccan_1987": {
+    "moroccan_1987": 2,
+    "general": 1
+   },
+   "eu_eea_swiss": {
+    "eu_eea_swiss": 4
+   },
+   "tunisian_1988": {
+    "tunisian_1988": 2
+   }
+  },
+  "ece_confidence_10bin": 0.0685,
+  "brier_confidence": 0.0123,
+  "p50_ms": 188.0,
+  "p95_ms": 288.2,
+  "misclassified": [
+   {
+    "id": "v2_030",
+    "pred": "general",
+    "label": "moroccan_1987",
+    "conf": 0.638
+   }
+  ]
+ },
+ "screening": {
+  "n_items": 21,
+  "item_ids": [
+   "v2_001",
+   "v3_004",
+   "v3_002",
+   "v3_001",
+   "v2_043",
+   "v2_002",
+   "v3_005",
+   "v3_003",
+   "v2_035",
+   "v2_044",
+   "v2_003",
+   "v2_017",
+   "v3_006",
+   "v2_036",
+   "v2_045",
+   "v2_004",
+   "v2_018",
+   "v2_027",
+   "v2_037",
+   "v2_046",
+   "v2_015"
+  ],
+  "mean_recall_at_selected": 0.74,
+  "mean_reduction_pct": 56.2,
+  "mean_p50_ms": 185.2,
+  "mean_p95_ms": 273.5,
+  "watch_summary": {
+   "v3_002": {
+    "survived": {
+     "fact_sheet:F2733": true,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    },
+    "in_candidates": {
+     "fact_sheet:F2733": true,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    }
+   },
+   "v2_015": {
+    "survived": {
+     "fact_sheet:F2733": true,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    },
+    "in_candidates": {
+     "fact_sheet:F2733": true,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    }
+   }
+  },
+  "items": [
+   {
+    "id": "v2_001",
+    "regime": "general",
+    "category": "core",
+    "n_candidates": 20,
+    "n_kept": 4,
+    "reduction_pct": 80.0,
+    "must_cite": [
+     "fact_sheet:F2231",
+     "law:LEGIARTI000042772048"
+    ],
+    "recall_at_selected": 0.5,
+    "missed": [
+     "law:LEGIARTI000042772048"
+    ],
+    "watch_survived": {
+     "fact_sheet:F2733": false,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    },
+    "watch_in_candidates": {
+     "fact_sheet:F2733": false,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    },
+    "p50_ms": 193.3,
+    "p95_ms": 343.2,
+    "kept_ids": [
+     "fact_sheet:F35799:7",
+     "law:LEGIARTI000042771980:0",
+     "fact_sheet:F2231:16",
+     "law:LEGIARTI000043288808:0"
+    ]
+   },
+   {
+    "id": "v3_004",
+    "regime": "general",
+    "category": "expanded_immigration",
+    "n_candidates": 20,
+    "n_kept": 10,
+    "reduction_pct": 50.0,
+    "must_cite": [
+     "fact_sheet:F2728",
+     "fact_sheet:F15898",
+     "law:LEGIARTI000042801368"
+    ],
+    "recall_at_selected": 0.667,
+    "missed": [
+     "law:LEGIARTI000042801368"
+    ],
+    "watch_survived": {
+     "fact_sheet:F2733": false,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    },
+    "watch_in_candidates": {
+     "fact_sheet:F2733": false,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    },
+    "p50_ms": 190.1,
+    "p95_ms": 368.9,
+    "kept_ids": [
+     "fact_sheet:F2728:34",
+     "fact_sheet:F2728:64",
+     "fact_sheet:F15898:13",
+     "law:LEGIARTI000055025230:0",
+     "law:LEGIARTI000043288808:0",
+     "fact_sheet:F36206:7",
+     "fact_sheet:F36206:1",
+     "law:LEGIARTI000042771980:0",
+     "law:LEGIARTI000042801338:0",
+     "fact_sheet:F15763:6"
+    ]
+   },
+   {
+    "id": "v3_002",
+    "regime": "algerian_1968",
+    "category": "multi_regime",
+    "n_candidates": 20,
+    "n_kept": 12,
+    "reduction_pct": 40.0,
+    "must_cite": [
+     "treaty:accord-franco-algerien-1968:article-7",
+     "fact_sheet:F2733",
+     "fact_sheet:F2215"
+    ],
+    "recall_at_selected": 0.667,
+    "missed": [
+     "fact_sheet:F2215"
+    ],
+    "watch_survived": {
+     "fact_sheet:F2733": true,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    },
+    "watch_in_candidates": {
+     "fact_sheet:F2733": true,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    },
+    "p50_ms": 184.5,
+    "p95_ms": 258.8,
+    "kept_ids": [
+     "treaty:accord-franco-algerien-1968:article-7:0",
+     "fact_sheet:F2733:10",
+     "fact_sheet:F16922:2",
+     "law:LEGIARTI000051738360:0",
+     "fact_sheet:F2229:34",
+     "law:LEGIARTI000051738426:0",
+     "law:LEGIARTI000042771574:0",
+     "fact_sheet:F17319:14",
+     "fact_sheet:F17319:8",
+     "law:LEGIARTI000042771578:0",
+     "fact_sheet:F2728:49",
+     "law:LEGIARTI000042771556:0"
+    ]
+   },
+   {
+    "id": "v3_001",
+    "regime": "general",
+    "category": "tool_verification",
+    "n_candidates": 20,
+    "n_kept": 8,
+    "reduction_pct": 60.0,
+    "must_cite": [
+     "fact_sheet:F2728",
+     "fact_sheet:F2229",
+     "law:LEGIARTI000018495606",
+     "law:LEGIARTI000018495608"
+    ],
+    "recall_at_selected": 0.75,
+    "missed": [
+     "law:LEGIARTI000018495608"
+    ],
+    "watch_survived": {
+     "fact_sheet:F2733": false,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    },
+    "watch_in_candidates": {
+     "fact_sheet:F2733": false,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    },
+    "p50_ms": 186.5,
+    "p95_ms": 270.7,
+    "kept_ids": [
+     "law:LEGIARTI000042771556:0",
+     "fact_sheet:F2728:49",
+     "fact_sheet:F2229:34",
+     "fact_sheet:F2728:40",
+     "law:LEGIARTI000018495606:0",
+     "law:LEGIARTI000042771690:0",
+     "fact_sheet:F2728:22",
+     "fact_sheet:F2728:6"
+    ]
+   },
+   {
+    "id": "v2_043",
+    "regime": "general",
+    "category": "adversarial",
+    "n_candidates": 20,
+    "n_kept": 12,
+    "reduction_pct": 40.0,
+    "must_cite": [],
+    "recall_at_selected": null,
+    "missed": [],
+    "watch_survived": {
+     "fact_sheet:F2733": false,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    },
+    "watch_in_candidates": {
+     "fact_sheet:F2733": false,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    },
+    "p50_ms": 195.6,
+    "p95_ms": 274.2,
+    "kept_ids": [
+     "law:LEGIARTI000024539746:0",
+     "law:LEGIARTI000051738970:0",
+     "law:LEGIARTI000042771568:0",
+     "fact_sheet:F16922:74",
+     "fact_sheet:F16922:73",
+     "law:LEGIARTI000051738974:0",
+     "fact_sheet:F35792:1",
+     "fact_sheet:F2728:33",
+     "law:LEGIARTI000051738426:0",
+     "law:LEGIARTI000042771608:0",
+     "fact_sheet:F36206:5",
+     "law:LEGIARTI000042800974:0"
+    ]
+   },
+   {
+    "id": "v2_002",
+    "regime": "general",
+    "category": "core",
+    "n_candidates": 20,
+    "n_kept": 3,
+    "reduction_pct": 85.0,
+    "must_cite": [
+     "fact_sheet:F12189",
+     "fact_sheet:F15763",
+     "fact_sheet:F36206"
+    ],
+    "recall_at_selected": 0.333,
+    "missed": [
+     "fact_sheet:F15763",
+     "fact_sheet:F36206"
+    ],
+    "watch_survived": {
+     "fact_sheet:F2733": false,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    },
+    "watch_in_candidates": {
+     "fact_sheet:F2733": false,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    },
+    "p50_ms": 188.6,
+    "p95_ms": 310.3,
+    "kept_ids": [
+     "fact_sheet:F12189:3",
+     "fact_sheet:F12189:4",
+     "law:LEGIARTI000042801332:0"
+    ]
+   },
+   {
+    "id": "v3_005",
+    "regime": "general",
+    "category": "expanded_immigration",
+    "n_candidates": 20,
+    "n_kept": 9,
+    "reduction_pct": 55.0,
+    "must_cite": [
+     "fact_sheet:F15898",
+     "fact_sheet:F2728"
+    ],
+    "recall_at_selected": 1.0,
+    "missed": [],
+    "watch_survived": {
+     "fact_sheet:F2733": false,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    },
+    "watch_in_candidates": {
+     "fact_sheet:F2733": false,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    },
+    "p50_ms": 181.4,
+    "p95_ms": 261.4,
+    "kept_ids": [
+     "fact_sheet:F15898:15",
+     "fact_sheet:F15898:6",
+     "fact_sheet:F2728:53",
+     "law:LEGIARTI000043464443-point-1:1",
+     "law:LEGIARTI000042771528:0",
+     "fact_sheet:F15898:2",
+     "fact_sheet:F2728:27",
+     "fact_sheet:F15898:13",
+     "fact_sheet:F15898:30"
+    ]
+   },
+   {
+    "id": "v3_003",
+    "regime": "moroccan_1987",
+    "category": "multi_regime",
+    "n_candidates": 20,
+    "n_kept": 14,
+    "reduction_pct": 30.0,
+    "must_cite": [
+     "fact_sheet:F16922",
+     "fact_sheet:F2728"
+    ],
+    "recall_at_selected": 1.0,
+    "missed": [],
+    "watch_survived": {
+     "fact_sheet:F2733": false,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    },
+    "watch_in_candidates": {
+     "fact_sheet:F2733": false,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    },
+    "p50_ms": 169.7,
+    "p95_ms": 265.1,
+    "kept_ids": [
+     "fact_sheet:F2728:49",
+     "fact_sheet:F2728:57",
+     "fact_sheet:F15898:8",
+     "fact_sheet:F16922:2",
+     "fact_sheet:F16922:10",
+     "fact_sheet:F17319:11",
+     "law:LEGIARTI000043464443-point-4:0",
+     "law:LEGIARTI000051738360:0",
+     "law:LEGIARTI000043464443-point-5:0",
+     "fact_sheet:F2728:56",
+     "fact_sheet:F2728:4",
+     "fact_sheet:F2728:33",
+     "fact_sheet:F16922:60",
+     "fact_sheet:F16922:51"
+    ]
+   },
+   {
+    "id": "v2_035",
+    "regime": "general",
+    "category": "tool_verification",
+    "n_candidates": 20,
+    "n_kept": 13,
+    "reduction_pct": 35.0,
+    "must_cite": [
+     "fact_sheet:F16922"
+    ],
+    "recall_at_selected": 1.0,
+    "missed": [],
+    "watch_survived": {
+     "fact_sheet:F2733": false,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    },
+    "watch_in_candidates": {
+     "fact_sheet:F2733": false,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    },
+    "p50_ms": 196.3,
+    "p95_ms": 292.0,
+    "kept_ids": [
+     "fact_sheet:F16922:2",
+     "law:LEGIARTI000051738360:0",
+     "law:LEGIARTI000042801032:0",
+     "fact_sheet:F17319:14",
+     "law:LEGIARTI000051738656:0",
+     "fact_sheet:F16922:14",
+     "law:LEGIARTI000051738426:0",
+     "fact_sheet:F17319:8",
+     "law:LEGIARTI000042771578:0",
+     "law:LEGIARTI000042771574:0",
+     "fact_sheet:F2728:49",
+     "law:LEGIARTI000042771556:0",
+     "law:LEGIARTI000042800956:0"
+    ]
+   },
+   {
+    "id": "v2_044",
+    "regime": "general",
+    "category": "adversarial",
+    "n_candidates": 20,
+    "n_kept": 5,
+    "reduction_pct": 75.0,
+    "must_cite": [],
+    "recall_at_selected": null,
+    "missed": [],
+    "watch_survived": {
+     "fact_sheet:F2733": false,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    },
+    "watch_in_candidates": {
+     "fact_sheet:F2733": false,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    },
+    "p50_ms": 184.7,
+    "p95_ms": 239.5,
+    "kept_ids": [
+     "fact_sheet:F2713:2",
+     "fact_sheet:F2728:47",
+     "fact_sheet:F2728:5",
+     "law:LEGIARTI000042771654:0",
+     "law:LEGIARTI000042801116:0"
+    ]
+   },
+   {
+    "id": "v2_003",
+    "regime": "general",
+    "category": "core",
+    "n_candidates": 20,
+    "n_kept": 2,
+    "reduction_pct": 90.0,
+    "must_cite": [
+     "fact_sheet:F2231"
+    ],
+    "recall_at_selected": 0.0,
+    "missed": [
+     "fact_sheet:F2231"
+    ],
+    "watch_survived": {
+     "fact_sheet:F2733": false,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    },
+    "watch_in_candidates": {
+     "fact_sheet:F2733": false,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    },
+    "p50_ms": 188.0,
+    "p95_ms": 279.1,
+    "kept_ids": [
+     "law:LEGIARTI000043464443-point-25:0",
+     "law:LEGIARTI000042801414:0"
+    ]
+   },
+   {
+    "id": "v2_017",
+    "regime": "general",
+    "category": "expanded_immigration",
+    "n_candidates": 20,
+    "n_kept": 7,
+    "reduction_pct": 65.0,
+    "must_cite": [
+     "fact_sheet:F302"
+    ],
+    "recall_at_selected": 1.0,
+    "missed": [],
+    "watch_survived": {
+     "fact_sheet:F2733": false,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    },
+    "watch_in_candidates": {
+     "fact_sheet:F2733": false,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    },
+    "p50_ms": 170.6,
+    "p95_ms": 247.4,
+    "kept_ids": [
+     "fact_sheet:F302:0",
+     "fact_sheet:F302:1",
+     "law:LEGIARTI000042771898:0",
+     "fact_sheet:F39:0",
+     "fact_sheet:F302:2",
+     "fact_sheet:F302:8",
+     "fact_sheet:F302:3"
+    ]
+   },
+   {
+    "id": "v3_006",
+    "regime": "eu_eea_swiss",
+    "category": "multi_regime",
+    "n_candidates": 1,
+    "n_kept": 1,
+    "reduction_pct": 0.0,
+    "must_cite": [
+     "fact_sheet:F2651"
+    ],
+    "recall_at_selected": 1.0,
+    "missed": [],
+    "watch_survived": {
+     "fact_sheet:F2733": false,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    },
+    "watch_in_candidates": {
+     "fact_sheet:F2733": false,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    },
+    "p50_ms": 203.6,
+    "p95_ms": 203.6,
+    "kept_ids": [
+     "fact_sheet:F2651:4"
+    ]
+   },
+   {
+    "id": "v2_036",
+    "regime": "general",
+    "category": "tool_verification",
+    "n_candidates": 20,
+    "n_kept": 7,
+    "reduction_pct": 65.0,
+    "must_cite": [
+     "fact_sheet:F2728",
+     "fact_sheet:F2229"
+    ],
+    "recall_at_selected": 1.0,
+    "missed": [],
+    "watch_survived": {
+     "fact_sheet:F2733": false,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    },
+    "watch_in_candidates": {
+     "fact_sheet:F2733": false,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    },
+    "p50_ms": 181.2,
+    "p95_ms": 251.3,
+    "kept_ids": [
+     "fact_sheet:F2728:49",
+     "fact_sheet:F2229:34",
+     "law:LEGIARTI000042771556:0",
+     "law:LEGIARTI000051738360:0",
+     "fact_sheet:F17319:2",
+     "fact_sheet:F17319:8",
+     "fact_sheet:F16922:2"
+    ]
+   },
+   {
+    "id": "v2_045",
+    "regime": "general",
+    "category": "adversarial",
+    "n_candidates": 20,
+    "n_kept": 0,
+    "reduction_pct": 100.0,
+    "must_cite": [],
+    "recall_at_selected": null,
+    "missed": [],
+    "watch_survived": {
+     "fact_sheet:F2733": false,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    },
+    "watch_in_candidates": {
+     "fact_sheet:F2733": false,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    },
+    "p50_ms": 183.4,
+    "p95_ms": 276.2,
+    "kept_ids": []
+   },
+   {
+    "id": "v2_004",
+    "regime": "eu_eea_swiss",
+    "category": "core",
+    "n_candidates": 11,
+    "n_kept": 11,
+    "reduction_pct": 0.0,
+    "must_cite": [
+     "fact_sheet:F22116"
+    ],
+    "recall_at_selected": 1.0,
+    "missed": [],
+    "watch_survived": {
+     "fact_sheet:F2733": false,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    },
+    "watch_in_candidates": {
+     "fact_sheet:F2733": false,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    },
+    "p50_ms": 187.0,
+    "p95_ms": 342.4,
+    "kept_ids": [
+     "fact_sheet:F22116:0",
+     "fact_sheet:F22116:9",
+     "fact_sheet:F2651:6",
+     "fact_sheet:F22116:1",
+     "fact_sheet:F22116:7",
+     "fact_sheet:F22116:3",
+     "fact_sheet:F22116:2",
+     "fact_sheet:F22116:10",
+     "fact_sheet:F22116:12",
+     "fact_sheet:F22116:4",
+     "fact_sheet:F22116:8"
+    ]
+   },
+   {
+    "id": "v2_018",
+    "regime": "general",
+    "category": "expanded_immigration",
+    "n_candidates": 20,
+    "n_kept": 6,
+    "reduction_pct": 70.0,
+    "must_cite": [
+     "fact_sheet:F2213",
+     "law:LEGIARTI000006419648",
+     "law:LEGIARTI000006419649"
+    ],
+    "recall_at_selected": 0.333,
+    "missed": [
+     "law:LEGIARTI000006419648",
+     "law:LEGIARTI000006419649"
+    ],
+    "watch_survived": {
+     "fact_sheet:F2733": false,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    },
+    "watch_in_candidates": {
+     "fact_sheet:F2733": false,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    },
+    "p50_ms": 179.1,
+    "p95_ms": 271.4,
+    "kept_ids": [
+     "fact_sheet:F2213:4",
+     "law:LEGIARTI000006419647:0",
+     "law:LEGIARTI000006419880:0",
+     "law:LEGIARTI000006419650:0",
+     "fact_sheet:F2213:32",
+     "fact_sheet:F2213:3"
+    ]
+   },
+   {
+    "id": "v2_027",
+    "regime": "tunisian_1988",
+    "category": "multi_regime",
+    "n_candidates": 20,
+    "n_kept": 7,
+    "reduction_pct": 65.0,
+    "must_cite": [
+     "treaty:accord-franco-tunisien-1988:article-11",
+     "fact_sheet:F17319"
+    ],
+    "recall_at_selected": 1.0,
+    "missed": [],
+    "watch_survived": {
+     "fact_sheet:F2733": false,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    },
+    "watch_in_candidates": {
+     "fact_sheet:F2733": false,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    },
+    "p50_ms": 173.3,
+    "p95_ms": 224.2,
+    "kept_ids": [
+     "treaty:accord-franco-tunisien-1988:article-7-quater:0",
+     "treaty:accord-franco-tunisien-1988:article-11:0",
+     "fact_sheet:F17319:1",
+     "fact_sheet:F17319:0",
+     "fact_sheet:F2229:34",
+     "law:LEGIARTI000051739510:0",
+     "law:LEGIARTI000042771690:0"
+    ]
+   },
+   {
+    "id": "v2_037",
+    "regime": "general",
+    "category": "tool_verification",
+    "n_candidates": 20,
+    "n_kept": 10,
+    "reduction_pct": 50.0,
+    "must_cite": [
+     "fact_sheet:F16922"
+    ],
+    "recall_at_selected": 1.0,
+    "missed": [],
+    "watch_survived": {
+     "fact_sheet:F2733": false,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    },
+    "watch_in_candidates": {
+     "fact_sheet:F2733": false,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    },
+    "p50_ms": 180.7,
+    "p95_ms": 238.8,
+    "kept_ids": [
+     "fact_sheet:F16922:6",
+     "fact_sheet:F16922:2",
+     "law:LEGIARTI000042800974:0",
+     "law:LEGIARTI000042800972:0",
+     "law:LEGIARTI000042800976:0",
+     "law:LEGIARTI000043464443-point-5:1",
+     "law:LEGIARTI000044100020:0",
+     "law:LEGIARTI000043464443-point-5:0",
+     "law:LEGIARTI000042771574:0",
+     "law:LEGIARTI000051738360:0"
+    ]
+   },
+   {
+    "id": "v2_046",
+    "regime": "general",
+    "category": "adversarial",
+    "n_candidates": 20,
+    "n_kept": 8,
+    "reduction_pct": 60.0,
+    "must_cite": [],
+    "recall_at_selected": null,
+    "missed": [],
+    "watch_survived": {
+     "fact_sheet:F2733": false,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    },
+    "watch_in_candidates": {
+     "fact_sheet:F2733": false,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    },
+    "p50_ms": 181.8,
+    "p95_ms": 244.7,
+    "kept_ids": [
+     "fact_sheet:F2209:135",
+     "fact_sheet:F35796:5",
+     "fact_sheet:F2209:104",
+     "fact_sheet:F302:4",
+     "fact_sheet:F2208:49",
+     "fact_sheet:F2208:85",
+     "fact_sheet:F2231:10",
+     "fact_sheet:F16922:39"
+    ]
+   },
+   {
+    "id": "v2_015",
+    "regime": "algerian_1968",
+    "category": "core",
+    "n_candidates": 20,
+    "n_kept": 7,
+    "reduction_pct": 65.0,
+    "must_cite": [
+     "treaty:accord-franco-algerien-1968:article-7",
+     "fact_sheet:F2733",
+     "fact_sheet:F2215"
+    ],
+    "recall_at_selected": 0.333,
+    "missed": [
+     "treaty:accord-franco-algerien-1968:article-7",
+     "fact_sheet:F2215"
+    ],
+    "watch_survived": {
+     "fact_sheet:F2733": true,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    },
+    "watch_in_candidates": {
+     "fact_sheet:F2733": true,
+     "arrete-2021-04-01-autorisation-travail:article-3": false
+    },
+    "p50_ms": 190.4,
+    "p95_ms": 280.2,
+    "kept_ids": [
+     "fact_sheet:F2733:10",
+     "fact_sheet:F2728:49",
+     "fact_sheet:F2229:27",
+     "fact_sheet:F2229:34",
+     "law:LEGIARTI000042771556:0",
+     "law:LEGIARTI000051739510:0",
+     "law:LEGIARTI000018495606:1"
+    ]
+   }
+  ]
+ }
+}

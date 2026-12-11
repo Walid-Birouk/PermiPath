@@ -16,7 +16,7 @@ from ingestion.chunker import MAX_CHUNK_CHARS, TextChunk, pack
 from ingestion.drafts import ChunkDraft, SourceMeta
 from ingestion.manifest import JourneyStage
 
-PART_LABELS = {"accord": "Accord", "protocole": "Protocole"}
+PART_LABELS = {"accord": "Accord", "protocole": "Protocole", "arrete": "Arrêté"}
 
 
 class _Model(BaseModel):
@@ -45,7 +45,7 @@ class Change(_Model):
 
 class Provision(_Model):
     id: str = Field(pattern=r"^[a-z0-9-]+$")
-    part: Literal["accord", "protocole"]
+    part: Literal["accord", "protocole", "arrete"]
     label: str
     status: Literal["in_force", "repealed"] = "in_force"
     journey_stages: tuple[JourneyStage, ...] = ()
@@ -103,9 +103,13 @@ def consolidation_drafts(
     source_id: str,
     meta: SourceMeta,
     max_chars: int = MAX_CHUNK_CHARS,
+    source_type: Literal["treaty", "law"] = "treaty",
 ) -> list[ChunkDraft]:
     """Drafts for the provisions in force. Each chunk ends with the instruments that set its
-    wording; its URL is the official publication of the last of them."""
+    wording; its URL is the official publication of the last of them.
+
+    `source_type` is `treaty` for bilateral agreements and `law` for domestic instruments
+    (e.g. an arrêté) kept as consolidations under `laws.consolidations`."""
     drafts: list[ChunkDraft] = []
     for provision in consolidation.provisions:
         if provision.status != "in_force":
@@ -122,7 +126,7 @@ def consolidation_drafts(
         for index, body in enumerate(bodies):
             drafts.append(
                 ChunkDraft(
-                    source_type="treaty",
+                    source_type=source_type,
                     source_id=f"{source_id}:{provision.id}",
                     chunk_index=index,
                     title=f"{consolidation.short_title}, {_citation(provision)}",

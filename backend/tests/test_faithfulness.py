@@ -78,6 +78,28 @@ def test_score_ignores_unjudged_sentences() -> None:
     assert JudgedAnswer([]).score is None
 
 
+def test_gap_and_clarify_sentences_are_never_sent_to_the_judge() -> None:
+    gap = AnswerSentence("The sources do not say.", (), role="gap")
+    clarify = AnswerSentence("What is the exact job title?", (), role="clarify")
+    prompt = render_prompt("Q?", [A, gap, B, clarify], SOURCES)
+    # Only the two claim sentences are numbered; the non-claim ones never reach the judge.
+    assert "1. [S1] The fictional card is valid for 7 moons." in prompt
+    assert "2. [S2, S1] The application is made online for 7 moons." in prompt
+    assert "The sources do not say." not in prompt
+    assert "What is the exact job title?" not in prompt
+
+
+def test_to_judged_marks_gap_and_clarify_unjudged_and_scores_claims_only() -> None:
+    gap = AnswerSentence("The sources do not say.", (), role="gap")
+    clarify = AnswerSentence("What is the exact job title?", (), role="clarify")
+    # Verdict numbers map to claim sentences only (1 -> A, 2 -> B).
+    judged = to_judged(verdicts((1, True), (2, False)), [A, gap, B, clarify])
+    assert [v.verdict for v in judged] == ["supported", "unjudged", "unsupported", "unjudged"]
+    answer = JudgedAnswer(judged)
+    assert answer.score == 0.5
+    assert [v.sentence for v in answer.unsupported] == [B]
+
+
 def test_citable_texts_match_what_the_answer_model_sees() -> None:
     texts_fr = citable_texts([SHEET, SHEET_2], [RULE])
     assert texts_fr[SHEET.id] == f"{SHEET.title}\n{SHEET.text}"

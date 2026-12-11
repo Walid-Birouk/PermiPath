@@ -155,7 +155,7 @@ provisions:
   - id: article-6
     part: accord
     label: Article 6
-    journey_stages: [settling]
+    journey_stages: [arriving, renewing, settling]
     text: |-
       Les dispositions du présent article, ainsi que celles des deux articles suivants, fixent les conditions de délivrance et de renouvellement du certificat de résidence aux ressortissants algériens établis en France ainsi qu'à ceux qui s'y établissent, sous réserve que leur situation matrimoniale soit conforme à la législation française.
       Le certificat de résidence d'un an portant la mention « vie privée et familiale » est délivré de plein droit :

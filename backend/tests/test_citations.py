@@ -85,6 +85,63 @@ def test_abstain_gate() -> None:
     assert abstain_reason(3, False, supported) is None
 
 
+def G(text: str, role: str = "gap") -> AnswerSentence:
+    return AnswerSentence(text, (), role=role)  # type: ignore[arg-type]
+
+
+def test_gap_and_clarify_survive_figure_free_with_empty_chunk_ids() -> None:
+    result = check(
+        [
+            S("En ligne.", "c2"),
+            G("Les sources ne précisent pas ce point."),
+            AnswerSentence("Quel est le montant exact ?", (), role="clarify"),
+        ],
+        CHUNKS,
+    )
+    assert result.dropped == []
+    assert [s.role for s in result.kept] == ["claim", "gap", "clarify"]
+    # Surviving gap/clarify sentences are forced to empty chunk_ids: no fake citation badge.
+    assert result.kept[1].chunk_ids == ()
+    assert result.kept[2].chunk_ids == ()
+    assert result.cited_chunk_ids == ["c2"]
+
+
+def test_at_most_one_gap_and_one_clarify_survive() -> None:
+    result = check(
+        [
+            G("Premier écart."),
+            G("Second écart."),
+            AnswerSentence("Première question ?", (), role="clarify"),
+            AnswerSentence("Seconde question ?", (), role="clarify"),
+        ],
+        CHUNKS,
+    )
+    assert [s.role for s in result.kept] == ["gap", "clarify"]
+    assert [d.reason for d in result.dropped] == ["duplicate_non_claim", "duplicate_non_claim"]
+
+
+def test_gap_or_clarify_with_any_figure_is_dropped() -> None:
+    result = check(
+        [
+            G("Les sources ne donnent pas de délai de 3 jours."),
+            G("Les sources ne parlent pas d'un délai de trois mois."),
+            AnswerSentence("Is the fee 888 euros?", (), role="clarify"),
+            AnswerSentence("Do you earn at least 2 000 €?", (), role="clarify"),
+        ],
+        CHUNKS,
+    )
+    assert result.kept == []
+    assert [d.reason for d in result.dropped] == ["figure_not_in_source"] * 4
+
+
+def test_gap_or_clarify_alone_never_satisfies_the_abstain_gate() -> None:
+    only_gap = check([G("Les sources ne précisent pas cela.")], CHUNKS)
+    assert [s.role for s in only_gap.kept] == ["gap"]
+    assert abstain_reason(3, False, only_gap) == "no_supported_sentence"
+    mixed = check([S("En ligne.", "c2"), G("Les sources ne précisent pas le reste.")], CHUNKS)
+    assert abstain_reason(3, False, mixed) is None
+
+
 @pytest.mark.parametrize(
     ("words", "number"),
     [

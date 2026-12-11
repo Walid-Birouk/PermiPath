@@ -2399,3 +2399,127 @@ def test_treaty_query_still_ranks_governing_first(monkeypatch: pytest.MonkeyPatc
     assert chunk_ids[0] == "treaty:accord:article-x"
     # And the decision should still say agreement governs (precedence.py untouched).
     assert found.decision.governing == "agreement"
+
+
+def test_salary_tool_fires_in_reference_mode_on_smic_question_without_amount() -> None:
+    """A salary/SMIC question with no stated amount still invokes the salary tool in
+    reference mode (gross_amount=None); an unrelated question does not invoke it."""
+    from tools.runtime import ToolFact, ToolOutput
+    from tools.salary import SalaryThresholdInput
+
+    class RecordingSalaryTool:
+        def __init__(self) -> None:
+            self.params: list[SalaryThresholdInput] = []
+
+        def execute(self, params: SalaryThresholdInput) -> ToolOutput:
+            self.params.append(params)
+            fact = ToolFact(
+                id="salary:smic:reference",
+                label="SMIC mensuel brut en vigueur (Publicodes)",
+                value="1999.99 €/mois",  # obviously fake fixture value (rule 6)
+                source_name="URSSAF Mon-Entreprise (Publicodes)",
+                source_url="https://mon-entreprise.urssaf.fr/simulateurs/salaire-brut-net",
+                fetched_at="2026-11-27",
+            )
+            return ToolOutput(
+                tool_name="compute_salary_thresholds",
+                card={"tool": "compute_salary_thresholds", "mode": "reference"},
+                facts=(fact,),
+                source_name=fact.source_name,
+                source_url=fact.source_url,
+                fetched_at=fact.fetched_at,
+            )
+
+    salary = RecordingSalaryTool()
+    graph = build_graph(Deps(FakeRetriever([SHEET]), FakeAnswerer(SUPPORTED), salary_tool=salary))
+    # Turn-2 style: a follow-up asking the SMIC with no amount anywhere in the request.
+    state = graph.invoke(
+        {
+            "question": "Et quel est le salaire minimum (SMIC) exigé ?",
+            "on": ON,
+            "history": [
+                (
+                    "Je veux obtenir un titre de séjour salarié en France",
+                    "Il faut une autorisation de travail.",
+                )
+            ],
+        }
+    )
+    assert state["response"]["kind"] == "answer"
+    assert len(salary.params) == 1
+    assert salary.params[0].gross_amount is None
+    assert salary.params[0].regime_id == "general"
+
+    # No salary intent and no amount -> the tool is not fired at all.
+    salary2 = RecordingSalaryTool()
+    graph2 = build_graph(Deps(FakeRetriever([SHEET]), FakeAnswerer(SUPPORTED), salary_tool=salary2))
+    graph2.invoke({"question": "Quelle est la durée de la carte étudiant ?", "on": ON})
+    assert salary2.params == []
+
+
+def test_model_declined_abstain_default_wording_unchanged_when_nothing_known() -> None:
+    declined = DraftAnswer(True, [])
+    response = run("je cherche du boulot en ile de france", [SHEET], declined)
+    assert response["kind"] == "abstain"
+    assert response["abstain_reason"] == "model_declined"
+    nq = response["next_question"]
+    assert nq is not None
+    assert "préciser" in nq
+    assert "type de poste, salaire, nationalité" in nq
+    # The abstain response now surfaces the genuinely missing context chips too.
+    assert response["missing_context"] == ["permit_type", "nationality", "city"]
+
+
+def test_model_declined_abstain_never_asks_known_profile_fields_fr() -> None:
+    declined = DraftAnswer(True, [])
+    response = run(
+        "je cherche du boulot en ile de france",
+        [SHEET],
+        declined,
+        nationality="algerian",
+        permit_type="employee",
+    )
+    assert response["abstain_reason"] == "model_declined"
+    nq = response["next_question"]
+    assert nq is not None and "préciser" in nq
+    # Nationality and permit type are known: never asked for again.
+    assert "nationalité" not in nq
+    assert "titre de séjour" not in nq
+    # Still asks for the genuinely missing job/salary context.
+    assert "poste" in nq and "salaire" in nq
+    assert response["missing_context"] == ["city"]
+
+
+def test_model_declined_abstain_full_profile_asks_specific_missing_element() -> None:
+    declined = DraftAnswer(True, [])
+    response = run(
+        "je cherche du boulot en ile de france",
+        [SHEET],
+        declined,
+        nationality="algerian",
+        permit_type="employee",
+        salary_gross=42000.0,
+    )
+    assert response["abstain_reason"] == "model_declined"
+    nq = response["next_question"]
+    assert nq is not None
+    assert "nationalité" not in nq
+    # Profile complete -> ask for the specific missing factual element instead.
+    assert "type de contrat" in nq and "intitulé du poste" in nq
+
+
+def test_model_declined_abstain_english_omits_known_nationality() -> None:
+    declined = DraftAnswer(True, [])
+    response = run(
+        "I am looking for a job in France, what do I need?",
+        [SHEET],
+        declined,
+        nationality="algerian",
+    )
+    assert response["lang"] == "en"
+    assert response["abstain_reason"] == "model_declined"
+    nq = response["next_question"]
+    assert nq is not None and "clarify" in nq
+    assert "nationality" not in nq
+    assert "residence permit type" in nq
+    assert "type of job" in nq

@@ -6,7 +6,8 @@ has lexical matches), so the gate does not use a similarity threshold. It abstai
 
 - retrieval returned nothing;
 - the model declared that the retrieved sources do not answer the question;
-- no sentence of the answer survived the citation checker (`rag.citations`).
+- no `claim` sentence of the answer survived the citation checker (`rag.citations`);
+  `gap`/`clarify` sentences never count as support, so they cannot bypass the gate.
 """
 
 from typing import Literal
@@ -23,6 +24,6 @@ def abstain_reason(
         return "no_retrieval"
     if model_declined:
         return "model_declined"
-    if checked is None or not checked.kept:
+    if checked is None or not any(s.role == "claim" for s in checked.kept):
         return "no_supported_sentence"
     return None

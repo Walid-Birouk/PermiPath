@@ -1,4 +1,5 @@
 import { SHARED_LABELS_EN, SHARED_LABELS_FR } from "../lib/i18n-shared";
+import type { Dossier, DossierField } from "../lib/dossier";
 
 export type Lang = "fr" | "en";
 export type Nationality = "unknown" | "other" | "algerian" | "tunisian" | "moroccan";
@@ -155,6 +156,10 @@ export interface AskResponse {
   /** The HMAC token for `query_log_id` that POST /feedback requires with the vote
    *  (backend `app.feedback`); absent on older backends — turns without it cannot vote. */
   feedback_token?: string | null;
+  /** The merged persistent dossier after this turn (backend `rag.dossier.Dossier.to_mapping`);
+   *  the client sends it back as `AskRequest.dossier` on the next `/ask` call so known
+   *  facts survive across turns. Absent on older backends. */
+  dossier?: Dossier | null;
 }
 
 export interface StarterExample {
@@ -181,6 +186,16 @@ export interface Copy {
   emptyThreads: string;
   sections: SidebarSections;
   contextHeading: string;
+  dossierHeading: string;
+  dossierReset: string;
+  dossierFields: Record<DossierField, string>;
+  /** Localized labels for raw dossier enum values, per field (fallback: the raw value). */
+  dossierValueLabels: {
+    nationality: Record<string, string>;
+    regime_id: Record<string, string>;
+    permit: Record<string, string>;
+    journey_stage: Record<string, string>;
+  };
   deleteThread: string;
   questionPlaceholder: string;
   followUpPlaceholder: string;
@@ -256,6 +271,7 @@ export interface Copy {
     spendCap: string;
     upstreamUnavailable: string;
     unreachable: string;
+    timeout: string;
     generic: string;
     retryButton: string;
   };
@@ -342,6 +358,51 @@ export const COPY: Record<Lang, Copy> = {
       historyCount: (count) => `${count} fil${count > 1 ? "s" : ""}`,
     },
     contextHeading: "Contexte",
+    dossierHeading: "Dossier",
+    dossierReset: "Réinitialiser le dossier",
+    dossierFields: {
+      nationality: "Nationalité",
+      regime_id: "Régime",
+      permit: "Titre",
+      journey_stage: "Étape",
+      city: "Ville",
+      department: "Département",
+      occupation: "Métier",
+      salary_eur: "Salaire (EUR)",
+    },
+    dossierValueLabels: {
+      nationality: {
+        unknown: "Non précisée (auto)",
+        algerian: "Algérienne (Accord 1968)",
+        tunisian: "Tunisienne (Accord 1988)",
+        moroccan: "Marocaine (Accord 1987)",
+        other: "Autre hors UE/EEE (CESEDA)",
+      },
+      regime_id: {
+        algerian_1968: "Accord franco-algérien 1968",
+        tunisian_1988: "Accord franco-tunisien 1988",
+        moroccan_1987: "Accord franco-marocain 1987",
+        eu_eea_swiss: "UE/EEE/Suisse",
+        general: "Droit commun (CESEDA)",
+      },
+      permit: {
+        student: "Étudiant",
+        employee: "Salarié",
+        pluriannual: "Pluriannuel",
+        visitor: "Visiteur",
+        private_family: "Vie privée et familiale",
+        receipt: "Récépissé",
+        other: "Autre",
+      },
+      journey_stage: {
+        arriving: "Arrivée & premier titre",
+        renewing: "Renouvellement",
+        working: "Travailler",
+        finishing: "Fin d'études (RECE)",
+        job_offer: "Changement de statut",
+        settling: "Long séjour",
+      },
+    },
     deleteThread: "Supprimer ce fil",
     questionPlaceholder: "Poser une question…",
     followUpPlaceholder: "Poser une question de suivi…",
@@ -542,6 +603,8 @@ export const COPY: Record<Lang, Copy> = {
         "Le service d’analyse est temporairement indisponible. Réessayez dans quelques secondes.",
       unreachable:
         "Le serveur est temporairement injoignable (il est peut-être en cours de réveil). Réessayez dans quelques secondes.",
+      timeout:
+        "La réponse met trop de temps à arriver (vérification approfondie en cours). Réessayez dans quelques instants.",
       generic: "Une erreur est survenue lors du traitement de votre question. Veuillez réessayer.",
       retryButton: "Réessayer",
     },
@@ -670,6 +733,51 @@ export const COPY: Record<Lang, Copy> = {
       historyCount: (count) => `${count} thread${count > 1 ? "s" : ""}`,
     },
     contextHeading: "Context",
+    dossierHeading: "Case profile",
+    dossierReset: "Reset dossier",
+    dossierFields: {
+      nationality: "Nationality",
+      regime_id: "Regime",
+      permit: "Permit",
+      journey_stage: "Stage",
+      city: "City",
+      department: "Department",
+      occupation: "Occupation",
+      salary_eur: "Salary (EUR)",
+    },
+    dossierValueLabels: {
+      nationality: {
+        unknown: "Not specified (auto)",
+        algerian: "Algerian (1968 Agreement)",
+        tunisian: "Tunisian (1988 Agreement)",
+        moroccan: "Moroccan (1987 Agreement)",
+        other: "Other non-EU/EEA (CESEDA)",
+      },
+      regime_id: {
+        algerian_1968: "French-Algerian Agreement 1968",
+        tunisian_1988: "French-Tunisian Agreement 1988",
+        moroccan_1987: "French-Moroccan Agreement 1987",
+        eu_eea_swiss: "EU/EEA/Switzerland",
+        general: "General rules (CESEDA)",
+      },
+      permit: {
+        student: "Student",
+        employee: "Employee",
+        pluriannual: "Multi-year",
+        visitor: "Visitor",
+        private_family: "Private and family life",
+        receipt: "Receipt",
+        other: "Other",
+      },
+      journey_stage: {
+        arriving: "Arrival & first permit",
+        renewing: "Renewing",
+        working: "Working",
+        finishing: "Finishing studies (RECE)",
+        job_offer: "Change of status",
+        settling: "Long term",
+      },
+    },
     deleteThread: "Delete thread",
     questionPlaceholder: "Ask a question…",
     followUpPlaceholder: "Ask a follow-up…",
@@ -870,6 +978,8 @@ export const COPY: Record<Lang, Copy> = {
         "The upstream model or database is temporarily unavailable. Please retry in a few seconds.",
       unreachable:
         "The API is temporarily unreachable (it may be waking up). Please retry in a few seconds.",
+      timeout:
+        "The answer is taking too long (deep verification in progress). Please retry in a few moments.",
       generic: "Something went wrong while answering your question. Please try again.",
       retryButton: "Retry",
     },

@@ -72,6 +72,9 @@ def test_resolve_outcome_applies_the_account_and_ip_ceilings() -> None:
     assert resolve_outcome(1, 100, 11, 10) == "rate_limited"  # IP over, account fine
     assert resolve_outcome(101, 100, 1, 10) == "rate_limited"  # account over
     assert resolve_outcome(101, 100, 11, 10) == "rate_limited"  # both over
+    # Counts are pre-admission: exactly at the limit is already refused.
+    assert resolve_outcome(99, 100, 9, 10) == "ok"
+    assert resolve_outcome(100, 100, 10, 10) == "rate_limited"
 
 
 def test_visitor_hash_is_stable_within_a_day_and_unlinkable_across_days() -> None:
@@ -151,9 +154,11 @@ def test_peek_is_read_only_and_resolves_the_tier(migrated_engine: Engine) -> Non
     first = guard.peek("198.51.100.1", NOW)
     assert first == QuotaSnapshot(limit=10, used=2, tier="anonymous")
     assert guard.peek("198.51.100.1", NOW) == first  # a read changes nothing
-    assert guard.peek("198.51.100.1", NOW, user_id="user-7") == QuotaSnapshot(
-        limit=100, used=0, tier="account"
-    )
+    # The account-tier peek also reads the per-IP counter (audit H2): with 2 anonymous
+    # questions already counted from this IP, remaining is capped by the IP ceiling.
+    account_peek = guard.peek("198.51.100.1", NOW, user_id="user-7")
+    assert account_peek == QuotaSnapshot(limit=100, used=0, tier="account", ip_used=2, ip_limit=10)
+    assert account_peek.remaining == 8  # min(100 - 0, 10 - 2), not 100
     guard.admit("198.51.100.1", NOW, user_id="user-7")
     assert guard.peek("198.51.100.1", NOW, user_id="user-7").used == 1
     with Session(migrated_engine) as session:
@@ -221,16 +226,17 @@ def test_logged_in_accounts_get_the_account_limit(migrated_engine: Engine) -> No
     assert [a.outcome for a in anonymous] == ["ok", "ok", "ok", "ok", "rate_limited"]
     account = [guard.admit("198.51.100.2", NOW, user_id="7") for _ in range(4)]
     assert [a.outcome for a in account] == ["ok", "ok", "ok", "rate_limited"]
-    # Admission carries the tier quota back to the response/headers.
-    assert account[3].limit == 3 and account[3].used == 4
-    assert anonymous[4].limit == 4 and anonymous[4].used == 5
+    # Admission carries the tier quota back to the response/headers; the refused request
+    # is not counted, so `used` stays at the limit.
+    assert account[3].limit == 3 and account[3].used == 3
+    assert anonymous[4].limit == 4 and anonymous[4].used == 4
     with Session(migrated_engine) as session:
         rows = session.execute(select(UsageCounter)).scalars().all()
         ip_keys = {
             visitor_hash(ip, TODAY, b"test-secret") for ip in ("198.51.100.1", "198.51.100.2")
         }
         account_keys = [r for r in rows if r.visitor not in ip_keys]
-        assert len(account_keys) == 1 and account_keys[0].questions == 4
+        assert len(account_keys) == 1 and account_keys[0].questions == 3
         # The stored key is exactly the day-salted account HMAC, never an IP-derived hash.
         assert account_keys[0].visitor == account_hash("7", TODAY, b"test-secret")
         assert all("198.51.100" not in r.visitor and "user" not in r.visitor for r in account_keys)
@@ -285,13 +291,41 @@ def test_account_tier_is_also_capped_by_the_ip_ceiling(migrated_engine: Engine) 
     assert [guard.admit("198.51.100.1", NOW).outcome for _ in range(2)] == ["ok", "ok"]
     refused = guard.admit("198.51.100.1", NOW, user_id="fresh-account")
     assert refused.outcome == "rate_limited"
-    # The account tier still reports its own quota and its own counter.
-    assert refused.limit == 100 and refused.used == 1
+    # The account tier still reports its own quota; the IP-ceiling refusal did NOT
+    # increment the account counter (used stays 0) and reports remaining 0.
+    assert refused.limit == 100 and refused.used == 0
+    assert refused.remaining == 0
     assert guard.admit("198.51.100.2", NOW, user_id="fresh-account").outcome == "ok"
     with Session(migrated_engine) as session:
         row = _analytics(session)
     assert row is not None
     assert row.refused == 1  # the IP-ceiling refusal counted, nothing else did
+
+
+@pytestmark_db
+def test_refused_requests_do_not_consume_quota(migrated_engine: Engine) -> None:
+    """A quota-refused request must not increment any counter: repeated refusals leave the
+    visitor counter at the limit, so the day's quota is only spent on admitted questions."""
+    guard = _guard(migrated_engine, limit=2, account_limit=100)
+    assert [guard.admit("198.51.100.1", NOW).outcome for _ in range(4)] == [
+        "ok",
+        "ok",
+        "rate_limited",
+        "rate_limited",
+    ]
+    with Session(migrated_engine) as session:
+        key = visitor_hash("198.51.100.1", TODAY, b"test-secret")
+        rows = session.execute(select(UsageCounter)).scalars().all()
+    assert [(r.visitor, r.questions) for r in rows] == [(key, 2)]
+    # The account tier from the same (now exhausted) IP is refused without its own
+    # counter being created, and peek reports remaining 0 instead of the account headroom.
+    refused = guard.admit("198.51.100.1", NOW, user_id="user-9")
+    assert refused.outcome == "rate_limited" and refused.remaining == 0
+    snap = guard.peek("198.51.100.1", NOW, user_id="user-9")
+    assert snap.remaining == 0 and snap.used == 0  # min(100 - 0, 2 - 2)
+    with Session(migrated_engine) as session:
+        rows = session.execute(select(UsageCounter)).scalars().all()
+    assert len(rows) == 1  # the account counter was never written
 
 
 @pytestmark_db
@@ -317,7 +351,8 @@ def test_admit_feedback_throttles_in_a_separate_namespace(migrated_engine: Engin
     with Session(migrated_engine) as session:
         feedback_key = visitor_hash("203.0.113.1", TODAY, b"test-secret", "feedback")
         rows = session.execute(select(UsageCounter)).scalars().all()
-        assert [r.questions for r in rows if r.visitor == feedback_key] == [2]
+        # The refused second vote was not counted: the counter stays at 1.
+        assert [r.questions for r in rows if r.visitor == feedback_key] == [1]
         # No b2c question counter was created (the only /ask call was refused pre-counter),
         # and the two feedback votes bumped no analytics — only the /ask spend-cap refusal
         # did (refused=1).

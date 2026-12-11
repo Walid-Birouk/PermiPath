@@ -254,6 +254,12 @@ def test_strip_inline_labels_normalises_malformed_ascii_guillemets() -> None:
     )
     assert _strip_inline_labels("Citation >» et «< autre.") == "Citation » et « autre."
     assert _strip_inline_labels("Propre >> fin << début.") == "Propre » fin « début."
+    # A single trailing `>` paired with an opening « closes the guillemet...
+    assert _strip_inline_labels("Le statut << étudiant > change.") == (
+        "Le statut « étudiant » change."
+    )
+    # ...but a standalone `>` (comparison) is never modified.
+    assert _strip_inline_labels("Valable > 3 mois.") == "Valable > 3 mois."
     # Already clean guillemets and normal punctuation are untouched.
     assert _strip_inline_labels("Déjà « propre » ici.") == "Déjà « propre » ici."
 
@@ -606,12 +612,14 @@ def test_prompt_carries_strict_translation_anti_dump_and_scoped_absence_rules() 
     # Anti-dump: answer only what was asked; name uncovered gaps instead of padding.
     assert "Answer only what the user asked" in general
     assert "state that gap clearly" in general
-    # The anti-padding rule is scoped: no unrelated categories or unasked procedures, but
-    # every relevant figure, threshold, fee, deadline, duration and condition for the
-    # situation asked about must be included.
+    # The anti-padding rule is scoped by turn: Turn 1 weaves the essential practical details
+    # for the specific situation asked about; follow-ups answer only the narrow point asked.
     assert "never pad the answer with unrelated permit categories" in general
-    assert "EVERY relevant figure, threshold" in general
+    assert "Turn 1 (`<conversation_history>` absent)" in general
     assert "specific situation asked about" in general
+    assert "Follow-up turns (`<conversation_history>` present)" in general
+    assert "narrow point the user" in general
+    assert "explique plus" in general
     # Situation match: no first-entry requirements on a change of status.
     assert "Match the user's stated situation" in general
     assert "never present first-entry requirements" in general
@@ -650,3 +658,89 @@ def test_agreement_instruction_scopes_the_absent_permit_rule() -> None:
     # A change of status into a treaty certificate is never an absent permit.
     assert "NEVER treat a change of status" in instruction
     assert "never recite unrelated Article 7" in instruction
+
+
+def test_precedence_instruction_is_history_aware() -> None:
+    decision = PrecedenceDecision("agreement", "rights", regime_id="algerian_1968")
+    # Turn 1 (default): the operative-article opener requirement is intact (golden_v3
+    # single-turn precedence / winning_source compatibility).
+    turn1 = _precedence_instruction(decision)
+    assert turn1 is PRECEDENCE_INSTRUCTIONS["agreement"]
+    assert "open sentence 1 by citing the specific operative agreement article" in turn1
+    # Follow-up: same governing-regime constraint, but no operative-article opener and no
+    # repeated preamble.
+    followup = _precedence_instruction(decision, has_history=True)
+    assert "open sentence 1" not in followup
+    assert "never apply a CESEDA residence rule to an Algerian national" in followup
+    assert "<conversation_history>" in followup
+    assert "do not repeat the legal preamble" in followup
+    assert "NEVER treat a change of status" in followup
+    # Procedure and EU variants keep their constraint on follow-ups too, with the note added.
+    procedure = _precedence_instruction(
+        PrecedenceDecision("agreement", "procedure", regime_id="algerian_1968"),
+        has_history=True,
+    )
+    assert "general procedure sources apply" in procedure
+    assert "follow-up turn" in procedure
+    eu = _precedence_instruction(
+        PrecedenceDecision("general", "rights", regime_id="eu_eea_swiss"), has_history=True
+    )
+    assert "EU free-movement rules govern" in eu
+    assert "follow-up turn" in eu
+    # General decisions stay empty on both turn kinds.
+    assert _precedence_instruction(PrecedenceDecision("general", None), has_history=True) == ""
+
+
+def test_render_messages_passes_has_history_to_the_precedence_instruction() -> None:
+    decision = PrecedenceDecision("agreement", "rights", regime_id="algerian_1968")
+    system_turn1, _ = render_messages("Q ?", "en", [CHUNK], decision)
+    assert "open sentence 1 by citing the specific operative agreement article" in system_turn1
+    system_followup, user = render_messages(
+        "And the salary?", "en", [CHUNK], decision, history=[("Q ?", "A.")]
+    )
+    assert "<conversation_history>" in user
+    assert "open sentence 1" not in system_followup
+    assert "never apply a CESEDA residence rule to an Algerian national" in system_followup
+
+
+def test_prompt_renders_fictional_guide_in_fr_and_en_without_format_errors() -> None:
+    for lang in ("fr", "en"):
+        prompt = render_prompt("Q ?", lang, [CHUNK], PrecedenceDecision("general", None))
+        # The escaped {{ }} of the fictional JSON examples render as single braces.
+        assert "{{" not in prompt and "}}" not in prompt
+        assert '"plan":' in prompt and '"role": "claim"' in prompt
+        assert "Accord X" in prompt and "999 €" in prompt and "888 €" in prompt
+        assert "EXAMPLES ONLY" in prompt and "must NEVER be copied into a real answer" in prompt
+        # The plan/role schema documentation is present.
+        assert "`plan` (first field, hidden)" in prompt
+        assert "for at most ONE sentence stating what the retrieved sources do not cover" in prompt
+
+
+def test_to_draft_parses_plan_and_strips_it_and_threads_role() -> None:
+    structured = StructuredAnswer.model_validate(
+        {
+            "plan": "Turn 1; salary question; R1 has the figure; history empty.",
+            "declined": False,
+            "sentences": [
+                {"text": "Une phrase.", "source_ids": ["S1"]},
+                {
+                    "text": "Les sources ne le précisent pas.",
+                    "source_ids": [],
+                    "role": "gap",
+                },
+                {
+                    "text": "Quel est le poste exact ?",
+                    "source_ids": [],
+                    "role": "clarify",
+                },
+            ],
+        }
+    )
+    assert structured.plan.startswith("Turn 1")
+    draft = to_draft(structured, None, [CHUNK])
+    # The plan is discarded at the draft boundary: no field carries it.
+    assert not hasattr(draft, "plan")
+    assert "Turn 1" not in draft.sentences[0].text
+    # Roles thread through; claims keep their default.
+    assert [s.role for s in draft.sentences] == ["claim", "gap", "clarify"]
+    assert draft.sentences[0].chunk_ids == ("fact_sheet:F1:0",)

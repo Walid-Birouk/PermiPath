@@ -45,9 +45,13 @@ regimes:
     non_applicable_permits:
       - talent
       - talent_salarie_qualifie
+      - talent_chercheur
+      - talent_famille
       - carte_bleue_europeenne
       - rece
       - csp_etudiant
+      - csp_salarie
+      - cr_ld_ue
     notice_key: algerian_agreement
 
   - id: tunisian_1988

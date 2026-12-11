@@ -10,6 +10,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
+from typing import Literal
 
 import httpx2
 import yaml
@@ -94,7 +95,11 @@ def load_fact_sheets(manifest: Manifest, sheets: list[Sheet], errors: list[str])
 
 
 def load_laws(
-    manifest: Manifest, sheets: Iterable[Sheet], client: LegifranceClient, on: date
+    manifest: Manifest,
+    sheets: Iterable[Sheet],
+    client: LegifranceClient,
+    on: date,
+    sources_dir: Path = MANIFEST_PATH.parent,
 ) -> LoadResult:
     result = LoadResult("law")
     sheets = list(sheets)
@@ -115,6 +120,15 @@ def load_laws(
         _fetch_articles(client, code, citing, on, result)
         for annex in code.annexes:
             _load_annex(client, code, annex, on, result)
+    for entry in manifest.laws.consolidations:
+        entry_meta = SourceMeta(
+            authority="official",
+            nationality_scope=entry.nationality_scope or "all",
+            domain=entry.domain,
+        )
+        _load_consolidation(
+            sources_dir / entry.path, entry.source_id, entry_meta, result, source_type="law"
+        )
     return result
 
 
@@ -244,7 +258,13 @@ def load_case_law(manifest: Manifest, client: LegifranceClient) -> LoadResult:
     return result
 
 
-def _load_consolidation(path: Path, source_id: str, meta: SourceMeta, result: LoadResult) -> None:
+def _load_consolidation(
+    path: Path,
+    source_id: str,
+    meta: SourceMeta,
+    result: LoadResult,
+    source_type: Literal["treaty", "law"] = "treaty",
+) -> None:
     try:
         consolidation = load_consolidation(path)
     except (OSError, ValueError, yaml.YAMLError) as exc:
@@ -253,4 +273,6 @@ def _load_consolidation(path: Path, source_id: str, meta: SourceMeta, result: Lo
     if consolidation.status != "verified":
         result.notes.append(f"{path.name}: {consolidation.status}, not indexed until verified")
         return
-    result.drafts.extend(consolidation_drafts(consolidation, source_id, meta))
+    result.drafts.extend(
+        consolidation_drafts(consolidation, source_id, meta, source_type=source_type)
+    )

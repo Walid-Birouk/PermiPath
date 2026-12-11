@@ -40,6 +40,24 @@ class Settings(BaseSettings):
     """Opt-in for the post-retrieval Jev `Score` reranker (D-040 addendum): OFF by default —
     set `JEV_RERANK_ENABLED=1` to re-enable chunk pruning after fusion. Upfront triage
     (route, handoff override, extract skip) stays active whenever the router is enabled."""
+    jev_model: str = "jev-1.14.0"
+    """System One model used by `rag.jev_router` (pinned by the 2026-12-11 A/B benchmark,
+    evals/bench/). Override with `JEV_MODEL`."""
+    regime_pack_enabled: bool = False
+    """Opt-in for the deterministic Regime Pack CAG layer (`rag.regime_pack`): pack chunks of
+    the active regime are merged into hybrid retrieval, deduplicated by chunk id. OFF by
+    default; enable with `REGIME_PACK_ENABLED=1`."""
+    two_tier_entailment_enabled: bool = False
+    """Opt-in for the two-tier faithfulness gate (`rag.entailment`): a fast System 1 Noul per
+    claim sentence, escalating only mid-band probabilities to the `mistral-large-4-0` judge.
+    OFF by default — enable with `TWO_TIER_ENTAILMENT_ENABLED=1`."""
+    entailment_fast_provider: str = "auto"
+    """Fast tier of the two-tier gate: `auto` (gemini-decision-1 when GEMINI_API_KEY is set,
+    else jev-1.14.0), `gemini`, or `jev`."""
+    entailment_uncertain_low: float = 0.20
+    """Noul P(supported) at or below this is unsupported without escalation."""
+    entailment_uncertain_high: float = 0.80
+    """Noul P(supported) at or above this is supported without escalation."""
     extractor_model: str = "mistral-small-2506"
     """EU-hosted Mistral model for the silent intent extractor (D-026); cheap and fast by design."""
     context_model: str = "mistral-small-2506"

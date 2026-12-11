@@ -1,14 +1,17 @@
 # Consolidated text of the Franco-Tunisian agreement of 17 March 1988, as amended by the
-# 19 December 1991 and 8 September 2000 amendments. Read by `ingestion.consolidation`;
-# indexed only once `status` is `verified`.
+# 19 December 1991 and 8 September 2000 amendments and by the Protocol on concerted migration
+# management signed in Tunis on 28 April 2008 (Décret n° 2009-905 du 24 juillet 2009).
+# Read by `ingestion.consolidation`; indexed only once `status` is `verified`.
 #
-# Verified by the maintainer against the original paper scan (internal coms/scans/accord-franco-tunisien-17-mars.pdf).
+# Verified by the maintainer against the original paper scan (internal coms/scans/accord-franco-tunisien-17-mars.pdf)
+# and the official JO PDF of the 2008 Protocol (joe_20090726_0171_0004.pdf, JORF 26 juillet 2009 n° 0171, texte 4),
+# transcribed verbatim on 2026-12-10.
 
 version: 1
 status: verified         # draft | verified
 verified_by: maintainer
-verified_at: 2026-12-03
-consolidated_at: 2026-12-03
+verified_at: 2026-12-10
+consolidated_at: 2026-12-10
 title: >-
   Accord du 17 mars 1988 entre le Gouvernement de la République française et le Gouvernement de
   la République tunisienne en matière de séjour et de travail, modifié par les avenants du
@@ -16,37 +19,58 @@ title: >-
 short_title: Accord franco-tunisien du 17 mars 1988
 
 instruments:
+  # JORF ids verified via Légifrance consult/jorf on 2026-12-10: the previously used
+  # JORFTEXT000000701193 is an unrelated 1985 décret (nomination de conseillers à la Cour de
+  # cassation). The 2008 Protocol (Décret n° 2009-905 du 24 juillet 2009,
+  # JORFTEXT000020900798) has NO machine-readable text in the API (its Annexe section is empty;
+  # scan only), so its provisions below are transcribed verbatim from the official JO PDF
+  # (joe_20090726_0171_0004.pdf), not from the API.
   - id: accord-1988
     title: Accord du 17 mars 1988 en matière de séjour et de travail
     signed_on: 1988-03-17
     in_force_from: 1989-02-01
     publication: Décret n° 89-87 du 8 février 1989, JORF du 11 février 1989
-    publication_url: https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000000701193
+    publication_url: https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000000701093
     transcribed_from: >-
       internal coms/scans/accord-franco-tunisien-17-mars.pdf (verified against the original paper
       scan by the maintainer, 2026-12-03).
-    transcription_url: https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000000701193
+    transcription_url: https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000000701093
   - id: avenant-1991
     title: Avenant du 19 décembre 1991 à l'accord du 17 mars 1988
     signed_on: 1991-12-19
     in_force_from: 1992-07-01
-    publication: Décret n° 92-616 du 3 juillet 1992
-    publication_url: https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000000701193
+    publication: Décret n° 92-616 du 3 juillet 1992, JORF du 7 juillet 1992
+    publication_url: https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000000174459
     transcribed_from: >-
       internal coms/scans/accord-franco-tunisien-17-mars.pdf (consolidated with the 2000 amendment).
-    transcription_url: https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000000701193
+    transcription_url: https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000000174459
   - id: avenant-2000
     title: Avenant du 8 septembre 2000 à l'accord du 17 mars 1988 modifié par l'avenant du 19 décembre 1991
     signed_on: 2000-09-08
     in_force_from: 2003-11-01
-    publication: Décret n° 2003-976 du 8 octobre 2003
-    publication_url: https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000000701193
+    publication: Décret n° 2003-976 du 8 octobre 2003, JORF du 16 octobre 2003
+    publication_url: https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000000429909
     transcribed_from: >-
       internal coms/scans/accord-franco-tunisien-17-mars.pdf (verified against the original paper
       scan by the maintainer, 2026-12-03).
-    transcription_url: https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000000701193
+    transcription_url: https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000000429909
+  - id: protocole-2008
+    title: >-
+      Protocole relatif à la gestion concertée des migrations entre le Gouvernement de la
+      République française et le Gouvernement de la République tunisienne (ensemble deux
+      annexes), signé à Tunis le 28 avril 2008, publié avec l'accord-cadre du même jour
+    signed_on: 2008-04-28
+    in_force_from: 2009-07-01
+    publication: Décret n° 2009-905 du 24 juillet 2009, JORF du 26 juillet 2009
+    publication_url: https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000020900798
+    transcribed_from: >-
+      Official JO PDF joe_20090726_0171_0004.pdf (JORF 26 juillet 2009, n° 0171, texte 4 sur 37),
+      transcribed verbatim on 2026-12-10 (OCR artifacts fixed, legal wording exact).
+    transcription_url: https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000020900798
 
 provisions:
+  # NOTE: this "preambule" holds the 2000 amendment's preamble, not the 1988 accord's own
+  # (see editorial_notes at the end of this file).
   - id: preambule
     part: accord
     label: Préambule
@@ -92,6 +116,17 @@ provisions:
       Ces titres de séjour confèrent à leurs titulaires le droit d'exercer en France la profession de leur choix. Ils sont renouvelables de plein droit.
     history:
       - {instrument: accord-1988, change: original}
+
+  # Inserted after article 3 by article 2.1.1 a) of the 2008 Protocol (verbatim from the JO PDF).
+  - id: article-3-bis
+    part: accord
+    label: Article 3 bis
+    journey_stages: [arriving]
+    text: |-
+      Article 3 bis :
+      Le ressortissant tunisien admis pour la première fois au séjour en France ou qui entre régulièrement en France entre l'âge de seize ans et l'âge de dix-huit ans, et qui souhaite s'y maintenir durablement, prépare son intégration républicaine dans la société française. A cette fin, il conclut le contrat d'accueil et d'intégration prévu par la réglementation française.
+    history:
+      - {instrument: protocole-2008, provision: "Article 2.1.1 a) — article 3 bis nouveau", change: inserted}
 
   - id: article-4
     part: accord
@@ -154,14 +189,15 @@ provisions:
       Ils peuvent, dans les autres cas, solliciter un titre de séjour valable un an.
       Les ressortissants tunisiens mineurs de dix-huit ans qui remplissent les conditions prévues à l'article 7 bis, ou qui sont mentionnés au e ou au f de l'article 10, ainsi que les mineurs entrés en France pour y poursuivre des études sous couvert d'un visa de séjour d'une durée supérieure à trois mois reçoivent, sur leur demande, un document de circulation.
       c) Reçoivent de plein droit un titre de séjour renouvelable valable un an et donnant droit à l'exercice d'une activité professionnelle dans les conditions fixées à l'article 7 :
-      - les ressortissants français qui justifient par tous moyens résider habituellement en Tunisie depuis plus de dix ans, le séjour en qualité d'étudiant n'étant pas pris en compte dans la limite de cinq ans ;
+      - les ressortissants français qui, à la date d'entrée en vigueur de l'accord signé à Tunis le 28 avril 2008, justifient par tous moyens résider habituellement en Tunisie depuis plus de dix ans, le séjour en qualité d'étudiant n'étant pas pris en compte dans la limite de cinq ans ;
       - les ressortissants français qui justifient par tous moyens résider habituellement en Tunisie depuis qu'ils ont atteint au plus l'âge de dix ans.
       d) Reçoivent de plein droit un titre de séjour renouvelable valable un an et donnant droit à l'exercice d'une activité professionnelle dans les conditions fixées à l'article 7 :
-      - les ressortissants tunisiens qui justifient par tous moyens résider habituellement en France depuis plus de dix ans, le séjour en qualité d'étudiant n'étant pas pris en compte dans la limite de cinq ans ;
+      - les ressortissants tunisiens qui, à la date d'entrée en vigueur de l'accord signé à Tunis le 28 avril 2008, justifient par tous moyens résider habituellement en France depuis plus de dix ans, le séjour en qualité d'étudiant n'étant pas pris en compte dans la limite de cinq ans ;
       - les ressortissants tunisiens qui justifient par tous moyens résider habituellement en France depuis qu'ils ont atteint au plus l'âge de dix ans.
     history:
       - {instrument: avenant-1991, change: inserted}
       - {instrument: avenant-2000, provision: Article 7 ter nouveau, change: replaced}
+      - {instrument: protocole-2008, provision: "Article 2.1.1 b) et c) — 2e alinéas de l'article 7 ter c) et d)", change: replaced}
 
   - id: article-7-quater
     part: accord
@@ -239,10 +275,76 @@ provisions:
     history:
       - {instrument: accord-1988, change: original}
 
+  # --- Protocole relatif à la gestion concertée des migrations du 28 avril 2008 -----------
+  # Operative provisions for residence and work in France, transcribed verbatim from the
+  # official JO PDF (joe_20090726_0171_0004.pdf). Development-aid annexes of the accord-cadre,
+  # Annexe II (readmission documents) and diplomatic boilerplate are deliberately skipped.
+  - id: protocole-2008-article-2-2
+    part: protocole
+    label: "Protocole 2008, article 2.2 — Étudiants"
+    journey_stages: [finishing, job_offer]
+    text: |-
+      2.2.1. Les étudiants tunisiens résidant en France et désireux d'y trouver un premier emploi auront accès à l'ensemble des offres d'emploi et de stages disponibles en France.
+      2.2.2. Une autorisation de séjour d'une durée de validité de six mois, renouvelable une fois, est délivrée de plein droit au ressortissant tunisien qui, ayant achevé avec succès, dans un établissement d'enseignement supérieur français habilité au plan national ou dans un établissement d'enseignement supérieur tunisien lié à un établissement d'enseignement supérieur français par une convention de délivrance de diplôme en partenariat international, un cycle de formation conduisant à un diplôme au moins équivalent au master ou à la licence professionnelle, souhaite compléter sa formation par une première expérience professionnelle en France dans la perspective de son retour en Tunisie.
+      Pendant la durée de cette autorisation, le ressortissant tunisien est autorisé à chercher et à exercer un emploi ouvrant droit à une rémunération au moins égale à une fois et demie la rémunération mensuelle minimale en vigueur en France.
+      A l'issue de la période mentionnée au premier alinéa, le ressortissant tunisien titulaire d'un emploi ou justifiant d'une promesse d'embauche satisfaisant aux conditions énoncées ci-dessus, est autorisé à séjourner en France pour l'exercice de son activité professionnelle, sans que la situation de l'emploi ne lui soit opposable.
+      Dans le cas contraire, une autorisation provisoire de séjour de même nature que celle mentionnée au premier alinéa, d'une durée de validité de six mois non renouvelable, lui est délivrée de plein droit. Si, pendant cette seconde période, l'intéressé obtient un emploi satisfaisant aux conditions énoncées au premier alinéa, il est procédé comme prévu au troisième alinéa.
+    history:
+      - {instrument: protocole-2008, provision: "Article 2.2", change: original}
+
+  - id: protocole-2008-article-2-3
+    part: protocole
+    label: "Protocole 2008, article 2.3 — Migration pour motifs professionnels"
+    journey_stages: [job_offer, working]
+    text: |-
+      2.3.1. Les deux Parties conviennent de favoriser la mobilité des jeunes entre les deux pays et de leur permettre, à l'issue de leur séjour, de revenir dans leur pays d'origine avec, si possible, une promesse d'embauche. Elles conviennent d'organiser dans ce cadre des opérations de vulgarisation concernant l'Accord relatif aux échanges de jeunes professionnels signé le 4 décembre 2003.
+      Le nombre de jeunes professionnels français ou tunisiens autorisés à bénéficier des dispositions de l'accord relatif aux échanges de jeunes professionnels du 4 décembre 2003 est porté à 1 500 par an.
+      La durée d'emploi du jeune professionnel est portée à 24 mois si l'intéressé présente à l'appui de sa candidature un projet professionnel de retour élaboré avec l'appui de l'organisme public compétent de son pays.
+      Les volontaires internationaux en entreprises (VIE) français envoyés en Tunisie bénéficient d'une autorisation de travail et d'un titre de séjour sur production de l'attestation de l'organisme français compétent qui les détache dans une entreprise en Tunisie. Leur nombre ne s'impute pas sur le contingent de quatre cadres expatriés, autorisés aux entreprises offshore par la réglementation tunisienne. Il est pris en compte dans le cadre de l'Accord relatif aux échanges de jeunes professionnels dans la limite de 100.
+      2.3.2. Un titre de séjour « compétences et talents » peut être accordé au ressortissant tunisien susceptible de participer, du fait de ses compétences et de ses talents, de façon significative et durable au développement économique ou au rayonnement, notamment intellectuel, scientifique, culturel, humanitaire ou sportif de la France et, directement ou indirectement, de la Tunisie. Il est accordé pour une durée de trois ans, renouvelable une fois. Le titulaire de ce titre est dispensé de la signature du contrat d'accueil et d'intégration.
+      Les deux Parties s'engagent à conjuguer leurs efforts afin de faciliter chaque année la délivrance de la carte de séjour « compétences et talents » à 1 500 ressortissants tunisiens résidant en Tunisie et désireux d'être admis au séjour en France.
+      Les deux Parties s'engagent à se concerter régulièrement quant à la définition des catégories de bénéficiaires du titre de séjour « compétences et talents ». Le comité de pilotage est informé chaque année des décisions de délivrance de ce titre de séjour prises par l'autorité compétente française.
+      2.3.3. Le titre de séjour portant la mention « salarié », prévu par le premier alinéa de l'article 3 de l'Accord du 17 mars 1988 modifié, est délivré à un ressortissant tunisien en vue de l'exercice, sur l'ensemble du territoire français, de l'un des métiers énumérés sur la liste figurant à l'Annexe I du présent Protocole, sur présentation d'un contrat de travail visé par l'autorité française compétente sans que soit prise en compte la situation de l'emploi. Cette liste peut être modifiée par échange de lettres entre les deux Parties.
+      Les deux Parties s'engagent à conjuguer leurs efforts afin de faciliter chaque année la délivrance du titre de séjour mentionné à l'alinéa précédent à 3 500 ressortissants tunisiens.
+      2.3.4. Un titre de séjour pluriannuel portant la mention « travailleur saisonnier », d'une durée de trois ans, renouvelable, et permettant de travailler en France jusqu'à six mois par an, est délivré au ressortissant tunisien titulaire d'un contrat de travail saisonnier d'une durée minimale de trois mois et qui s'engage à maintenir sa résidence hors de France. Le titulaire de ce titre est dispensé de la signature du contrat d'accueil et d'intégration.
+      Les deux Parties s'engagent à conjuguer leurs efforts afin de faciliter chaque année la délivrance du titre de séjour « travailleur saisonnier » à 2 500 ressortissants tunisiens.
+    history:
+      - {instrument: protocole-2008, provision: "Article 2.3", change: original}
+
+  - id: protocole-2008-annexe-1
+    part: protocole
+    label: "Protocole 2008, annexe I — Liste des métiers ouverts aux ressortissants tunisiens"
+    journey_stages: [job_offer, working]
+    text: |-
+      LISTE DES MÉTIERS OUVERTS AUX RESSORTISSANTS TUNISIENS (annexe I du protocole, ouverte par l'article 2.3.3 : délivrance du titre « salarié » sans prise en compte de la situation de l'emploi)
+      Bâtiment et travaux publics : Monteur en structures bois (charpentier). Couvreur. Dessinateur du BTP. Géomètre. Chargé d'études techniques du BTP. Chef de chantier du BTP. Conducteur de travaux du BTP. Opérateur de production de céramiques et de matériaux de construction. Monteur en structures métalliques.
+      Hôtellerie, restauration et alimentation : Gouvernant en établissement hôtelier (spécialité : gouvernant d'étage). Cuisinier. Employé polyvalent de restauration. Serveur en restauration. Employé en terminal de cuisson (boulangerie, viennoiserie). Barman (spécialité : commis de bar) uniquement saisonniers. Prép prod pâtis-confiserie.
+      Mécanique, travaux des métaux : Agent de découpage des métaux. Chaudronnier-tôlier. Stratifieur-mouliste. Opérateur-régleur sur machine-outil. Mécanicien d'engins de chantier, de levage et manutention et de machines agricoles. Dessinateur-projet construction mécanique. Dessinateur de la construction mécanique et du travail des métaux. Technicien de fabrication de la construction mécanique et du travail des métaux. Technicien qualité de la construction mécanique et du travail des métaux.
+      Électricité, électronique : Interconnecteur en matériel électrique et électromécanique. Contrôleur en électricité et électronique. Agent d'encadrement de production électrique et électronique. Dessinateur-projeteur en électricité et électronique. Dessinateur en électricité et électronique. Technicien de contrôle-essai-qualité en électricité et électronique.
+      Maintenance : Polymaintenicien. Technicien d'installation d'équipements industriels et professionnels (spécialité : technicien en électronique). Technicien d'installation d'équipements industriels et professionnels (spécialité : technicien en télécommunication). Installateur-maintenicien en systèmes automatisés. Installateur-maintenicien en ascenseurs (et autres systèmes automatiques). Inspecteur de mise en conformité. Maintenicien des systèmes thermiques, climatiques et frigorifiques. Maintenicien en électronique.
+      Ingénieurs, cadres de l'industrie : Cadre technique de la production. Cadre technique d'entretien, maintenance, travaux neufs.
+      Transports, logistique et tourisme : Technicien de méthodes-ordonnancement-planification de l'industrie. Responsable logistique.
+      Industries de process : Opérateur sur machines et appareils de fabrication des industries alimentaires. Opérateur de formage (transformation) du verre. Pilote d'installation de production cimentière. Technicien de production des industries de process. Opérateur de transformation des viandes (abattage, préparation et conditionnement).
+      Matériaux souples, bois, industries graphiques (industries légères) : Conducteur de machine de fabrication des industries de l'ameublement et du bois (et matériaux associés). Façonneur bois et matériaux associés (production de série). Agent d'encadrement des industries, de l'ameublement et du bois. Opérateur de production de panneaux à base de bois. Technicien des industries de l'ameublement et du bois.
+      Gestion, administration des entreprises : Consultant en formation. Cadre de la comptabilité. Cadre de l'audit et du contrôle comptable et financier. Cadre financier spécialisé. Analyste de gestion. Cadre de la gestion des ressources humaines. Juriste. Chargé d'analyses et de développement (spécialité : économie).
+      Informatique : Informaticien d'exploitation (spécialité : technicien en informatique de gestion). Informaticien d'étude. Informaticien expert. Organisateur informaticien.
+      Études et recherche : Cadre technique d'études scientifiques et de recherche fond (spécialité : physicien). Cadre technique d'études scientifiques et de recherche fond (spécialité : chimiste).
+      Banque et assurances : Conseiller en crédit bancaire. Responsable d'exploitation en assurances.
+      Commerce : Technicien de la vente à distance. Attaché commercial en biens intermédiaires et matières premières. Marchandiseur. Cadre technico-commercial.
+      Enseignement, formation : Enseignant d'enseignement général (spécialité : enseignant lettres arabe, maths, physique-chimie).
+      Télécommunications : Technicien d'installation d'équipements industriels et professionnels (technicien d'installation en télécommunications).
+      Agriculture : Arboriculteur-viticulteur. Conducteurs d'engins d'exploitation agricole et forestière.
+    history:
+      - {instrument: protocole-2008, provision: "Annexe I", change: original}
+
 not_consolidated:
-  - Accord-cadre relatif à la gestion concertée des migrations et au développement solidaire du 28 avril 2008 (Décret n° 2009-905 du 24 juillet 2009), a separate bilateral instrument.
+  - Accord-cadre relatif à la gestion concertée des migrations et au développement solidaire du 28 avril 2008 (Décret n° 2009-905 du 24 juillet 2009), a separate bilateral instrument (its development-aid annexes and the accord-cadre's own articles are out of scope for residence/work in France).
+  - Protocole 2008 article 1 (visa de circulation) and article 3 (réadmission), and annexe II (documents de réadmission) — circulation/readmission, not residence/work in France.
+  - Protocole en matière de développement solidaire (annexes I-III) — development aid, out of scope.
 
 editorial_notes:
   - "Article 3 al. 2: source PDF typo 'mayens d'existence' corrected to 'moyens d'existence'."
   - "Article 10 1 b): source PDF typo 'à moins de vingt et un ans' corrected to 'a moins de vingt et un ans'."
   - "Stray closing French quotation marks after quoted permit mentions in Articles 7 quater, 9 f) and 10 f) normalized to balanced « … »."
+  - "The preambule below is the preamble of the 2000 amendment (avenant-2000), not the 1988 accord's own preamble: the 1988 original JO text is scan-only in the Légifrance API (JORFTEXT000000701093 returns no article content), so the 1988 preamble could not be transcribed verbatim from the API."
+  - "Protocole 2008 provisions (article-3-bis, article-7-ter 2e alinéas, 2.2, 2.3, annexe I) transcribed verbatim from the official JO PDF joe_20090726_0171_0004.pdf on 2026-12-10; OCR artifacts (e.g. « Art. 1cr. », guillemets, degree signs) fixed, legal wording exact."

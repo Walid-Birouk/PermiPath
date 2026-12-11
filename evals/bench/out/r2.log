@@ -1,0 +1,117 @@
+{
+ "run_id": "r2",
+ "latency_ms": 31128.9,
+ "response_kind": "answer",
+ "abstain_reason": null,
+ "governing": "agreement",
+ "regime_id": "algerian_1968",
+ "dual_regime_ids": [
+  "algerian_1968"
+ ],
+ "explicit_regime_set": true,
+ "jev_regime": "algerian_1968",
+ "jev_regime_probabilities": {
+  "algerian_1968": 0.8,
+  "tunisian_1988": 0.0,
+  "moroccan_1987": 0.0,
+  "eu_eea_swiss": 0.0,
+  "general": 0.2
+ },
+ "jev_topic": "rights",
+ "extract_skipped": null,
+ "rule_ids": [
+  "algerian-status-change-fee"
+ ],
+ "tools_invoked": [
+  "compute_salary_thresholds",
+  "lookup_employer",
+  "lookup_job_tension"
+ ],
+ "top10_chunks": [
+  {
+   "id": "treaty:accord-franco-algerien-1968:article-7:0",
+   "source_id": "accord-franco-algerien-1968:article-7",
+   "title": "Accord franco-algérien du 27 décembre 1968, article 7",
+   "score": 0.03655
+  },
+  {
+   "id": "treaty:accord-franco-algerien-1968:article-7:1",
+   "source_id": "accord-franco-algerien-1968:article-7",
+   "title": "Accord franco-algérien du 27 décembre 1968, article 7",
+   "score": 0.03451
+  },
+  {
+   "id": "treaty:accord-franco-algerien-1968:article-5:0",
+   "source_id": "accord-franco-algerien-1968:article-5",
+   "title": "Accord franco-algérien du 27 décembre 1968, article 5",
+   "score": 0.03269
+  },
+  {
+   "id": "case_law:CETATEXT000053612496:2",
+   "source_id": "CETATEXT000053612496",
+   "title": "Conseil d'État, 2ème - 7ème chambres réunies, 02/03/2026, 500835 (ECLI:FR:CECHR:2026:500835.20260302)",
+   "score": 0.03636
+  },
+  {
+   "id": "case_law:CETATEXT000053612496:3",
+   "source_id": "CETATEXT000053612496",
+   "title": "Conseil d'État, 2ème - 7ème chambres réunies, 02/03/2026, 500835 (ECLI:FR:CECHR:2026:500835.20260302)",
+   "score": 0.03629
+  },
+  {
+   "id": "fact_sheet:F2733:10",
+   "source_id": "F2733",
+   "title": "Autorisation de travail d'un Algérien salarié en France",
+   "score": 0.0248
+  },
+  {
+   "id": "fact_sheet:F16922:2",
+   "source_id": "F16922",
+   "title": "Carte talent : carte de séjour pluriannuelle d'un étranger en France",
+   "score": 0.03636
+  },
+  {
+   "id": "law:LEGIARTI000051738360:0",
+   "source_id": "LEGIARTI000051738360",
+   "title": "CESEDA, article R421-16 A",
+   "score": 0.03173
+  },
+  {
+   "id": "fact_sheet:F16922:32",
+   "source_id": "F16922",
+   "title": "Carte talent : carte de séjour pluriannuelle d'un étranger en France",
+   "score": 0.02989
+  },
+  {
+   "id": "fact_sheet:F2229:34",
+   "source_id": "F2229",
+   "title": "Étudiant étranger : comment travailler en France après ses études ?",
+   "score": 0.02951
+  }
+ ],
+ "watch_ids_present": {
+  "accord-franco-algerien-1968:article-7": true,
+  "F2215": false,
+  "F2733": true,
+  "R. 5221-20": false,
+  "arrete-2021-04-01-autorisation-travail:article-3": false
+ },
+ "raw_draft_sentences": [
+  {
+   "text": "Pour un ressortissant algérien, l'article 7 de l'accord franco-algérien du 27 décembre 1968 fixe les conditions de délivrance du certificat de résidence, et ni la carte « talent – salarié qualifié » ni la carte RECE ne font partie des certificats que cet article prévoit.",
+   "chunk_ids": [
+    "treaty:accord-franco-algerien-1968:article-7:0",
+    "treaty:accord-franco-algerien-1968:article-7:1"
+   ],
+   "role": "claim"
+  },
+  {
+   "text": "Pour exercer une activité salariée, l'accord prévoit un certificat de résidence valable un an, pour toutes professions et toutes régions et renouvelable, délivré après le contrôle médical d'usage et sur présentation d'un contrat de travail visé par les services du ministre chargé de l'emploi, la mention « salarié » valant autorisation de travail exigée par la législation française.",
+   "chunk_ids": [
+    "treaty:accord-franco-algerien-1968:article-7:0"
+   ],
+   "role": "claim"
+  },
+  {
+   "text": "Le Conseil d'État a confirmé que cet accord régit d'une manière complète les conditions dans lesquelles les ressortissants algériens peuvent séjourner en France et y exercer une activité professionnelle, les dispositions du CESEDA relatives aux différents titres de s
+EXIT:0

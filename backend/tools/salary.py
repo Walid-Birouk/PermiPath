@@ -130,7 +130,9 @@ def load_salary_thresholds(engine: Engine) -> SalaryThresholds | None:
 class SalaryThresholdInput(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    gross_amount: float = Field(gt=0, le=5_000_000)
+    gross_amount: float | None = Field(default=None, gt=0, le=5_000_000)
+    """`None` = reference mode: no user amount to compare, the tool returns the live SMIC
+    plus the applicable sourced thresholds (a « quel est le salaire minimum ? » question)."""
     period: Literal["monthly", "annual"] = "annual"
     cadre: bool = False
     regime_id: str = "general"
@@ -149,16 +151,10 @@ class PublicodesClient:
         self._timeout_s = timeout_s
         self._http = http
 
-    def evaluate_salary(self, monthly_gross_eur: float, cadre: bool = False) -> dict[str, float]:
-        situation: dict[str, Any] = {
-            "salarié . contrat . salaire brut": f"{monthly_gross_eur:.2f} €/mois",
-        }
-        if cadre:
-            situation["salarié . contrat . statut cadre"] = "oui"
-        payload = {
-            "expressions": ["SMIC", "salarié . rémunération . net . à payer avant impôt"],
-            "situation": situation,
-        }
+    def _evaluate(self, expressions: list[str], situation: dict[str, Any]) -> list[Any]:
+        """POST `/api/v1/evaluate` and return the raw `evaluate` array (one entry per
+        expression); raises `ToolError` on any transport/payload failure."""
+        payload = {"expressions": expressions, "situation": situation}
         client = self._http or httpx2.Client(base_url=self._base_url, timeout=self._timeout_s)
         try:
             response = client.post("/api/v1/evaluate", json=payload)
@@ -169,9 +165,21 @@ class PublicodesClient:
         finally:
             if self._http is None:
                 client.close()
-
         evaluated = body.get("evaluate") if isinstance(body, dict) else None
-        if not isinstance(evaluated, list) or len(evaluated) < 2:
+        if not isinstance(evaluated, list) or not evaluated:
+            raise ToolError("publicodes returned malformed evaluate array")
+        return evaluated
+
+    def evaluate_salary(self, monthly_gross_eur: float, cadre: bool = False) -> dict[str, float]:
+        situation: dict[str, Any] = {
+            "salarié . contrat . salaire brut": f"{monthly_gross_eur:.2f} €/mois",
+        }
+        if cadre:
+            situation["salarié . contrat . statut cadre"] = "oui"
+        evaluated = self._evaluate(
+            ["SMIC", "salarié . rémunération . net . à payer avant impôt"], situation
+        )
+        if len(evaluated) < 2:
             raise ToolError("publicodes returned malformed evaluate array")
         smic_val = _extract_number(evaluated[0])
         net_val = _extract_number(evaluated[1])
@@ -181,6 +189,19 @@ class PublicodesClient:
             "smic_monthly_gross_eur": round(smic_val, 2),
             "estimated_monthly_net_eur": round(net_val, 2),
         }
+
+    def evaluate_smic_reference(self) -> dict[str, float | None]:
+        """Live statutory SMIC with no salary situation (reference mode): monthly gross, plus
+        hourly gross when the Publicodes model exposes it. Never a hardcoded figure."""
+        evaluated = self._evaluate(["SMIC", "SMIC horaire"], {})
+        smic_val = _extract_number(evaluated[0])
+        if smic_val is None or smic_val <= 0:
+            raise ToolError("publicodes returned non-numeric SMIC")
+        result: dict[str, float | None] = {"smic_monthly_gross_eur": round(smic_val, 2)}
+        hourly = _extract_number(evaluated[1]) if len(evaluated) > 1 else None
+        if hourly is not None and hourly > 0:
+            result["smic_hourly_gross_eur"] = round(hourly, 2)
+        return result
 
 
 def _extract_number(entry: Any) -> float | None:
@@ -219,6 +240,8 @@ class SalaryThresholdTool:
         )
 
     def execute(self, params: SalaryThresholdInput) -> ToolOutput | None:
+        if params.gross_amount is None:
+            return self._execute_reference(params)
         monthly_gross = (
             round(params.gross_amount, 2)
             if params.period == "monthly"
@@ -370,6 +393,141 @@ class SalaryThresholdTool:
                     fetched_at=fetched_at,
                 )
             )
+        return ToolOutput(
+            tool_name="compute_salary_thresholds",
+            card=card,
+            facts=tuple(facts),
+            source_name=PUBLICODES_SOURCE_NAME,
+            source_url=PUBLICODES_SOURCE_URL,
+            fetched_at=fetched_at,
+        )
+
+    def _execute_reference(self, params: SalaryThresholdInput) -> ToolOutput | None:
+        """Reference mode (no user amount): the live SMIC from URSSAF Publicodes paired with
+        the sourced permit thresholds that apply under `regime_id`, so a « quel est le
+        salaire minimum ? » question gets grounded live figures. Fails closed (None) when
+        Publicodes is unreachable; threshold rules still cite their own sourced rule."""
+        cache_key = "reference:smic"
+
+        def _fetch(now: datetime) -> dict[str, Any]:
+            values = self.client.evaluate_smic_reference()
+            return {**values, "fetched_at": now.date().isoformat()}
+
+        data = self._executor.run(cache_key, _fetch)
+        if data is None:
+            return None
+
+        smic_monthly = float(data["smic_monthly_gross_eur"])
+        smic_hourly_raw = data.get("smic_hourly_gross_eur")
+        smic_hourly = float(smic_hourly_raw) if smic_hourly_raw is not None else None
+        fetched_at = str(data["fetched_at"])
+        regime = get_regime(params.regime_id)
+        t = self.thresholds
+        rece = t.rece_monthly_gross if t is not None else None
+        talent = t.talent_annual_gross if t is not None else None
+        blue_card = t.blue_card_annual_gross if t is not None else None
+
+        thresholds_card: dict[str, Any] = {
+            "smic_salarie": {
+                "required_monthly_eur": smic_monthly,
+                "meets": None,
+                "applicable": True,
+            },
+        }
+        if rece is not None:
+            thresholds_card["rece_master_exemption"] = {
+                "required_monthly_eur": rece.amount,
+                "meets": None,
+                "applicable": _is_threshold_applicable("rece_master_exemption", regime),
+            }
+        if talent is not None:
+            thresholds_card["talent_salarie_qualifie"] = {
+                "required_annual_eur": talent.amount,
+                "meets": None,
+                "applicable": _is_threshold_applicable("talent_salarie_qualifie", regime),
+            }
+        if blue_card is not None:
+            thresholds_card["carte_bleue_europeenne"] = {
+                "required_annual_eur": blue_card.amount,
+                "meets": None,
+                "applicable": _is_threshold_applicable("carte_bleue_europeenne", regime),
+            }
+
+        card: dict[str, Any] = {
+            "tool": "compute_salary_thresholds",
+            "mode": "reference",
+            "regime_id": regime.id,
+            "gross_amount_eur": None,
+            "smic_monthly_gross_eur": smic_monthly,
+            "smic_hourly_gross_eur": smic_hourly,
+            "cadre": params.cadre,
+            "thresholds": thresholds_card,
+            "source_name": PUBLICODES_SOURCE_NAME,
+            "source_url": PUBLICODES_SOURCE_URL,
+            "fetched_at": fetched_at,
+        }
+
+        facts: list[ToolFact] = [
+            ToolFact(
+                id="salary:smic:reference",
+                label="SMIC mensuel brut en vigueur (Publicodes)",
+                value=f"{smic_monthly:.2f} €/mois",
+                source_name=PUBLICODES_SOURCE_NAME,
+                source_url=PUBLICODES_SOURCE_URL,
+                fetched_at=fetched_at,
+            )
+        ]
+        if smic_hourly is not None:
+            facts.append(
+                ToolFact(
+                    id="salary:smic:hourly",
+                    label="SMIC horaire brut en vigueur (Publicodes)",
+                    value=f"{smic_hourly:.2f} €/heure",
+                    source_name=PUBLICODES_SOURCE_NAME,
+                    source_url=PUBLICODES_SOURCE_URL,
+                    fetched_at=fetched_at,
+                )
+            )
+        summary = [f"SMIC={smic_monthly:.2f} €/mois"]
+        # Only the thresholds applicable under the regime are exposed as citable facts;
+        # each cites its own sourced rule (Service-Public fact sheet), never Publicodes.
+        if rece is not None and _is_threshold_applicable("rece_master_exemption", regime):
+            facts.append(
+                ToolFact(
+                    id="salary:threshold:reference:rece",
+                    label="Seuil mensuel brut requis (RECE / dispense master)",
+                    value=f"{rece.amount:.2f} €/mois",
+                    source_name=rece.source_name,
+                    source_url=rece.source_url,
+                    fetched_at=fetched_at,
+                )
+            )
+            summary.append(f"RECE/dispense={rece.amount:.2f} €/mois")
+        if talent is not None and _is_threshold_applicable("talent_salarie_qualifie", regime):
+            facts.append(
+                ToolFact(
+                    id="salary:threshold:reference:talent",
+                    label="Seuil annuel brut requis (Talent salarié qualifié)",
+                    value=f"{talent.amount:.0f} €/an",
+                    source_name=talent.source_name,
+                    source_url=talent.source_url,
+                    fetched_at=fetched_at,
+                )
+            )
+            summary.append(f"Talent={talent.amount:.0f} €/an")
+        if blue_card is not None and _is_threshold_applicable("carte_bleue_europeenne", regime):
+            facts.append(
+                ToolFact(
+                    id="salary:threshold:reference:blue_card",
+                    label="Seuil annuel brut requis (Carte bleue européenne)",
+                    value=f"{blue_card.amount:.0f} €/an",
+                    source_name=blue_card.source_name,
+                    source_url=blue_card.source_url,
+                    fetched_at=fetched_at,
+                )
+            )
+            summary.append(f"Carte bleue UE={blue_card.amount:.0f} €/an")
+        card["threshold_summary"] = ", ".join(summary)
         return ToolOutput(
             tool_name="compute_salary_thresholds",
             card=card,

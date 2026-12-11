@@ -81,7 +81,7 @@ class FakeSalaryTool:
             raise RuntimeError("urssaf down")
         card = {
             "tool": "compute_salary_thresholds",
-            "monthly_gross_eur": round(params.gross_amount / 12.0, 2),
+            "monthly_gross_eur": round((params.gross_amount or 0) / 12.0, 2),
             "annual_gross_eur": params.gross_amount,
             "thresholds": {
                 "smic_salarie": {"required_monthly_eur": 1234.56, "meets": self.meets_smic},

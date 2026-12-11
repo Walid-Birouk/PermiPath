@@ -1,0 +1,52 @@
+{
+ "model": "jev-1.14.0",
+ "set": "golden_v3",
+ "n": 56,
+ "accuracy": 1.0,
+ "confusion_matrix": {
+  "general": {
+   "general": 40
+  },
+  "algerian_1968": {
+   "algerian_1968": 7
+  },
+  "moroccan_1987": {
+   "moroccan_1987": 3
+  },
+  "eu_eea_swiss": {
+   "eu_eea_swiss": 4
+  },
+  "tunisian_1988": {
+   "tunisian_1988": 2
+  }
+ },
+ "per_regime": {
+  "general": {
+   "n": 40,
+   "accuracy": 1.0
+  },
+  "algerian_1968": {
+   "n": 7,
+   "accuracy": 1.0
+  },
+  "tunisian_1988": {
+   "n": 2,
+   "accuracy": 1.0
+  },
+  "moroccan_1987": {
+   "n": 3,
+   "accuracy": 1.0
+  },
+  "eu_eea_swiss": {
+   "n": 4,
+   "accuracy": 1.0
+  }
+ },
+ "ece_confidence_10bin": 0.0332,
+ "brier_confidence": 0.0048,
+ "p50_ms": 132.5,
+ "p95_ms": 169.3,
+ "misclassified": [],
+ "errors": [],
+ "gemini_decision_1": "BLOCKED: GEMINI_API_KEY / GOOGLE_API_KEY not set in env or .env"
+}

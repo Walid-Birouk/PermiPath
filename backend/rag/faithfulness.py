@@ -109,9 +109,10 @@ def citable_texts(
 def render_prompt(
     question: str, sentences: Sequence[AnswerSentence], sources: Mapping[str, str]
 ) -> str:
-    """Sources cited by at least one sentence, labelled S1..Sn in order of first citation;
-    sentences numbered from 1 with the labels they cite. An id missing from `sources` is not
-    listed (the sentence then cites nothing the judge can read)."""
+    """Sources cited by at least one sentence, labelled S1..Sn in order of first citation.
+    Only `claim` sentences are numbered and sent to the judge (`gap`/`clarify` sentences are
+    excluded — they are marked `unjudged` by `to_judged` and never scored); an id missing from
+    `sources` is not listed (the sentence then cites nothing the judge can read)."""
     labels: dict[str, str] = {}
     for sentence in sentences:
         for source_id in sentence.chunk_ids:
@@ -120,7 +121,7 @@ def render_prompt(
     listed = "\n\n".join(f"{label}\n{sources[i]}" for i, label in labels.items())
     numbered = "\n".join(
         f"{n}. [{', '.join(labels[i] for i in s.chunk_ids if i in labels) or 'none'}] {s.text}"
-        for n, s in enumerate(sentences, start=1)
+        for n, s in enumerate((s for s in sentences if s.role == "claim"), start=1)
     )
     return PROMPT_PATH.read_text(encoding="utf-8").format(
         question=question, sources=listed, sentences=numbered
@@ -143,12 +144,19 @@ def to_judged(
     structured: StructuredVerdicts | None, sentences: Sequence[AnswerSentence]
 ) -> list[SentenceVerdict]:
     """Verdicts in sentence order. A sentence the model skipped (or numbered out of range) is
-    `unjudged`; when the model judges a sentence twice, the first verdict counts."""
+    `unjudged`; when the model judges a sentence twice, the first verdict counts. Non-`claim`
+    sentences (`gap`/`clarify`) are always `unjudged`: they are never sent to the judge, so the
+    score reflects legal claims only."""
     by_number: dict[int, _Verdict] = {}
     for given in structured.verdicts if structured else []:
         by_number.setdefault(given.sentence, given)
     result = []
-    for n, sentence in enumerate(sentences, start=1):
+    n = 0
+    for sentence in sentences:
+        if sentence.role != "claim":
+            result.append(SentenceVerdict(sentence, "unjudged"))
+            continue
+        n += 1
         v = by_number.get(n)
         if v is None:
             result.append(SentenceVerdict(sentence, "unjudged"))

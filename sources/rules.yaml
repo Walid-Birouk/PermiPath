@@ -612,9 +612,9 @@ rules:
     verified_at: 2026-12-06
   # --- Batch 2 verified rows ---
   - id: employer-work-auth-online
-    permit: cst_etudiant
+    permit: cst_salarie
     nationality_scope: all
-    topic: deadline
+    topic: documents
     stage: job_offer
     label: {fr: "Modalité de la demande d'autorisation de travail par l'employeur lors d'une embauche", en: "How the employer files the work-authorisation request when hiring"}
     value: "la demande d'autorisation de travail se fait uniquement en ligne, sur le téléservice ANEF (administration-etrangers-en-france.interieur.gouv.fr/immiprousager)"
@@ -633,3 +633,103 @@ rules:
     source: fact_sheet:F16922
     verified_by: maintainer
     verified_at: 2026-12-08
+  # --- Batch 3 verified rows (2026-12-10, live Légifrance API + service-public.fr) ---
+  - id: algerian-student-first-issue-fee
+    permit: cr_etudiant
+    nationality_scope: algerian
+    topic: fee
+    stage: arriving
+    label: {fr: "Coût de la 1re délivrance du certificat de résidence d'1 an algérien (mention étudiant)", en: "Cost of the first issue of the 1-year Algerian residence certificate (student)"}
+    value: "150 € (droit de timbre de 50 € + taxe de 100 €) par timbres fiscaux"
+    quote: "Le coût de 1re délivrance est 150 € (droit de timbre de 50 € + taxe de 100 €) par timbres fiscaux."
+    source: fact_sheet:F2215
+    verified_by: maintainer
+    verified_at: 2026-12-10
+  - id: algerian-nonstudent-first-issue-fee
+    permit: cr_salarie
+    nationality_scope: algerian
+    topic: fee
+    stage: arriving
+    label: {fr: "Coût de la 1re délivrance du certificat de résidence d'1 an algérien (hors étudiant)", en: "Cost of the first issue of the 1-year Algerian residence certificate (non-student)"}
+    value: "350 € (taxe de 300 € + droit de timbre de 50 €) par timbres fiscaux"
+    quote: "Le coût de 1re délivrance est de 350 € (taxe de 300 € + droit de timbre de 50 €) par timbres fiscaux."
+    source: fact_sheet:F2215
+    verified_by: maintainer
+    verified_at: 2026-12-10
+  - id: salarie-first-issue-fee
+    permit: cst_salarie
+    nationality_scope: all
+    topic: fee
+    stage: job_offer
+    label: {fr: "Coût de la 1re délivrance de la carte de séjour salarié", en: "Cost of the first issue of the salarié residence card"}
+    value: "350 € (droit de timbre de 50 € + taxe de 300 €) par timbres fiscaux"
+    quote: "Le coût de 1ère délivrance est de 350 € (droit de timbre de 50 € et taxe de 300 €) par timbres fiscaux."
+    source: fact_sheet:F15898
+    verified_by: maintainer
+    verified_at: 2026-12-10
+  - id: salarie-renewal-fee
+    permit: cst_salarie
+    nationality_scope: all
+    topic: fee
+    stage: renewing
+    label: {fr: "Coût du renouvellement de la carte de séjour salarié", en: "Cost of renewing the salarié residence card"}
+    value: "250 € (droit de timbre de 50 € + taxe de 200 €) par timbres fiscaux"
+    quote: "le coût est de 250 € (droit de timbre de 50 € + taxe de 200 €)"
+    source: fact_sheet:F15898
+    verified_by: maintainer
+    verified_at: 2026-12-10
+  - id: rece-first-issue-fee
+    permit: rece
+    nationality_scope: all
+    topic: fee
+    stage: finishing
+    label: {fr: "Coût de la 1re délivrance de la carte recherche d'emploi / création d'entreprise", en: "Cost of the first issue of the job-search / business-creation card"}
+    value: "150 € (droit de timbre de 50 € + taxe de 100 €) par timbres fiscaux"
+    quote: "Le coût de 1re délivrance est de 150 € (droit de timbre de 50 € + taxe de 100 €) par timbres fiscaux."
+    source: fact_sheet:F17319
+    verified_by: maintainer
+    verified_at: 2026-12-10
+  - id: regularisation-visa-fee
+    permit: cst_salarie
+    nationality_scope: all
+    topic: fee
+    stage: arriving
+    label: {fr: "Droit de visa de régularisation pour un premier titre de séjour", en: "Regularisation visa fee for a first residence title"}
+    value: "300 €, dont 100 € non remboursables perçus lors de la demande de titre"
+    quote: "acquitte un droit de visa de régularisation de 300 euros, dont 100 euros, non remboursables, sont perçus lors de la demande de titre"
+    source: law:LEGIARTI000042772046
+    verified_by: maintainer
+    verified_at: 2026-12-10
+  - id: implicit-refusal-90-days
+    permit: cst_salarie
+    nationality_scope: all
+    topic: deadline
+    stage: renewing
+    label: {fr: "Délai de réponse de l'administration et refus implicite (90 jours)", en: "Administration response deadline and implicit refusal (90 days)"}
+    value: "la décision implicite de rejet naît au terme d'un délai de quatre-vingt-dix jours à compter du dépôt d'une demande complète, pouvant être prolongé de trente jours en cas de complexité particulière"
+    quote: "La décision implicite de rejet mentionnée à l' article R.* 432-1 naît au terme d'un délai de quatre-vingt-dix jours à compter du dépôt d'une demande complète."
+    source: law:LEGIARTI000042801368
+    verified_by: maintainer
+    verified_at: 2026-12-10
+  - id: pluriannuelle-resident-language-level
+    permit: cr_10_ans
+    nationality_scope: all
+    topic: language_requirement
+    stage: settling
+    label: {fr: "Niveau de français exigé (A2 pluriannuelle, B1 résident) depuis le 1er janvier 2026", en: "French level required (A2 multi-year, B1 resident card) since 1 January 2026"}
+    value: "niveau A2 pour les cartes de séjour pluriannuelles, niveau B1 pour les cartes de résident"
+    quote: "Depuis le 1er janvier 2026, les ressortissants étrangers non européens qui sollicitent la délivrance d'une 1re carte de séjour pluriannuelle ou d'une 1re carte de résident doivent justifier d'une maîtrise de la langue française, de niveau A2 pour les cartes de séjour pluriannuelles, de niveau B1 pour les cartes de résidents."
+    source: fact_sheet:F34501
+    verified_by: maintainer
+    verified_at: 2026-12-10
+  - id: civic-exam-pluriannuelle-resident
+    permit: cr_10_ans
+    nationality_scope: all
+    topic: residence_requirement
+    stage: settling
+    label: {fr: "Examen civique obligatoire pour la pluriannuelle et la carte de résident", en: "Civic exam required for the multi-year and resident cards"}
+    value: "la réussite à un examen civique est obligatoire pour accéder à une carte de séjour pluriannuelle ou à une carte de résident"
+    quote: "La réussite à un examen civique est également obligatoire pour accéder à une carte de séjour pluriannuelle ou à une carte de résident."
+    source: fact_sheet:F34501
+    verified_by: maintainer
+    verified_at: 2026-12-10

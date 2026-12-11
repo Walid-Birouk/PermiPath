@@ -44,7 +44,9 @@ from guardrails.scope import ScopeDecision, classify, detect_history_injection
 from ingestion.annuaire.client import LocalOffice
 from rag.abstain import abstain_reason
 from rag.answer import MISSING_CONTEXT_KEYS, Answerer, DraftAnswer
-from rag.citations import AnswerSentence, CheckedAnswer, check
+from rag.citations import AnswerSentence, CheckedAnswer, DroppedSentence, check
+from rag.dossier import Dossier, merge_dossier
+from rag.entailment import TwoTierEntailmentGate
 from rag.extract import IntentExtractor
 from rag.faithfulness import citable_texts
 from rag.jev_router import (
@@ -62,6 +64,7 @@ from rag.jev_router import enabled as jev_enabled
 from rag.jev_router import rerank_opted_in as jev_rerank_opted_in
 from rag.local_office import LocalOfficeLookup, office_to_dict
 from rag.precedence import Topic, get_regime, order, regime_for_iso, regime_governs_domain
+from rag.regime_pack import REGIME_PACKS, RegimePackSource, merge_pack, pack_context
 from rag.retrieval import RetrievedChunk
 from rag.rules import RuleRow, RulesLookup, scoped_lookup
 from rag.search import Retriever, SearchResult, search
@@ -99,6 +102,16 @@ _JOB_INTENT_HINT_RE = re.compile(
 )
 _LIST_INTENT_RE = re.compile(
     r"liste|tous les|quels sont les|quel sont les|recense|lister|\ball (jobs|occupations)\b",
+    re.IGNORECASE,
+)
+
+# A salary/SMIC question without a stated amount still fires the salary tool in reference
+# mode (live SMIC + applicable sourced thresholds), e.g. « quel est le SMIC ? » or a turn-2
+# « et le salaire minimum ? ».
+_SALARY_REFERENCE_HINT_RE = re.compile(
+    r"smic|salaire (minimum|minimal|brut minimum)|r[ée]mun[ée]ration minimale|"
+    r"seuil de salaire|combien (faut-il|dois-je) gagner|minimum (salary|wage)|"
+    r"salary threshold",
     re.IGNORECASE,
 )
 
@@ -270,17 +283,6 @@ def _detect_domain(*texts: str) -> str | None:
     return None
 
 
-_NEXT_QUESTION_CLARIFY: dict[Literal["fr", "en"], str] = {
-    "fr": (
-        "Pouvez-vous préciser ce que vous cherchez exactement (type de poste, salaire, "
-        "nationalité) ? Je vous orienterai alors vers la source officielle adaptée."
-    ),
-    "en": (
-        "Could you clarify what you are looking for (type of job, salary, nationality)? "
-        "I will then point you to the right official source."
-    ),
-}
-
 _NEXT_QUESTION_LOCATION: dict[Literal["fr", "en"], str] = {
     "fr": (
         "Dans quelle ville ou quel code postal résidez-vous ? Cela me permet d'afficher votre "
@@ -355,6 +357,12 @@ class AskState(TypedDict, total=False):
     jev_missing_fields: list[str]
     """Missing-context keys flagged by Jev's lazy-prompt triage (D-040), merged into the
     response's `missing_context` chips."""
+    dossier: Dossier | None
+    """Persistent structured profile (nationality, regime, permit, stage, city, occupation,
+    salary) carried across turns by the client; merged deterministically in `route`/`clarify`
+    without clobbering known facts. Legacy per-request fields stay authoritative."""
+    regime_pack_chunk_ids: list[str]
+    """Ids of Regime Pack (CAG) chunks merged into `search` beyond hybrid retrieval."""
     explicit_regime_set: bool
     """True when the request explicitly set `nationality` or `regime_id` (captured in `route`
     before `clarify` overwrites them from inferred signals). Drives the soft-union rule:
@@ -367,6 +375,28 @@ def _retrieval_query(question: str, history: Sequence[tuple[str, str]]) -> str:
         return question
     prev_q = history[-1][0].strip()
     return f"{prev_q} {question}" if prev_q else question
+
+
+def _route_dossier(state: AskState) -> tuple[Dossier, dict[str, Any]]:
+    """Merge the incoming client dossier with this request's explicit fields.
+
+    Returns the merged `Dossier` plus legacy `AskState` back-fills: a fact known in the
+    dossier but omitted from this turn's request fields is restored into the legacy keys
+    (`nationality`, `regime_id`, ...) so downstream nodes see it. Explicit request fields
+    always win over the dossier.
+    """
+    dossier = merge_dossier(state.get("dossier"), Dossier.from_state(state))
+    backfill: dict[str, Any] = {}
+    for key, value in dossier.to_state_updates().items():
+        # `regime_id` is derived, not a stored leaf: it is always re-resolved in `clarify`
+        # from the (possibly dossier-restored) nationality, so never back-fill it here —
+        # otherwise a stale dossier regime would override an explicit new nationality.
+        if key == "regime_id":
+            continue
+        current = state.get(key)
+        if current is None or current == "" or current == "unknown":
+            backfill[key] = value
+    return dossier, backfill
 
 
 def _missing_context(
@@ -384,6 +414,42 @@ def _missing_context(
     jev_flagged = state.get("jev_missing_fields") or []
     wanted = {k for k in (*flagged, *forced, *jev_flagged) if k in MISSING_CONTEXT_KEYS}
     return [k for k in _MISSING_CONTEXT_ORDER if k in wanted and not provided[k]]
+
+
+def _clarify_question(state: AskState) -> str:
+    """Profile-aware clarifying question on a model-declined abstain: never asks for a field
+    the state already knows (nationality, permit type, salary, job); when the profile is
+    already complete, asks for the specific missing factual element instead. With nothing
+    known, the wording is the historical default (type de poste, salaire, nationalité)."""
+    fr = state["lang"] == "fr"
+    items: list[str] = []
+    if (
+        state.get("salary_gross") is None
+        and not state.get("job_query")
+        and not state.get("rome_code")
+    ):
+        items.append("type de poste" if fr else "type of job")
+        items.append("salaire" if fr else "salary")
+    if state.get("nationality", "unknown") == "unknown":
+        items.append("nationalité" if fr else "nationality")
+    if not state.get("permit_type"):
+        items.append("type de titre de séjour" if fr else "residence permit type")
+    if not items:
+        items = (
+            ["type de contrat", "intitulé du poste", "démarche visée", "préfecture de résidence"]
+            if fr
+            else ["contract type", "job title", "target procedure", "prefecture"]
+        )
+    listed = ", ".join(items)
+    if fr:
+        return (
+            "Pouvez-vous préciser ce que vous cherchez exactement "
+            f"({listed}) ? Je vous orienterai alors vers la source officielle adaptée."
+        )
+    return (
+        "Could you clarify what you are looking for "
+        f"({listed})? I will then point you to the right official source."
+    )
 
 
 def _group_blocks(
@@ -486,6 +552,13 @@ class Deps:
     fallback_answerer: Answerer | None = None
     """Optional fallback answerer used when the primary one raises (D-033); built only when
     `FALLBACK_ANSWER_MODEL` is set, so production behaviour is unchanged."""
+    pack_source: RegimePackSource | None = None
+    """Optional Regime Pack (CAG) source: when set, deterministic high-priority regime chunks
+    are merged into the hybrid retrieval result in `retrieve` (dedup by chunk id). None
+    disables the pack layer (default; tests and offline evals unchanged)."""
+    entailment_gate: TwoTierEntailmentGate | None = None
+    """Optional two-tier faithfulness gate applied to kept claim sentences in
+    `check_citations`. None (default) keeps the live pipeline judge-free, exactly as before."""
 
 
 def _notices(state: AskState, *names: str) -> list[str]:
@@ -647,7 +720,11 @@ def build_graph(deps: Deps) -> Any:
     tracer = deps.tracer
     jev_lookup = deps.jev if deps.jev is not None else _DefaultJevLookup()
 
-    def route(state: AskState) -> AskState:
+    def route(state: AskState) -> dict[str, Any]:
+        # Returns a plain dict: besides the typed `AskState` keys it may carry the
+        # dossier back-fill of legacy keys, which is not expressible as a TypedDict
+        # literal with ** expansion.
+        dossier, dossier_backfill = _route_dossier(state)
         scrubbed = scrub_pii(state["question"])
         raw_history = state.get("history") or []
         clean_history = [(scrub_pii(q).text, scrub_pii(a).text) for q, a in raw_history[-6:]]
@@ -723,6 +800,10 @@ def build_graph(deps: Deps) -> Any:
             "lang": lang,
             "lang_detected": lang_detected,
             "jev": jev,
+            # Persistent dossier: incoming client dossier merged with explicit request
+            # fields; `clarify` later merges the inferred/extracted values on top.
+            "dossier": dossier,
+            **dossier_backfill,
             # Captured before `clarify` overwrites nationality/regime_id from inferred
             # signals: explicit request fields are hard filters, inferred ones soft-union.
             "explicit_regime_set": bool(state.get("regime_id"))
@@ -883,6 +964,19 @@ def build_graph(deps: Deps) -> Any:
             regime_id = _NATIONALITY_REGIME.get(given) or detect_regime(
                 state["question"], nationality_code
             )
+        # Dossier fallback: a follow-up that names no nationality (e.g. "changer de
+        # statut vers salarié") would otherwise resolve to "general" and pull the
+        # common-law work pack + tension list; the regime established on an earlier
+        # turn (persisted in the dossier) still governs. An explicit nationality or
+        # regime in this request always wins (resolved above / captured in route).
+        dossier_regime = getattr(state.get("dossier"), "regime_id", None)
+        if (
+            regime_id in (None, "general")
+            and given == "unknown"
+            and not state.get("explicit_regime_set")
+            and dossier_regime
+        ):
+            regime_id = dossier_regime
         if (
             regime_id == "general"
             and not nationality_code
@@ -925,6 +1019,11 @@ def build_graph(deps: Deps) -> Any:
             domain_fallback = _detect_domain(state["question"], prev_q)
             if domain_fallback is not None:
                 updates["domain"] = domain_fallback
+        # Persist the resolved profile into the dossier: extracted + inferred + explicit
+        # facts merge on top of the incoming dossier; a follow-up that omits a field never
+        # clobbers the fact established on an earlier turn.
+        merged_view = {**state, **updates}
+        updates["dossier"] = merge_dossier(state.get("dossier"), Dossier.from_state(merged_view))
         return updates
 
     def after_clarify(state: AskState) -> str:
@@ -1064,9 +1163,13 @@ def build_graph(deps: Deps) -> Any:
 
     def _planned_tools(state: AskState) -> list[tuple[str, Any]]:
         tasks: list[tuple[str, Any]] = []
-        if deps.salary_tool is not None and state.get("salary_gross") is not None:
+        salary_gross = state.get("salary_gross")
+        if deps.salary_tool is not None and (
+            salary_gross is not None or _SALARY_REFERENCE_HINT_RE.search(state["question"])
+        ):
             salary_params = SalaryThresholdInput(
-                gross_amount=float(state["salary_gross"]),  # type: ignore[arg-type]
+                # No stated amount but a salary/SMIC question: reference mode (gross None).
+                gross_amount=float(salary_gross) if salary_gross is not None else None,
                 period=state.get("salary_period", "annual"),
                 cadre=bool(state.get("salary_cadre", False)),
                 regime_id=state.get("regime_id") or "general",
@@ -1084,14 +1187,22 @@ def build_graph(deps: Deps) -> Any:
             job_query = state.get("job_query")
             tension_mode = state.get("tension_mode")
             region_code = state.get("region_code")
+            tension_regime_id = state.get("regime_id") or "general"
             tension_params: JobTensionInput | None = None
             if rome_code:
-                tension_params = JobTensionInput(rome_code=str(rome_code), region_code=region_code)
+                tension_params = JobTensionInput(
+                    rome_code=str(rome_code), region_code=region_code, regime_id=tension_regime_id
+                )
             elif tension_mode == "list_region" and region_code:
-                tension_params = JobTensionInput(mode="list_region", region_code=region_code)
+                tension_params = JobTensionInput(
+                    mode="list_region", region_code=region_code, regime_id=tension_regime_id
+                )
             elif job_query:
                 tension_params = JobTensionInput(
-                    mode="search_job", job_query=str(job_query)[:80], region_code=region_code
+                    mode="search_job",
+                    job_query=str(job_query)[:80],
+                    region_code=region_code,
+                    regime_id=tension_regime_id,
                 )
             if tension_params is not None:
                 tension_tool = deps.tension_tool
@@ -1322,6 +1433,18 @@ def build_graph(deps: Deps) -> Any:
             tool_outputs = []
         if office is not None:
             tool_outputs = [*tool_outputs, _office_tool_output(office)]
+        # Regime Pack (CAG layer): deterministically merge the active regime's high-priority
+        # grounded chunks into the hybrid result, deduplicated by chunk id, so governing
+        # sources (treaty article 7, F2733, F2215, R. 5221-20, arrete 2021-04-01) survive
+        # even when hybrid top-k retrieval misses them. Off when `deps.pack_source` is None.
+        pack_ids: list[str] = []
+        if deps.pack_source is not None:
+            pack_regime = state.get("regime_id") or "general"
+            if pack_regime in REGIME_PACKS:
+                context = pack_context(state.get("stage"), state.get("domain"))
+                pack = deps.pack_source.pack_chunks(pack_regime, context, state["on"])
+                if pack:
+                    found, pack_ids = merge_pack(found, pack)
         invoked = [o.tool_name for o in tool_outputs]
         return {
             "search": found,
@@ -1331,6 +1454,7 @@ def build_graph(deps: Deps) -> Any:
             "dual_regime_ids": dual_regime_ids,
             "retrieval_retried": retried,
             "reranker_kept_count": reranker_kept,
+            "regime_pack_chunk_ids": pack_ids,
         }
 
     def after_retrieve(state: AskState) -> str:
@@ -1423,6 +1547,50 @@ def build_graph(deps: Deps) -> Any:
             if not checked.kept and tool_facts and not state["draft"].declined:
                 fallback = _tool_fact_fallback(state["draft"], tool_facts)
                 checked = check(fallback.sentences, citable)
+            # Optional two-tier entailment gate (off by default): a fast System 1 Noul per
+            # kept claim sentence drops clearly unsupported ones; mid-band probabilities
+            # escalate to the LLM judge inside the gate. `unsupported` drops feed the same
+            # abstain gate as citation drops.
+            if deps.entailment_gate is not None and any(s.role == "claim" for s in checked.kept):
+                judged = deps.entailment_gate.check(state["question"], checked.kept, citable)
+                bad = {id(v.sentence): v for v in judged.verdicts if v.verdict == "unsupported"}
+                if bad:
+                    # Never strand a governing citation: when an unsupported sentence is the
+                    # last kept carrier of a treaty/statute chunk or of a regime-pack chunk,
+                    # the sentence stays (with its citation) instead of being dropped —
+                    # dropping it would silently lose the governing/expected source from the
+                    # answer (seen on v2_027 treaty art. 11 and v3_006 F2651).
+                    survivors = [s for s in checked.kept if id(s) not in bad]
+                    carried: dict[str, int] = {}
+                    for s in survivors:
+                        for cid in s.chunk_ids:
+                            carried[cid] = carried.get(cid, 0) + 1
+                    by_chunk = {c.id: c for c in state["search"].chunks}
+                    pack_ids = set(state.get("regime_pack_chunk_ids") or [])
+                    protected: set[int] = set()
+                    for s in checked.kept:
+                        if id(s) not in bad:
+                            continue
+                        if any(
+                            carried.get(cid, 0) == 0
+                            and cid in by_chunk
+                            and (
+                                by_chunk[cid].source_type in ("treaty", "law") or cid in pack_ids
+                            )
+                            for cid in s.chunk_ids
+                        ):
+                            protected.add(id(s))
+                    drop = {k for k in bad if k not in protected}
+                    kept = [s for s in checked.kept if id(s) not in drop]
+                    dropped = [
+                        *checked.dropped,
+                        *[
+                            DroppedSentence(s, "unsupported", bad[id(s)].reason)
+                            for s in checked.kept
+                            if id(s) in drop
+                        ],
+                    ]
+                    checked = CheckedAnswer(kept, dropped)
             evidence_count = len(state["search"].chunks) + len(tool_facts)
             reason = abstain_reason(evidence_count, state["draft"].declined, checked)
             obs.update(
@@ -1569,9 +1737,11 @@ def build_graph(deps: Deps) -> Any:
         if tool_outputs:
             response["tool_cards"] = [o.card for o in tool_outputs]
         response["abstain_reason"] = state.get("abstain_reason") or "no_retrieval"
-        # Conversational advisor: even when no source answers, ask one clarifying question.
+        response["missing_context"] = _missing_context(state, forced=_MISSING_CONTEXT_ORDER)
+        # Conversational advisor: even when no source answers, ask one clarifying question
+        # that never re-asks a profile field already known.
         if response["abstain_reason"] == "model_declined":
-            response["next_question"] = _NEXT_QUESTION_CLARIFY[state["lang"]]
+            response["next_question"] = _clarify_question(state)
         return {"response": response}
 
     graph = StateGraph(AskState)
