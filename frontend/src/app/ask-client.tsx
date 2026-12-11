@@ -616,6 +616,11 @@ export function AskClient({ statusSlot }: AskClientProps) {
         updateTurn({ status: "error", error: copy.errors.tooShort });
         return;
       }
+      if (response.status === 504) {
+        // Proxy timeout: the backend is alive but the answer took too long.
+        updateTurn({ status: "error", error: copy.errors.timeout });
+        return;
+      }
       if (response.status === 502) {
         updateTurn({ status: "error", error: copy.errors.unreachable });
         return;

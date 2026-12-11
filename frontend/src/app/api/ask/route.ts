@@ -30,7 +30,10 @@ export async function POST(request: NextRequest) {
     method: "POST",
     headers,
     body: JSON.stringify(payload),
-    timeoutMs: 70_000,
+    // 165s: a slow answerer call (up to 60s per attempt, 120s for the DeepSeek fallback)
+    // plus retry backoff must not be cut off at the old 70s, which surfaced as a false
+    // 502 "backend_unreachable". Overruns now answer 504 backend_timeout instead.
+    timeoutMs: 165_000,
     relayRetryAfter: true,
     relayQuotaHeaders: true,
   });

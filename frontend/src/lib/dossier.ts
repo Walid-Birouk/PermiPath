@@ -88,3 +88,15 @@ export function dossierEntries(
   }
   return entries;
 }
+
+/** Localized display label for a raw dossier value (enum values like `algerian_1968`
+ *  or `job_offer` map to FR/EN labels; anything else — city, salary — shows raw).
+ *  Purely presentational: `/ask` payloads keep the raw values (see `withDossier`). */
+export function dossierValueLabel(
+  labels: Partial<Record<DossierField, Record<string, string>>> | undefined,
+  field: DossierField,
+  value: string | number,
+): string {
+  const raw = String(value);
+  return labels?.[field]?.[raw] ?? raw;
+}

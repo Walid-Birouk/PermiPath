@@ -1,7 +1,7 @@
 "use client";
 
 import { COPY, Lang } from "./i18n";
-import { dossierEntries, type Dossier } from "../lib/dossier";
+import { dossierEntries, dossierValueLabel, type Dossier } from "../lib/dossier";
 import { CloseIcon } from "../components/icons";
 
 interface DossierStripProps {
@@ -28,7 +28,9 @@ export function DossierStrip({ lang, dossier, onReset }: DossierStripProps) {
           className="inline-flex items-center gap-1 rounded-full bg-[#E8F0FE] px-2 py-0.5 text-[11px] text-[#174EA6] dark:bg-[#1A56DB]/20 dark:text-[#8AB4F8]"
         >
           <span className="font-medium">{t.dossierFields[field]}:</span>
-          <span className="max-w-48 truncate">{String(value)}</span>
+          <span className="max-w-48 truncate">
+            {dossierValueLabel(t.dossierValueLabels, field, value)}
+          </span>
         </span>
       ))}
       <button

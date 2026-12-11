@@ -102,10 +102,18 @@ export async function proxyBackend(
       cache: "no-store",
       signal: AbortSignal.timeout(timeoutMs),
     });
-  } catch {
+  } catch (error) {
+    // `AbortSignal.timeout` aborts with a TimeoutError DOMException: that is OUR proxy
+    // timeout firing, not a dead backend — answer 504 `backend_timeout` so the UI can
+    // tell a slow upstream apart from an unreachable one (502 stays for connection
+    // failures, via `unreachableStatus`).
+    const timedOut = error instanceof DOMException && error.name === "TimeoutError";
     return (
       fallback ??
-      NextResponse.json({ detail: "backend_unreachable" }, { status: unreachableStatus })
+      NextResponse.json(
+        { detail: timedOut ? "backend_timeout" : "backend_unreachable" },
+        { status: timedOut ? 504 : unreachableStatus },
+      )
     );
   }
   if (fallback && !upstream.ok) {
