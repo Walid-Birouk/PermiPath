@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from dataclasses import FrozenInstanceError
 from datetime import UTC, date, datetime
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 import pytest
 
@@ -463,7 +463,7 @@ def _install_fake_session(
         def __enter__(self) -> "_FakeSession":
             return self
 
-        def __exit__(self, *exc: Any) -> bool:
+        def __exit__(self, *exc: Any) -> Literal[False]:
             return False
 
         def execute(self, stmt: Any) -> _FakeExecuteResult:
@@ -532,10 +532,10 @@ def test_pack_cache_mutation_safety(monkeypatch: pytest.MonkeyPatch) -> None:
     first.append(cast(Any, "bogus"))
     # ...and chunk fields are frozen, so a score mutation is impossible outright.
     with pytest.raises(FrozenInstanceError):
-        first[0].score = 99.0
+        first[0].score = 99.0  # type: ignore[misc]
     second = source.pack_chunks("algerian_1968", "work", ON)
     assert second is not first  # fresh list copy on the cache hit
-    assert "bogus" not in second and len(second) == len(first) - 1
+    assert all(isinstance(c, RetrievedChunk) for c in second) and len(second) == len(first) - 1
     assert second[0].score == 0.0
     assert counter == [1]  # still one query
 
