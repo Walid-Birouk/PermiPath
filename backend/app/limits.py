@@ -84,7 +84,20 @@ class Admission:
     limit: int = 0
     """The tier limit that applied (anonymous or account)."""
     used: int = 0
-    """Questions already counted for this visitor today (0 when the guard refused early)."""
+    """Questions counted for this visitor today; a quota-refused request is NOT counted."""
+    ip_used: int = 0
+    """The per-IP visitor counter (audit H2); 0 when the guard refused before it."""
+    ip_limit: int = 0
+    """The per-IP visitor ceiling; 0 disables the IP cap in `remaining`."""
+
+    @property
+    def remaining(self) -> int:
+        """Questions still allowed today: the tier's headroom capped by the per-IP
+        ceiling, so an account whose shared IP bucket is exhausted reports 0."""
+        headroom = max(0, self.limit - self.used)
+        if self.ip_limit > 0:
+            headroom = min(headroom, max(0, self.ip_limit - self.ip_used))
+        return headroom
 
 
 class Guard(Protocol):
@@ -120,10 +133,19 @@ class QuotaSnapshot:
     used: int
     """Questions already counted for this caller today."""
     tier: Literal["anonymous", "account"]
+    ip_used: int = 0
+    """The per-IP visitor counter (account tier only); feeds `remaining` (audit H2)."""
+    ip_limit: int = 0
+    """The per-IP visitor ceiling; 0 disables the IP cap in `remaining`."""
 
     @property
     def remaining(self) -> int:
-        return max(0, self.limit - self.used)
+        """Questions still allowed today: the tier's headroom capped by the per-IP
+        ceiling, matching what `admit` actually enforces for an authenticated caller."""
+        headroom = max(0, self.limit - self.used)
+        if self.ip_limit > 0:
+            headroom = min(headroom, max(0, self.ip_limit - self.ip_used))
+        return headroom
 
 
 class QuotaReader(Protocol):
@@ -187,12 +209,13 @@ def month_start(now: datetime) -> datetime:
 def resolve_outcome(
     account_count: int, account_limit: int, ip_count: int, ip_limit: int
 ) -> Outcome:
-    """The pure admission decision, extracted so it is unit-testable without a database:
-    `ok` only when the account counter is within `account_limit` AND the per-IP visitor
-    counter is within `ip_limit`. The account tier answers to BOTH ceilings (audit H2: N
-    signups from one IP must not multiply the quota); the anonymous tier passes its single
-    visitor counter as both arguments."""
-    if account_count > account_limit or ip_count > ip_limit:
+    """The pure admission decision, extracted so it is unit-testable without a database.
+    The counts are the PRE-admission counts (read before any increment), so `ok` only
+    when the account counter is still below `account_limit` AND the per-IP visitor
+    counter is still below `ip_limit`. The account tier answers to BOTH ceilings (audit
+    H2: N signups from one IP must not multiply the quota); the anonymous tier passes its
+    single visitor counter as both arguments."""
+    if account_count >= account_limit or ip_count >= ip_limit:
         return "rate_limited"
     return "ok"
 
@@ -261,27 +284,43 @@ class DatabaseGuard:
             # The per-IP visitor counter always applies (audit H2): for the anonymous tier
             # it IS the quota; for an account it is a second ceiling, so N signups from
             # one IP cannot multiply the quota against the global monthly spend cap.
-            ip_count = _upsert_counter(
-                session, today, visitor_hash(client_ip, today, self.secret, brand)
+            ip_key = visitor_hash(client_ip, today, self.secret, brand)
+            # Day-salted per account, like the IP keys (rule 5): stable within the
+            # day, never linkable to an IP or across days.
+            account_key = (
+                account_hash(user_id, today, self.secret, brand) if user_id is not None else None
             )
-            if user_id is None:
-                count = ip_count
-            else:
-                # Day-salted per account, like the IP keys (rule 5): stable within the
-                # day, never linkable to an IP or across days.
-                count = _upsert_counter(
-                    session, today, account_hash(user_id, today, self.secret, brand)
-                )
+            # Read both counters BEFORE deciding: a request refused by a quota limit must
+            # not consume quota, and an IP-ceiling refusal must not touch the account
+            # counter either.
+            ip_count = _read_counter(session, today, ip_key)
+            count = (
+                _read_counter(session, today, account_key) if account_key is not None else ip_count
+            )
             outcome = resolve_outcome(count, limit, ip_count, self.daily_limit)
+            if outcome == "ok":
+                # Capped upserts stay race-free: if a concurrent request filled the last
+                # slot, this request's own increment is a no-op and it is refused instead.
+                ip_count, ip_admitted = _upsert_counter(session, today, ip_key, self.daily_limit)
+                if account_key is not None:
+                    count, account_admitted = _upsert_counter(session, today, account_key, limit)
+                    if not (ip_admitted and account_admitted):
+                        outcome = "rate_limited"
+                else:
+                    count = ip_count
+                    if not ip_admitted:
+                        outcome = "rate_limited"
             _bump_analytics(
                 session,
                 today,
-                visitors=1 if count == 1 else 0,
+                visitors=1 if outcome == "ok" and count == 1 else 0,
                 questions=1 if outcome == "ok" else 0,
                 refused=1 if outcome == "rate_limited" else 0,
             )
         retry = seconds_to_next_day(now) if outcome == "rate_limited" else 0
-        return Admission(outcome, retry, limit=limit, used=count)
+        return Admission(
+            outcome, retry, limit=limit, used=count, ip_used=ip_count, ip_limit=self.daily_limit
+        )
 
     def admit_feedback(
         self,
@@ -293,15 +332,20 @@ class DatabaseGuard:
         """Feedback throttle (audit H1): the visitor counter in a SEPARATE namespace
         (`brand="feedback"`, so votes never eat into the question quotas), limited at
         `daily_limit` per day. No spend-cap check (a vote is free) and no analytics bump
-        (a vote is not a question)."""
+        (a vote is not a question). A refused vote does not consume quota: the counter is
+        read first and only incremented on admission."""
         now = now or datetime.now(UTC)
         today = now.date()
         with Session(self.engine) as session, session.begin():
             session.execute(delete(UsageCounter).where(UsageCounter.day < today))
-            count = _upsert_counter(
-                session, today, visitor_hash(client_ip, today, self.secret, brand)
-            )
-        if count > self.daily_limit:
+            key = visitor_hash(client_ip, today, self.secret, brand)
+            current = _read_counter(session, today, key)
+            if current >= self.daily_limit:
+                count, outcome = current, "rate_limited"
+            else:
+                count, _ = _upsert_counter(session, today, key, self.daily_limit)
+                outcome = "ok"
+        if outcome == "rate_limited":
             return Admission(
                 "rate_limited", seconds_to_next_day(now), limit=self.daily_limit, used=count
             )
@@ -318,9 +362,11 @@ class DatabaseGuard:
         """Read-only daily counter for `GET /quota`: resolves the tier exactly like `admit`
         (same day-salted hash, same proxy-trusted client IP input) but never writes — no
         counter upsert, no analytics bump, no retention purge (rule 5: a read mutates
-        nothing)."""
+        nothing). For the account tier the per-IP visitor counter is read too, so
+        `remaining` reflects BOTH ceilings the admission answers to (audit H2)."""
         now = now or datetime.now(UTC)
         today = now.date()
+        ip_used, ip_limit = 0, 0
         if user_id is None:
             key = visitor_hash(client_ip, today, self.secret, brand)
             limit = self.daily_limit
@@ -329,29 +375,45 @@ class DatabaseGuard:
             key = account_hash(user_id, today, self.secret, brand)
             limit = self.account_limit
             tier = "account"
+            ip_limit = self.daily_limit
         with Session(self.engine) as session:
-            used = session.execute(
-                select(UsageCounter.questions).where(
-                    UsageCounter.day == today, UsageCounter.visitor == key
+            used = _read_counter(session, today, key)
+            if user_id is not None:
+                ip_used = _read_counter(
+                    session, today, visitor_hash(client_ip, today, self.secret, brand)
                 )
-            ).scalar_one_or_none()
-        return QuotaSnapshot(limit=limit, used=int(used or 0), tier=tier)
+        return QuotaSnapshot(limit=limit, used=used, tier=tier, ip_used=ip_used, ip_limit=ip_limit)
 
 
-def _upsert_counter(session: Session, day: date, visitor: str) -> int:
-    """Increment (or create) one visitor counter and return the new count. The atomic
-    upsert makes the counter race-free under concurrent requests."""
-    return int(
-        session.execute(
-            insert(UsageCounter)
-            .values(day=day, visitor=visitor, questions=1)
-            .on_conflict_do_update(
-                index_elements=[UsageCounter.day, UsageCounter.visitor],
-                set_={"questions": UsageCounter.questions + 1},
-            )
-            .returning(UsageCounter.questions)
-        ).scalar_one()
-    )
+def _read_counter(session: Session, day: date, visitor: str) -> int:
+    """The current count for one visitor key, without writing anything."""
+    value = session.execute(
+        select(UsageCounter.questions).where(
+            UsageCounter.day == day, UsageCounter.visitor == visitor
+        )
+    ).scalar_one_or_none()
+    return int(value or 0)
+
+
+def _upsert_counter(session: Session, day: date, visitor: str, limit: int) -> tuple[int, bool]:
+    """Increment (or create) one visitor counter only while it stays below `limit`, and
+    return the resulting count plus whether THIS call performed the increment. The
+    conditional upsert keeps the counter race-free under concurrent requests: once the
+    counter has reached `limit`, further attempts are no-ops that report the current
+    count, so a refused request never consumes quota."""
+    new = session.execute(
+        insert(UsageCounter)
+        .values(day=day, visitor=visitor, questions=1)
+        .on_conflict_do_update(
+            index_elements=[UsageCounter.day, UsageCounter.visitor],
+            set_={"questions": UsageCounter.questions + 1},
+            where=UsageCounter.questions < limit,
+        )
+        .returning(UsageCounter.questions)
+    ).scalar_one_or_none()
+    if new is not None:
+        return int(new), True
+    return _read_counter(session, day, visitor), False
 
 
 def _bump_analytics(

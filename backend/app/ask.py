@@ -662,12 +662,13 @@ def client_ip(http_request: Request) -> str:
 def _quota_headers(admission: Admission) -> dict[str, str]:
     """The visitor's quota, as headers: refusals keep the `{"detail": outcome}` body the
     frontend relies on, so the quota rides on `X-Quota-*` headers instead. `used` is
-    clamped to the limit so an over-limit refusal can never report more than the limit."""
+    clamped to the limit so an over-limit refusal can never report more than the limit;
+    `remaining` is the admission's own (IP-capped) headroom."""
     used = min(admission.used, admission.limit)
     return {
         "X-Quota-Limit": str(admission.limit),
         "X-Quota-Used": str(used),
-        "X-Quota-Remaining": str(max(0, admission.limit - used)),
+        "X-Quota-Remaining": str(admission.remaining),
     }
 
 
@@ -836,7 +837,7 @@ def ask(
     response.quota = QuotaOut(
         limit=admission.limit,
         used=admission.used,
-        remaining=max(0, admission.limit - admission.used),
+        remaining=admission.remaining,
     )
     response.query_log_id = log_id
     if log_id is not None:
