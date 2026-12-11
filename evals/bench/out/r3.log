@@ -1,0 +1,117 @@
+{
+ "run_id": "r3",
+ "latency_ms": 67313.4,
+ "response_kind": "answer",
+ "abstain_reason": null,
+ "governing": "agreement",
+ "regime_id": "algerian_1968",
+ "dual_regime_ids": [
+  "algerian_1968"
+ ],
+ "explicit_regime_set": true,
+ "jev_regime": "algerian_1968",
+ "jev_regime_probabilities": {
+  "algerian_1968": 0.82,
+  "tunisian_1988": 0.0,
+  "moroccan_1987": 0.0,
+  "eu_eea_swiss": 0.0,
+  "general": 0.18
+ },
+ "jev_topic": "rights",
+ "extract_skipped": null,
+ "rule_ids": [
+  "algerian-status-change-fee"
+ ],
+ "tools_invoked": [
+  "compute_salary_thresholds",
+  "lookup_employer"
+ ],
+ "top10_chunks": [
+  {
+   "id": "treaty:accord-franco-algerien-1968:article-7:0",
+   "source_id": "accord-franco-algerien-1968:article-7",
+   "title": "Accord franco-algérien du 27 décembre 1968, article 7",
+   "score": 0.03655
+  },
+  {
+   "id": "treaty:accord-franco-algerien-1968:article-7:1",
+   "source_id": "accord-franco-algerien-1968:article-7",
+   "title": "Accord franco-algérien du 27 décembre 1968, article 7",
+   "score": 0.03451
+  },
+  {
+   "id": "treaty:accord-franco-algerien-1968:article-5:0",
+   "source_id": "accord-franco-algerien-1968:article-5",
+   "title": "Accord franco-algérien du 27 décembre 1968, article 5",
+   "score": 0.03269
+  },
+  {
+   "id": "case_law:CETATEXT000053612496:2",
+   "source_id": "CETATEXT000053612496",
+   "title": "Conseil d'État, 2ème - 7ème chambres réunies, 02/03/2026, 500835 (ECLI:FR:CECHR:2026:500835.20260302)",
+   "score": 0.03636
+  },
+  {
+   "id": "case_law:CETATEXT000053612496:3",
+   "source_id": "CETATEXT000053612496",
+   "title": "Conseil d'État, 2ème - 7ème chambres réunies, 02/03/2026, 500835 (ECLI:FR:CECHR:2026:500835.20260302)",
+   "score": 0.03629
+  },
+  {
+   "id": "fact_sheet:F2733:10",
+   "source_id": "F2733",
+   "title": "Autorisation de travail d'un Algérien salarié en France",
+   "score": 0.0248
+  },
+  {
+   "id": "fact_sheet:F16922:2",
+   "source_id": "F16922",
+   "title": "Carte talent : carte de séjour pluriannuelle d'un étranger en France",
+   "score": 0.03636
+  },
+  {
+   "id": "law:LEGIARTI000051738360:0",
+   "source_id": "LEGIARTI000051738360",
+   "title": "CESEDA, article R421-16 A",
+   "score": 0.03173
+  },
+  {
+   "id": "fact_sheet:F16922:32",
+   "source_id": "F16922",
+   "title": "Carte talent : carte de séjour pluriannuelle d'un étranger en France",
+   "score": 0.02989
+  },
+  {
+   "id": "fact_sheet:F2229:34",
+   "source_id": "F2229",
+   "title": "Étudiant étranger : comment travailler en France après ses études ?",
+   "score": 0.02951
+  }
+ ],
+ "watch_ids_present": {
+  "accord-franco-algerien-1968:article-7": true,
+  "F2215": false,
+  "F2733": true,
+  "R. 5221-20": false,
+  "arrete-2021-04-01-autorisation-travail:article-3": false
+ },
+ "raw_draft_sentences": [
+  {
+   "text": "L'article 7 de l'Accord franco-algérien du 27 décembre 1968 énumère les certificats de résidence pour les Algériens — visiteur, salarié, activité soumise à autorisation, vie privée et familiale, travailleur temporaire, scientifique, profession artistique et culturelle — et ni la carte « talent – salarié qualifié » ni la carte RECE ne figurent parmi eux, le Conseil d'État jugeant que cet accord régit d'une manière complète le séjour et l'activité professionnelle des Algériens et que les dispositions du CESEDA relatives aux titres de séjour ne leur sont pas applicables.",
+   "chunk_ids": [
+    "treaty:accord-franco-algerien-1968:article-7:0",
+    "treaty:accord-franco-algerien-1968:article-7:1",
+    "case_law:CETATEXT000053612496:2"
+   ],
+   "role": "claim"
+  },
+  {
+   "text": "Les seuils de 39 582 € par an pour la carte talent salarié qualifié et de 2 846,02 €/mois pour la carte RECE sont indiqués comme satisfaits pour 42 000 € brut par an, mais ces deux cartes ne sont pas prévues par l'accord.",
+   "chunk_ids": [
+    "fact_sheet:F16922:2",
+    "tool:salary:threshold:talent",
+    "tool:salary:threshold:rece",
+    "treaty:accord-franco-algerien-1968:article-7:0",
+    "treaty:accord-franco-algerien-1968:article-7:1"
+   ],
+EXIT:0
