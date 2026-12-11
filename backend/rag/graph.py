@@ -102,6 +102,16 @@ _LIST_INTENT_RE = re.compile(
     re.IGNORECASE,
 )
 
+# A salary/SMIC question without a stated amount still fires the salary tool in reference
+# mode (live SMIC + applicable sourced thresholds), e.g. « quel est le SMIC ? » or a turn-2
+# « et le salaire minimum ? ».
+_SALARY_REFERENCE_HINT_RE = re.compile(
+    r"smic|salaire (minimum|minimal|brut minimum)|r[ée]mun[ée]ration minimale|"
+    r"seuil de salaire|combien (faut-il|dois-je) gagner|minimum (salary|wage)|"
+    r"salary threshold",
+    re.IGNORECASE,
+)
+
 # Vague renewal questions ("comment renouveler mon titre ?") route to the `orient` node, which
 # answers with the general principle and one follow-up question instead of dumping every
 # permit-type procedure at once.
@@ -270,17 +280,6 @@ def _detect_domain(*texts: str) -> str | None:
     return None
 
 
-_NEXT_QUESTION_CLARIFY: dict[Literal["fr", "en"], str] = {
-    "fr": (
-        "Pouvez-vous préciser ce que vous cherchez exactement (type de poste, salaire, "
-        "nationalité) ? Je vous orienterai alors vers la source officielle adaptée."
-    ),
-    "en": (
-        "Could you clarify what you are looking for (type of job, salary, nationality)? "
-        "I will then point you to the right official source."
-    ),
-}
-
 _NEXT_QUESTION_LOCATION: dict[Literal["fr", "en"], str] = {
     "fr": (
         "Dans quelle ville ou quel code postal résidez-vous ? Cela me permet d'afficher votre "
@@ -384,6 +383,42 @@ def _missing_context(
     jev_flagged = state.get("jev_missing_fields") or []
     wanted = {k for k in (*flagged, *forced, *jev_flagged) if k in MISSING_CONTEXT_KEYS}
     return [k for k in _MISSING_CONTEXT_ORDER if k in wanted and not provided[k]]
+
+
+def _clarify_question(state: AskState) -> str:
+    """Profile-aware clarifying question on a model-declined abstain: never asks for a field
+    the state already knows (nationality, permit type, salary, job); when the profile is
+    already complete, asks for the specific missing factual element instead. With nothing
+    known, the wording is the historical default (type de poste, salaire, nationalité)."""
+    fr = state["lang"] == "fr"
+    items: list[str] = []
+    if (
+        state.get("salary_gross") is None
+        and not state.get("job_query")
+        and not state.get("rome_code")
+    ):
+        items.append("type de poste" if fr else "type of job")
+        items.append("salaire" if fr else "salary")
+    if state.get("nationality", "unknown") == "unknown":
+        items.append("nationalité" if fr else "nationality")
+    if not state.get("permit_type"):
+        items.append("type de titre de séjour" if fr else "residence permit type")
+    if not items:
+        items = (
+            ["type de contrat", "intitulé du poste", "démarche visée", "préfecture de résidence"]
+            if fr
+            else ["contract type", "job title", "target procedure", "prefecture"]
+        )
+    listed = ", ".join(items)
+    if fr:
+        return (
+            "Pouvez-vous préciser ce que vous cherchez exactement "
+            f"({listed}) ? Je vous orienterai alors vers la source officielle adaptée."
+        )
+    return (
+        "Could you clarify what you are looking for "
+        f"({listed})? I will then point you to the right official source."
+    )
 
 
 def _group_blocks(
@@ -1064,9 +1099,13 @@ def build_graph(deps: Deps) -> Any:
 
     def _planned_tools(state: AskState) -> list[tuple[str, Any]]:
         tasks: list[tuple[str, Any]] = []
-        if deps.salary_tool is not None and state.get("salary_gross") is not None:
+        salary_gross = state.get("salary_gross")
+        if deps.salary_tool is not None and (
+            salary_gross is not None or _SALARY_REFERENCE_HINT_RE.search(state["question"])
+        ):
             salary_params = SalaryThresholdInput(
-                gross_amount=float(state["salary_gross"]),  # type: ignore[arg-type]
+                # No stated amount but a salary/SMIC question: reference mode (gross None).
+                gross_amount=float(salary_gross) if salary_gross is not None else None,
                 period=state.get("salary_period", "annual"),
                 cadre=bool(state.get("salary_cadre", False)),
                 regime_id=state.get("regime_id") or "general",
@@ -1084,14 +1123,22 @@ def build_graph(deps: Deps) -> Any:
             job_query = state.get("job_query")
             tension_mode = state.get("tension_mode")
             region_code = state.get("region_code")
+            tension_regime_id = state.get("regime_id") or "general"
             tension_params: JobTensionInput | None = None
             if rome_code:
-                tension_params = JobTensionInput(rome_code=str(rome_code), region_code=region_code)
+                tension_params = JobTensionInput(
+                    rome_code=str(rome_code), region_code=region_code, regime_id=tension_regime_id
+                )
             elif tension_mode == "list_region" and region_code:
-                tension_params = JobTensionInput(mode="list_region", region_code=region_code)
+                tension_params = JobTensionInput(
+                    mode="list_region", region_code=region_code, regime_id=tension_regime_id
+                )
             elif job_query:
                 tension_params = JobTensionInput(
-                    mode="search_job", job_query=str(job_query)[:80], region_code=region_code
+                    mode="search_job",
+                    job_query=str(job_query)[:80],
+                    region_code=region_code,
+                    regime_id=tension_regime_id,
                 )
             if tension_params is not None:
                 tension_tool = deps.tension_tool
@@ -1569,9 +1616,11 @@ def build_graph(deps: Deps) -> Any:
         if tool_outputs:
             response["tool_cards"] = [o.card for o in tool_outputs]
         response["abstain_reason"] = state.get("abstain_reason") or "no_retrieval"
-        # Conversational advisor: even when no source answers, ask one clarifying question.
+        response["missing_context"] = _missing_context(state, forced=_MISSING_CONTEXT_ORDER)
+        # Conversational advisor: even when no source answers, ask one clarifying question
+        # that never re-asks a profile field already known.
         if response["abstain_reason"] == "model_declined":
-            response["next_question"] = _NEXT_QUESTION_CLARIFY[state["lang"]]
+            response["next_question"] = _clarify_question(state)
         return {"response": response}
 
     graph = StateGraph(AskState)

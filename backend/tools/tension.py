@@ -22,6 +22,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from db.models import TensionJob
+from rag.precedence import RegimeSpec, get_regime
 from tools.runtime import CachedExecutor, ToolCacheStore, ToolFact, ToolOutput, clean_text, safe_url
 
 TENSION_ARRETE_NOR = "TSSD2508346A"
@@ -66,6 +67,127 @@ def _normalize_label(text: str) -> str:
     return "".join(ch for ch in decomposed if ch.isalnum())
 
 
+def _normalize_phrase(text: str) -> str:
+    """Lowercase, strip accents, collapse whitespace but keep word boundaries
+    (`Liste des métiers en tension` -> `liste des metiers en tension`)."""
+    decomposed = unicodedata.normalize("NFKD", text.lower())
+    stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    return " ".join("".join(ch if ch.isalnum() else " " for ch in stripped).split())
+
+
+# Generic phrases that name the tension list itself (or a generic job/permit notion) instead
+# of an occupation: they must never fuzzy-match an unrelated ROME/FAP job.
+_GENERIC_TENSION_PHRASES: tuple[str, ...] = (
+    "metier en tension",
+    "metiers en tension",
+    "metier",
+    "metiers",
+    "liste des metiers en tension",
+    "liste metiers en tension",
+    "liste des metiers",
+    "liste des emplois",
+    "quels metiers en tension",
+    "emploi",
+    "emplois",
+    "en tension",
+    "tension",
+    "travail",
+    "poste",
+    "salarie",
+    "autorisation de travail",
+    "changement de statut",
+    "job in tension",
+    "jobs in tension",
+    "shortage occupation",
+    "shortage occupations",
+    "list of shortage occupations",
+    "work permit",
+    "job",
+    "work",
+    "position",
+    "employee",
+    "employment",
+)
+
+# Filler words ignored when deciding whether a query is only a generic phrase.
+_GENERIC_TENSION_FILLERS: frozenset[str] = frozenset(
+    {
+        "le",
+        "la",
+        "les",
+        "un",
+        "une",
+        "du",
+        "de",
+        "des",
+        "en",
+        "et",
+        "au",
+        "aux",
+        "a",
+        "quel",
+        "quels",
+        "quelle",
+        "quelles",
+        "est",
+        "ce",
+        "que",
+        "quoi",
+        "y",
+        "liste",
+        "the",
+        "an",
+        "of",
+        "in",
+        "is",
+        "are",
+        "what",
+        "which",
+        "list",
+        "all",
+        "any",
+    }
+)
+
+
+def _is_generic_tension_query(query: str) -> bool:
+    """True when the query is a generic phrase about the tension list / work permits rather
+    than an occupation: the accent/case-normalized query equals a stop phrase, or contains
+    one and everything left over is filler (« liste des métiers en tension », « quels
+    métiers en tension ? »). A real occupation query (« poste de cuisinier ») keeps a
+    non-filler token and is not generic."""
+    remaining = _normalize_phrase(query)
+    if not remaining:
+        return True
+    # Longest phrases first, so « autorisation de travail » is removed before « travail ».
+    for phrase in sorted(_GENERIC_TENSION_PHRASES, key=len, reverse=True):
+        remaining = re.sub(rf"\b{re.escape(phrase)}\b", " ", remaining)
+    tokens = [t for t in remaining.split() if t not in _GENERIC_TENSION_FILLERS]
+    return not tokens
+
+
+_FUZZY_CUTOFF = 0.75
+"""Strict difflib floor for the closest-label fallback: a bare similarity score pairs a
+generic phrase with an unrelated métier (« métier en tension » vs « Métré de la
+construction », ratio 0.61 at the old 0.55 cutoff), so a shared query token is required too."""
+
+
+def _fuzzy_label_matches(query: str, candidate_labels: Iterable[str], limit: int = 5) -> list[str]:
+    """Closest normalized labels to `query`: difflib ratio >= `_FUZZY_CUTOFF` AND at least one
+    normalized query token (len >= 4) shared with the label, so only real occupation words
+    fuzzy-match."""
+    query_norm = _normalize_label(query)
+    tokens = [
+        t
+        for t in (_normalize_label(w) for w in re.split(r"\W+", query, flags=re.UNICODE))
+        if len(t) >= 4
+    ]
+    close = difflib.get_close_matches(
+        query_norm, list(candidate_labels), n=max(1, limit), cutoff=_FUZZY_CUTOFF
+    )
+    return [c for c in close if any(t in c for t in tokens)]
+
+
 def _expand_job_query(query: str) -> list[str]:
     """Normalized search terms for a free-text job query, including EN->FR alias expansion."""
     normalized = _normalize_label(query)
@@ -83,6 +205,9 @@ class JobTensionInput(BaseModel):
     job_query: str | None = Field(default=None, min_length=2, max_length=80)
     region_code: str | None = Field(default=None, pattern=r"^\d{2}$")
     mode: TensionMode = "exact_rome"
+    regime_id: str = "general"
+    """Drives the regime gate: under a complete-exclusivity labor regime (e.g.
+    `algerian_1968`) the common-law tension list does not apply."""
 
     @model_validator(mode="after")
     def _require_mode_input(self) -> "JobTensionInput":
@@ -193,7 +318,6 @@ class PostgresTensionStore:
             rows = session.execute(stmt).scalars().all()
         if not rows:
             return []
-        query_norm = _normalize_label(query)
         # Tokenize the RAW query (normalizing first would merge words into one token).
         tokens = [
             t
@@ -204,11 +328,7 @@ class PostgresTensionStore:
         if by_token:
             return self._to_records(by_token[: max(1, limit)])
         labels = {id(r): _normalize_label(r.job_label) for r in rows}
-        close = set(
-            difflib.get_close_matches(
-                query_norm, list(labels.values()), n=max(1, limit), cutoff=0.55
-            )
-        )
+        close = set(_fuzzy_label_matches(query, labels.values(), limit=limit))
         return self._to_records([r for r in rows if labels[id(r)] in close])
 
 
@@ -304,13 +424,15 @@ class JobTensionTool:
 
     @staticmethod
     def _cache_key(params: JobTensionInput) -> str:
-        # v2: alias/fallback matching changed; bump the prefix to invalidate stale entries.
+        # v3: the regime gate changed outputs; regime_id is part of the key so a gated
+        # (regime-inapplicable) result never collides with a common-law one.
         region = params.region_code or "all"
+        regime = params.regime_id
         if params.mode == "exact_rome":
-            return f"v2:exact_rome:{str(params.rome_code).upper()}:{region}"
+            return f"v3:exact_rome:{str(params.rome_code).upper()}:{region}:{regime}"
         if params.mode == "search_job":
-            return f"v2:search_job:{_normalize_label(str(params.job_query))}:{region}"
-        return f"v2:list_region:{region}"
+            return f"v3:search_job:{_normalize_label(str(params.job_query))}:{region}:{regime}"
+        return f"v3:list_region:{region}:{regime}"
 
     def execute(self, params: JobTensionInput) -> ToolOutput | None:
         def _fetch(_now: datetime) -> dict[str, Any]:
@@ -337,11 +459,55 @@ class JobTensionTool:
         )
 
     def _run(self, params: JobTensionInput) -> ToolOutput:
+        regime = get_regime(params.regime_id)
+        if regime.exclusivity == "complete" and "labor" in regime.governed_domains:
+            return self._execute_regime_inapplicable(params, regime)
         if params.mode == "search_job":
             return self._execute_search(params)
         if params.mode == "list_region":
             return self._execute_list_region(params)
         return self._execute_exact_rome(params)
+
+    def _execute_regime_inapplicable(
+        self, params: JobTensionInput, regime: RegimeSpec
+    ) -> ToolOutput:
+        """The métiers-en-tension list (arrêté du 21 mai 2025) is a common-law (CESEDA)
+        dispense d'opposabilité: under a regime with complete exclusivity on the labor
+        domain (e.g. the 1968 Franco-Algerian agreement) it does not apply, so no
+        common-law lookup runs. The regime label comes from `sources/regimes.yaml`; no
+        treaty clause is stated (AGENTS.md, rule 6)."""
+        fetched_at = self.now_fn().date().isoformat()
+        card: dict[str, Any] = {
+            "tool": "lookup_job_tension",
+            "mode": params.mode,
+            "regime_id": regime.id,
+            "regime_label": regime.label,
+            "applicable": False,
+            "reason": "regime_complete_exclusivity_labor",
+            "source_name": TENSION_SOURCE_NAME,
+            "source_url": TENSION_SOURCE_URL,
+            "fetched_at": fetched_at,
+        }
+        fact = ToolFact(
+            id=f"tension:regime_inapplicable:{regime.id}",
+            label=f"Liste des métiers en tension (droit commun) — régime « {regime.label} »",
+            value=(
+                "non applicable : la liste des métiers en tension de l'arrêté du 21 mai 2025 "
+                "relève du droit commun (CESEDA) et ne s'applique pas sous ce régime à "
+                "exclusivité complète sur le domaine du travail"
+            ),
+            source_name=TENSION_SOURCE_NAME,
+            source_url=TENSION_SOURCE_URL,
+            fetched_at=fetched_at,
+        )
+        return ToolOutput(
+            tool_name="lookup_job_tension",
+            card=card,
+            facts=(fact,),
+            source_name=TENSION_SOURCE_NAME,
+            source_url=TENSION_SOURCE_URL,
+            fetched_at=fetched_at,
+        )
 
     def _job_rows(self, records: list[TensionRecord]) -> list[dict[str, str]]:
         return [
@@ -359,8 +525,14 @@ class JobTensionTool:
         query = str(params.job_query)
         matches = self.store.search_by_label(query, params.region_code, limit=25)
         # No exact/alias hit: fall back to the closest listed jobs so the advisor can orient
-        # the user instead of answering a bare "not listed".
-        closest = [] if matches else self.store.closest_by_label(query, params.region_code, limit=5)
+        # the user instead of answering a bare "not listed". Generic phrases about the
+        # tension list itself (« métier en tension ») are not occupations: never fuzzy-match
+        # them to an unrelated job.
+        closest = (
+            []
+            if matches or _is_generic_tension_query(query)
+            else self.store.closest_by_label(query, params.region_code, limit=5)
+        )
         fetched_at = self.now_fn().date().isoformat()
         first = matches[0] if matches else (closest[0] if closest else None)
         source_url = _safe_source_url(first.source_url) if first else TENSION_SOURCE_URL

@@ -1054,15 +1054,15 @@ def test_tension_tool_caches_per_mode_query_and_region() -> None:
     tool.execute(JobTensionInput(rome_code="M1805", region_code="11"))
     keys = {k for (_, k) in cache.rows}
     assert keys == {
-        "v2:list_region:11",
-        "v2:list_region:84",
-        "v2:search_job:developpeur:11",
-        "v2:search_job:developpeur:84",
-        "v2:exact_rome:M1805:11",
+        "v3:list_region:11:general",
+        "v3:list_region:84:general",
+        "v3:search_job:developpeur:11:general",
+        "v3:search_job:developpeur:84:general",
+        "v3:exact_rome:M1805:11:general",
     }
-    assert cache.rows[("lookup_job_tension", "v2:list_region:11")]["card"]["region_name"] == (
-        "Île-de-France"
-    )
+    assert cache.rows[("lookup_job_tension", "v3:list_region:11:general")]["card"][
+        "region_name"
+    ] == ("Île-de-France")
 
 
 def test_tension_search_falls_back_to_closest_matches_when_not_listed() -> None:
@@ -1159,3 +1159,273 @@ def test_tension_search_falls_back_to_closest_matches_when_not_listed() -> None:
     assert none.card["match_count"] == 0
     assert none.card["closest_matches"] == []
     assert "aucun" in none.facts[0].value
+
+
+def _tension_records() -> list[TensionRecord]:
+    """A few tension rows including « Métré de la construction » (the unrelated job the old
+    fuzzy fallback wrongly returned for « métier en tension », ratio 0.61 at cutoff 0.55)."""
+    return [
+        TensionRecord(
+            region_code="11",
+            region_name="Île-de-France",
+            rome_code=rome,
+            fap_code=fap,
+            job_label=label,
+            arrete_nor="TSSD2508346A",
+            arrete_date=date(2025, 5, 21),
+            source_url="https://www.legifrance.gouv.fr/x",
+        )
+        for rome, fap, label in (
+            ("F1108", "B7Z91", "Métré de la construction"),
+            ("M1805", "M2Z90", "Études et développement informatique"),
+            ("I1401", "M1Z81", "Cuisinier / Cuisinière"),
+            ("K1234", "I1Z90", "Infirmier / Infirmière"),
+            ("B1234", "B7Z90", "Maçon"),
+        )
+    ]
+
+
+class _RealLogicTensionStore:
+    """In-memory store mirroring `PostgresTensionStore` (alias/substring search, token then
+    strict fuzzy closest fallback)."""
+
+    def __init__(self, records: list[TensionRecord]) -> None:
+        self.records = records
+        self.closest_calls: list[str] = []
+
+    def find(self, rome_code: str, region_code: str | None = None) -> list[TensionRecord]:
+        return [
+            r
+            for r in self.records
+            if r.rome_code == rome_code.upper()
+            and (region_code is None or r.region_code == region_code)
+        ]
+
+    def find_by_region(self, region_code: str) -> list[TensionRecord]:
+        return [r for r in self.records if r.region_code == region_code]
+
+    def search_by_label(
+        self, query: str, region_code: str | None = None, limit: int = 25
+    ) -> list[TensionRecord]:
+        from tools.tension import _expand_job_query, _normalize_label
+
+        terms = _expand_job_query(query)
+        return [
+            r
+            for r in self.records
+            if (region_code is None or r.region_code == region_code)
+            and any(t in _normalize_label(r.job_label) for t in terms)
+        ][:limit]
+
+    def closest_by_label(
+        self, query: str, region_code: str | None = None, limit: int = 5
+    ) -> list[TensionRecord]:
+        from tools.tension import _fuzzy_label_matches, _normalize_label
+
+        self.closest_calls.append(query)
+        scoped = [r for r in self.records if region_code is None or r.region_code == region_code]
+        tokens = [
+            t for t in (_normalize_label(w) for w in query.replace("-", " ").split()) if len(t) >= 4
+        ]
+        by_token = [r for r in scoped if any(t in _normalize_label(r.job_label) for t in tokens)]
+        if by_token:
+            return by_token[:limit]
+        close = set(_fuzzy_label_matches(query, [_normalize_label(r.job_label) for r in scoped]))
+        return [r for r in scoped if _normalize_label(r.job_label) in close][:limit]
+
+
+def test_tension_tool_rejects_generic_phrases_and_never_returns_unrelated_jobs() -> None:
+    """« métier en tension » / « liste des métiers en tension » are generic phrases, not
+    occupations: the fuzzy closest-match fallback must never run for them, so the unrelated
+    « Métré de la construction » (old difflib ratio 0.61 at cutoff 0.55) can never surface."""
+    store = _RealLogicTensionStore(_tension_records())
+    tool = JobTensionTool(store=store, now_fn=lambda: NOW)
+
+    generic_queries = (
+        "métier en tension",
+        "liste des métiers en tension",
+        "quels métiers en tension ?",
+    )
+    for query in generic_queries:
+        out = tool.execute(JobTensionInput(mode="search_job", job_query=query))
+        assert out is not None
+        assert out.card["match_count"] == 0
+        assert out.card["closest_matches"] == []
+        assert "aucun" in out.facts[0].value
+        assert "Métré" not in out.facts[0].value
+        assert all("Métré" not in j["job_label"] for j in out.card["jobs"])
+    # The generic-phrase guard short-circuits before any fuzzy lookup.
+    assert store.closest_calls == []
+
+    # Real occupations still resolve through search/token/fuzzy.
+    for query, expected in (
+        ("développeur informatique", "Études et développement informatique"),
+        ("ingénieur informatique", "Études et développement informatique"),
+        ("cuisinier", "Cuisinier / Cuisinière"),
+        ("infirmier", "Infirmier / Infirmière"),
+        ("maçon", "Maçon"),
+    ):
+        out = tool.execute(JobTensionInput(mode="search_job", job_query=query))
+        assert out is not None
+        labels = [j["job_label"] for j in out.card["jobs"]] + [
+            j["job_label"] for j in out.card["closest_matches"]
+        ]
+        assert expected in labels, query
+
+
+def test_tension_fuzzy_fallback_requires_shared_token_and_strict_cutoff() -> None:
+    from tools.tension import _fuzzy_label_matches, _normalize_label
+
+    labels = [
+        _normalize_label(x)
+        for x in (
+            "Métré de la construction",
+            "Études et développement informatique",
+            "Cuisinier / Cuisinière",
+        )
+    ]
+    # Generic phrase: ratio 0.61 vs « Métré de la construction » is below the strict cutoff
+    # and shares no query token -> no match, ever.
+    assert _fuzzy_label_matches("métier en tension", labels) == []
+    # A real occupation word fuzzy-matches its label (ratio 1.0 + shared token).
+    assert _fuzzy_label_matches("plombier", [_normalize_label("Plombier"), *labels]) == [
+        _normalize_label("Plombier")
+    ]
+
+
+def test_tension_tool_regime_gated_under_complete_exclusivity_labor_regime() -> None:
+    """Under a regime with complete exclusivity on the labor domain (algerian_1968, per
+    `sources/regimes.yaml`), the common-law métiers-en-tension list does not apply: no
+    lookup runs and the output is explicitly marked regime-inapplicable. Common law is
+    unchanged for the general regime."""
+    store = _RealLogicTensionStore(_tension_records())
+    tool = JobTensionTool(store=store, now_fn=lambda: NOW)
+
+    gated = tool.execute(
+        JobTensionInput(
+            mode="search_job", job_query="ingénieur informatique", regime_id="algerian_1968"
+        )
+    )
+    assert gated is not None
+    assert gated.card["applicable"] is False
+    assert gated.card["regime_id"] == "algerian_1968"
+    assert "Accord franco-algérien" in gated.card["regime_label"]
+    assert store.closest_calls == []
+    assert len(gated.facts) == 1
+    assert "non applicable" in gated.facts[0].value
+    assert "Accord franco-algérien" in gated.facts[0].label
+
+    # Common law: the same occupation query resolves normally under the general regime.
+    common = tool.execute(JobTensionInput(mode="search_job", job_query="cuisinier"))
+    assert common is not None
+    assert common.card["match_count"] == 1
+    assert common.card["jobs"][0]["job_label"] == "Cuisinier / Cuisinière"
+
+
+# Obviously fake SMIC values for the mocked Publicodes reference mode (rule 6: tests mock
+# Publicodes and never use real statutory figures).
+TEST_FAKE_SMIC_MONTHLY = 1999.99
+TEST_FAKE_SMIC_HOURLY = 12.34
+
+
+def _reference_salary_tool(status: int = 200) -> SalaryThresholdTool:
+    def handler(_: httpx2.Request) -> httpx2.Response:
+        if status != 200:
+            return httpx2.Response(status)
+        return httpx2.Response(
+            200,
+            json={
+                "evaluate": [
+                    {"nodeValue": TEST_FAKE_SMIC_MONTHLY, "unit": "€/mois"},
+                    {"nodeValue": TEST_FAKE_SMIC_HOURLY, "unit": "€/heure"},
+                ]
+            },
+        )
+
+    http = httpx2.Client(
+        base_url="https://mon-entreprise.urssaf.fr", transport=httpx2.MockTransport(handler)
+    )
+    return SalaryThresholdTool(
+        client=PublicodesClient(http=http), now_fn=lambda: NOW, thresholds=_test_thresholds()
+    )
+
+
+def test_salary_tool_reference_mode_returns_mocked_publicodes_smic_and_sourced_thresholds() -> None:
+    """No user amount (reference mode): the tool returns the live (mocked) SMIC from
+    Publicodes paired with the applicable sourced thresholds, each citing its own rule."""
+    tool = _reference_salary_tool()
+    out = tool.execute(SalaryThresholdInput())  # gross_amount=None -> reference mode
+    assert out is not None
+    assert out.card["mode"] == "reference"
+    assert out.card["gross_amount_eur"] is None
+    assert out.card["smic_monthly_gross_eur"] == TEST_FAKE_SMIC_MONTHLY
+    assert out.card["smic_hourly_gross_eur"] == TEST_FAKE_SMIC_HOURLY
+    assert out.card["thresholds"]["smic_salarie"]["meets"] is None
+
+    ids = {f.id for f in out.facts}
+    assert ids == {
+        "salary:smic:reference",
+        "salary:smic:hourly",
+        "salary:threshold:reference:rece",
+        "salary:threshold:reference:talent",
+        "salary:threshold:reference:blue_card",
+    }
+    smic_fact = next(f for f in out.facts if f.id == "salary:smic:reference")
+    assert smic_fact.value == f"{TEST_FAKE_SMIC_MONTHLY:.2f} €/mois"
+    assert "Publicodes" in smic_fact.source_name
+    # Threshold facts cite the sourced rule (Service-Public fixture), never Publicodes.
+    for fact in out.facts:
+        if fact.id.startswith("salary:threshold:reference:"):
+            assert "Publicodes" not in fact.source_name
+            assert "service-public.fr" in fact.source_url
+    assert any("2846.02" in f.value for f in out.facts)
+
+
+def test_salary_tool_reference_mode_filters_thresholds_per_regime() -> None:
+    """Under algerian_1968 only the SMIC reference applies (complete exclusivity): the
+    CESEDA permit thresholds are flagged non-applicable and omitted from the facts."""
+    tool = _reference_salary_tool()
+    out = tool.execute(SalaryThresholdInput(regime_id="algerian_1968"))
+    assert out is not None
+    assert out.card["regime_id"] == "algerian_1968"
+    assert {f.id for f in out.facts} == {"salary:smic:reference", "salary:smic:hourly"}
+    thresholds = out.card["thresholds"]
+    assert thresholds["smic_salarie"]["applicable"] is True
+    assert thresholds["rece_master_exemption"]["applicable"] is False
+    assert thresholds["talent_salarie_qualifie"]["applicable"] is False
+    assert thresholds["carte_bleue_europeenne"]["applicable"] is False
+
+
+def test_salary_tool_reference_mode_fails_closed_when_publicodes_is_down() -> None:
+    tool = _reference_salary_tool(status=500)
+    assert tool.execute(SalaryThresholdInput()) is None
+
+
+def test_salary_reference_smic_figure_survives_the_citation_figure_gate() -> None:
+    """Regression: the live-SMIC tool fact is rendered into the `tool:{id}` evidence block,
+    so a sentence citing it may carry the SMIC figure through `rag.citations.check`."""
+    from rag import citations
+    from rag.citations import AnswerSentence
+    from rag.faithfulness import citable_texts
+    from tools.runtime import ToolFact
+
+    fact = ToolFact(
+        id="salary:smic:reference",
+        label="SMIC mensuel brut en vigueur (Publicodes)",
+        value=f"{TEST_FAKE_SMIC_MONTHLY:.2f} €/mois",
+        source_name="URSSAF Mon-Entreprise (Publicodes)",
+        source_url="https://mon-entreprise.urssaf.fr/simulateurs/salaire-brut-net",
+        fetched_at="2026-12-03",
+    )
+    texts = citable_texts([], (), "fr", tool_facts=[fact])
+    checked = citations.check(
+        [
+            AnswerSentence(
+                text="Le SMIC mensuel brut en vigueur est de 1 999,99 €.",
+                chunk_ids=("tool:salary:smic:reference",),
+            )
+        ],
+        texts,
+    )
+    assert len(checked.kept) == 1
+    assert not checked.dropped
