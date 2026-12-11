@@ -53,6 +53,28 @@ Topic = Literal["rights", "procedure"]
 DEFAULT_TIMEOUT_S = 2.0
 """Wall-clock budget for one Jev call; on timeout the caller falls back."""
 
+DEFAULT_MODEL = "jev-1.14.0"
+"""Pinned System One model (2026-12-11 A/B benchmark, evals/bench/: 56/56 regime routing on
+golden_v3, ECE 0.033, p50 132 ms — beats gemini-decision-1's 55/56 at p50 188 ms).
+Override with the `JEV_MODEL` env var."""
+
+
+def default_model() -> str:
+    """Jev model id: `JEV_MODEL` OS env first, then `.env` via Settings, then the pinned default."""
+    env_val = os.environ.get("JEV_MODEL", "")
+    if env_val:
+        return env_val
+    try:
+        from app.config import get_settings
+
+        configured = get_settings().jev_model
+        if configured:
+            return configured
+    except Exception:
+        pass
+    return DEFAULT_MODEL
+
+
 HANDOFF_THRESHOLD = 0.70
 """Noul threshold above which Jev's handoff signal overrides scope.py's regex handoff."""
 
@@ -399,7 +421,7 @@ async def classify_routing(
     question: str,
     previous_question: str | None = None,
     *,
-    model: str = "jev-latest",
+    model: str | None = None,
     timeout_s: float = DEFAULT_TIMEOUT_S,
 ) -> JevRouting:
     """Classify a question through TypeSafe Jev System One.
@@ -410,6 +432,7 @@ async def classify_routing(
     if not enabled():
         raise RuntimeError("Jev router is not enabled (TYPESAFE_API_KEY unset or disabled)")
 
+    model = model or default_model()
     state: dict[str, str] = {"question": question}
     if previous_question:
         state["previous_question"] = previous_question
@@ -478,7 +501,7 @@ def classify_routing_sync(
     question: str,
     previous_question: str | None = None,
     *,
-    model: str = "jev-latest",
+    model: str | None = None,
     timeout_s: float = DEFAULT_TIMEOUT_S,
 ) -> JevRouting:
     """Synchronous wrapper for benchmark scripts and sync callers. Safe inside a running
@@ -517,7 +540,7 @@ async def rerank_chunks(
     *,
     threshold: float = RERANK_THRESHOLD,
     timeout_s: float = RERANK_TIMEOUT_S,
-    model: str = "jev-latest",
+    model: str | None = None,
 ) -> list[Any]:
     """Score each `(question, chunk_text)` pair with a single 4-level `Score` question via Jev.
 
@@ -530,6 +553,8 @@ async def rerank_chunks(
     """
     if not rerank_enabled() or not chunks:
         return chunks
+
+    model = model or default_model()
 
     async def _call() -> list[Any]:
         async with AsyncTypeSafeClient(api_key=_api_key()) as client:
@@ -562,7 +587,7 @@ def rerank_chunks_sync(
     *,
     threshold: float = RERANK_THRESHOLD,
     timeout_s: float = RERANK_TIMEOUT_S,
-    model: str = "jev-latest",
+    model: str | None = None,
 ) -> list[Any]:
     """Synchronous wrapper for graph nodes and tests. Safe inside a running event loop
     (runs in a worker thread instead of `asyncio.run`)."""

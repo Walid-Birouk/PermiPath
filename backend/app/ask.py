@@ -122,6 +122,10 @@ class AskRequest(BaseModel):
         max_length=6,
         description="Ephemeral prior turns from the current browser session; never persisted.",
     )
+    dossier: dict[str, Any] | None = None
+    """Optional persistent dossier from the client (previous `/ask` response's `dossier`):
+    known facts (nationality, regime_id, permit, journey_stage, city, department, occupation,
+    salary_eur) are merged into this turn without clobbering fields the follow-up omits."""
 
 
 class AnswerSentenceOut(BaseModel):
@@ -222,6 +226,9 @@ class AskResponse(BaseModel):
     regime_id: str | None = None
     reason: str | None = None
     abstain_reason: str | None = None
+    dossier: dict[str, Any] | None = None
+    """The merged persistent dossier after this turn; the client sends it back on the next
+    `/ask` call so known facts survive across turns."""
     quota: QuotaOut | None = None
     """The daily quota in force for this visitor (anonymous or account tier)."""
     query_log_id: int | None = None
@@ -329,6 +336,28 @@ def make_agent(
         from rag.answer import DeepSeekAnswerer
 
         fallback_answerer = DeepSeekAnswerer(settings.deepseek_api_key.get_secret_value())
+    # Regime Pack CAG layer (opt-in via REGIME_PACK_ENABLED): deterministic high-priority
+    # regime chunks merged into hybrid retrieval, deduplicated by chunk id.
+    pack_source = None
+    if settings.regime_pack_enabled:
+        from rag.regime_pack import PostgresRegimePackSource
+
+        pack_source = PostgresRegimePackSource(engine)
+    # Two-tier entailment gate (opt-in via TWO_TIER_ENTAILMENT_ENABLED): fast System 1 Noul
+    # per claim sentence, mid-band probabilities escalate to the mistral-large-4-0 judge.
+    entailment_gate = None
+    if settings.two_tier_entailment_enabled:
+        from rag.entailment import EntailmentConfig, TwoTierEntailmentGate
+        from rag.faithfulness import MistralJudge
+
+        entailment_gate = TwoTierEntailmentGate(
+            EntailmentConfig(
+                fast_provider=settings.entailment_fast_provider,
+                uncertain_low=settings.entailment_uncertain_low,
+                uncertain_high=settings.entailment_uncertain_high,
+            ),
+            judge=MistralJudge(key),
+        )
     graph = build_graph(
         Deps(
             retriever,
@@ -336,6 +365,8 @@ def make_agent(
             tool,
             tracing.tracer,
             local_office=office_tool,
+            pack_source=pack_source,
+            entailment_gate=entailment_gate,
             enabled_topics=(
                 frozenset(enabled_topics)
                 if enabled_topics is not None
@@ -764,6 +795,7 @@ def ask(
                     if request.history
                     else {}
                 ),
+                **({"dossier": request.dossier} if request.dossier else {}),
             }
         )
     except HTTPException:
@@ -799,6 +831,8 @@ def ask(
         ),
     )
     response = AskResponse.model_validate(state["response"])
+    if state.get("dossier") is not None:
+        response.dossier = state["dossier"].to_mapping()
     response.quota = QuotaOut(
         limit=admission.limit,
         used=admission.used,

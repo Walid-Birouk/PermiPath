@@ -34,8 +34,12 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal
 
-DropReason = Literal["no_citation", "unknown_chunk", "figure_not_in_source", "duplicate_non_claim"]
-"""`duplicate_non_claim`: a second `gap` or `clarify` sentence (at most one of each survives)."""
+DropReason = Literal[
+    "no_citation", "unknown_chunk", "figure_not_in_source", "duplicate_non_claim", "unsupported"
+]
+"""`duplicate_non_claim`: a second `gap` or `clarify` sentence (at most one of each survives).
+`unsupported`: dropped by the optional two-tier entailment gate (`rag.entailment`), not by
+this module."""
 
 _SPACES = " " + chr(0x00A0) + chr(0x202F)
 """Space, no-break space and narrow no-break space (French thousands separators)."""
