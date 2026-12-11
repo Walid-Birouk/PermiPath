@@ -27,7 +27,9 @@ services:
       - path: ../.env
         required: false
     environment:
-      DATABASE_URL: postgresql://permipath:permipath@db:5432/permipath
+      # Prefer the project's Supabase database when SUPABASE_DATABASE_URL is set in the
+      # root .env (compose interpolates it from there); fall back to the local db service.
+      DATABASE_URL: ${SUPABASE_DATABASE_URL:-postgresql://permipath:permipath@db:5432/permipath}
       # Mirror the production topic unlock (render.yaml, D-032) so local matches prod.
       ENABLED_TOPICS: "naturalisation,family_reunification,other_permit"
       # Local-only resilience: fall back to the direct DeepSeek API when the Mistral answerer
