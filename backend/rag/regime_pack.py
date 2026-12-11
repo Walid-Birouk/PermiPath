@@ -15,6 +15,7 @@ only and bounded by a character/count budget so prompts stay bounded.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -46,6 +47,21 @@ def _ref(source_type: str, source_id: str, core: bool = False) -> tuple[str, str
 # `core` entries are guaranteed at least one chunk each (highest-priority governing
 # sources); non-core entries fill the remaining chunk/char budget in priority order.
 # Contexts: "core" (residence rights) and "work" (work authorisation / status change).
+# Every `source_id` below is an actually-ingested id in Postgres; Légifrance law
+# articles are keyed by their ingested `cid` (ingestion/legifrance/loader.py).
+
+# Common-law work-authorisation sources (Code du travail + the consolidated arrete of
+# 2021-04-01 + general Service-Public sheets) shared by the non-Algerian work packs.
+_COMMON_WORK: tuple[tuple[str, str, bool], ...] = (
+    _ref("law", "LEGIARTI000018495606", core=True),  # Code du travail R. 5221-20
+    _ref("law", "arrete-2021-04-01-autorisation-travail:article-3", core=True),
+    _ref("fact_sheet", "F2728", core=True),  # autorisation de travail salarié (general)
+    _ref("law", "LEGIARTI000018495608"),  # R. 5221-21
+    _ref("law", "arrete-2021-04-01-autorisation-travail:article-7"),
+    _ref("fact_sheet", "F2229"),  # étudiant étranger travaillant après ses études
+    _ref("fact_sheet", "F16922"),  # carte talent
+)
+
 REGIME_PACKS: dict[str, dict[str, tuple[tuple[str, str, bool], ...]]] = {
     "algerian_1968": {
         # Franco-Algerian agreement of 27 Dec 1968, key residence provisions.
@@ -72,6 +88,66 @@ REGIME_PACKS: dict[str, dict[str, tuple[tuple[str, str, bool], ...]]] = {
             _ref("law", "arrete-2021-04-01-autorisation-travail:article-7"),
         ),
     },
+    "tunisian_1988": {
+        # Franco-Tunisian agreement of 17 Mar 1988 (as amended) + 2008 Protocol.
+        "core": (
+            _ref("treaty", "accord-franco-tunisien-1988:article-1", core=True),
+            _ref("treaty", "accord-franco-tunisien-1988:article-5", core=True),
+            _ref("treaty", "accord-franco-tunisien-1988:article-7"),
+            _ref("treaty", "accord-franco-tunisien-1988:article-9"),  # 10-year residence
+            _ref("treaty", "accord-franco-tunisien-1988:article-11"),  # residual CESEDA clause
+        ),
+        "work": (
+            _ref("treaty", "accord-franco-tunisien-1988:article-3", core=True),
+            _ref("treaty", "accord-franco-tunisien-1988:protocole-2008-article-2-3", core=True),
+            _ref("treaty", "accord-franco-tunisien-1988:protocole-2008-annexe-1"),
+            _ref("treaty", "accord-franco-tunisien-1988:article-3-bis"),
+            _ref("treaty", "accord-franco-tunisien-1988:protocole-2008-article-2-2"),
+            *_COMMON_WORK,
+        ),
+    },
+    "moroccan_1987": {
+        # Franco-Moroccan agreement of 9 Oct 1987 (partial exclusivity).
+        "core": (
+            _ref("treaty", "accord-franco-marocain-1987:article-1", core=True),
+            _ref("treaty", "accord-franco-marocain-1987:article-5", core=True),
+            _ref("treaty", "accord-franco-marocain-1987:article-7"),
+            _ref("treaty", "accord-franco-marocain-1987:article-9"),  # residual CESEDA clause
+        ),
+        "work": (
+            _ref("treaty", "accord-franco-marocain-1987:article-3", core=True),
+            _ref("treaty", "accord-franco-marocain-1987:article-7"),
+            *_COMMON_WORK,
+        ),
+    },
+    "eu_eea_swiss": {
+        # EU/EEA/Swiss free movement: no CESEDA articles are indexed for EU citizens,
+        # so the pack is built from the Service-Public EU sheets present in `chunks`.
+        "core": (
+            _ref("fact_sheet", "F16003", core=True),  # citoyen UE/EEE/Suisse travaillant
+            _ref("fact_sheet", "F2651", core=True),  # séjour de longue durée d'un Européen
+            _ref("fact_sheet", "F19315"),  # membre de famille d'un Européen
+        ),
+        "work": (
+            _ref("fact_sheet", "F16003", core=True),
+            _ref("fact_sheet", "F13519"),  # étudiant européen travaillant en France
+            _ref("fact_sheet", "F22116"),  # carte de séjour d'un étudiant européen
+        ),
+    },
+    "general": {
+        # Common-law third-country nationals: CESEDA residence provisions + general sheets.
+        "core": (
+            _ref("law", "LEGIARTI000042801368", core=True),  # CESEDA R. 432-2
+            _ref("law", "LEGIARTI000042801306", core=True),  # CESEDA R. 431-2
+            _ref("fact_sheet", "F2208", core=True),  # carte de résident de 10 ans
+            _ref("fact_sheet", "F2209"),  # vie privée et familiale
+            _ref("fact_sheet", "F15763"),  # récépissé de demande de titre de séjour
+        ),
+        "work": (
+            *_COMMON_WORK,
+            _ref("fact_sheet", "F17319"),  # recherche d'emploi / création d'entreprise
+        ),
+    },
 }
 
 WORK_CONTEXT_STAGES = frozenset({"job_offer", "working", "finishing"})
@@ -90,8 +166,21 @@ class RegimePackSource(Protocol):
     def pack_chunks(self, regime_id: str, context: str, on: date) -> list[RetrievedChunk]: ...
 
 
+PACK_CACHE_TTL_SECONDS = 300.0
+"""Default TTL of the per-instance pack cache (monotonic clock), bounding how long a
+pack result is reused within one source instance. `ttl_seconds <= 0` disables caching."""
+
+
 class PostgresRegimePackSource:
-    """Fetches pack chunks with a read-only SELECT on `chunks`, in-force on `on`."""
+    """Fetches pack chunks with a read-only SELECT on `chunks`, in-force on `on`.
+
+    Results are cached **on this instance only** (never a module-level global, so separate
+    `make_agent` / database instances cannot cross-contaminate), keyed by
+    `(regime_id, context)`, expiring after `ttl_seconds` on the `time.monotonic()` clock.
+    The cache stores an immutable `tuple` and every call returns a fresh `list(...)` copy,
+    so downstream list mutations cannot pollute later turns; `RetrievedChunk` is a frozen
+    dataclass, so its fields (e.g. `score`) cannot be mutated downstream either.
+    """
 
     def __init__(
         self,
@@ -99,10 +188,18 @@ class PostgresRegimePackSource:
         *,
         max_chunks: int = PACK_MAX_CHUNKS,
         budget_chars: int = PACK_BUDGET_CHARS,
+        ttl_seconds: float = PACK_CACHE_TTL_SECONDS,
     ) -> None:
         self._engine = engine
         self._max_chunks = max_chunks
         self._budget_chars = budget_chars
+        self._ttl_seconds = ttl_seconds
+        # (regime_id, context) -> (monotonic timestamp, frozen pack chunks).
+        self._cache: dict[tuple[str, str], tuple[float, tuple[RetrievedChunk, ...]]] = {}
+
+    def clear_cache(self) -> None:
+        """Drop all cached packs; the next `pack_chunks` call re-queries."""
+        self._cache.clear()
 
     def pack_chunks(self, regime_id: str, context: str, on: date) -> list[RetrievedChunk]:
         entries = REGIME_PACKS.get(regime_id, {}).get(context) or REGIME_PACKS.get(
@@ -110,6 +207,14 @@ class PostgresRegimePackSource:
         ).get("core")
         if not entries:
             return []
+        key = (regime_id, context)
+        caching = self._ttl_seconds > 0
+        if caching:
+            now = time.monotonic()
+            hit = self._cache.get(key)
+            if hit is not None and now - hit[0] < self._ttl_seconds:
+                # Fresh list copy on every hit: the cached tuple is never handed out.
+                return list(hit[1])
         conditions = or_(
             *[and_(Chunk.source_type == st, Chunk.source_id == sid) for st, sid, _ in entries]
         )
@@ -127,7 +232,10 @@ class PostgresRegimePackSource:
         selected = select_pack_chunks(
             rows, entries, max_chunks=self._max_chunks, budget_chars=self._budget_chars
         )
-        return [_row_to_chunk(row) for row in selected]
+        pack = tuple(_row_to_chunk(row) for row in selected)
+        if caching:
+            self._cache[key] = (time.monotonic(), pack)
+        return list(pack)
 
 
 def select_pack_chunks(
