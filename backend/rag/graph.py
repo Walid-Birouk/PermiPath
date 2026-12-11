@@ -1574,9 +1574,7 @@ def build_graph(deps: Deps) -> Any:
                         if any(
                             carried.get(cid, 0) == 0
                             and cid in by_chunk
-                            and (
-                                by_chunk[cid].source_type in ("treaty", "law") or cid in pack_ids
-                            )
+                            and (by_chunk[cid].source_type in ("treaty", "law") or cid in pack_ids)
                             for cid in s.chunk_ids
                         ):
                             protected.add(id(s))

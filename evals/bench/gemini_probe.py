@@ -1,4 +1,5 @@
-"""Read-only probe: verify models/gemini-decision-1 is callable via google-genai decisions API (v1beta).
+"""Read-only probe: verify models/gemini-decision-1 is callable via google-genai decisions
+API (v1beta).
 
 Run:
     uv run --project backend python -m evals.bench.gemini_probe
@@ -6,7 +7,6 @@ Run:
 
 import os
 import time
-from pathlib import Path
 
 from evals import REPO_ROOT
 
@@ -22,7 +22,9 @@ MODEL = "models/gemini-decision-1"
 
 
 def main() -> None:
-    client = genai.Client(api_key=os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"))
+    client = genai.Client(
+        api_key=os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+    )
     questions = {
         "supported": {
             "type": "noul",

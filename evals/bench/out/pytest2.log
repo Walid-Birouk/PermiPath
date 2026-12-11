@@ -1,0 +1,166 @@
+................................................................................................................ [  8%]
+................................................................................................................ [ 17%]
+..FFF................................................................................................F.......... [ 26%]
+................................................................................................................ [ 35%]
+................................................................................................................ [ 44%]
+................................................................................................................ [ 53%]
+................................................................................................................ [ 62%]
+................................................................................................................ [ 71%]
+................................................................................................................ [ 80%]
+................................................................................................................ [ 89%]
+................................................................................................................ [ 98%]
+.......................                                                                                          [100%]
+====================================================== FAILURES =======================================================
+________________________________ test_dossier_persists_across_turns_without_clobbering ________________________________
+
+    def test_dossier_persists_across_turns_without_clobbering() -> None:
+        """Turn 2 sends back the turn-1 dossier and omits nationality: the fact survives."""
+        graph = build_graph(Deps(_FakeRetriever([SHEET]), _FakeAnswerer()))
+        turn1 = graph.invoke({"question": "Je suis algérien étudiant, que puis-je faire ?", "on": ON})
+        dossier1: Dossier = turn1["dossier"]
+        assert dossier1.nationality == "algerian"
+        assert dossier1.regime_id == "algerian_1968"
+    
+>       turn2 = graph.invoke(
+            {
+                "question": "Et si j'ai une offre d'emploi ?",
+                "on": ON,
+                "history": [("Je suis algérien étudiant, que puis-je faire ?", "réponse fictive")],
+                "dossier": dossier1.to_mapping(),
+            }
+        )
+
+tests\test_dossier.py:141: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+.venv\Lib\site-packages\langgraph\pregel\main.py:4025: in invoke
+    for chunk in self.stream(
+.venv\Lib\site-packages\langgraph\pregel\main.py:3084: in stream
+    for _ in runner.tick(
+.venv\Lib\site-packages\langgraph\pregel\_runner.py:210: in tick
+    run_with_retry(
+.venv\Lib\site-packages\langgraph\pregel\_retry.py:637: in run_with_retry
+    return task.proc.invoke(task.input, config)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv\Lib\site-packages\langgraph\_internal\_runnable.py:794: in invoke
+    input = context.run(step.invoke, input, config, **kwargs)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv\Lib\site-packages\langgraph\_internal\_runnable.py:479: in invoke
+    ret = self.func(*args, **kwargs)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^
+rag\graph.py:722: in route
+    dossier, dossier_backfill = _route_dossier(state)
+                                ^^^^^^^^^^^^^^^^^^^^^
+rag\graph.py:388: in _route_dossier
+    dossier = merge_dossier(state.get("dossier"), Dossier.from_state(state))
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+current = {'nationality': 'algerian', 'regime_id': 'algerian_1968', 'permit': 'student'}
+updates = Dossier(nationality=None, regime_id=None, permit=None, journey_stage=None, city=None, department=None, occupation=None, salary_eur=None)
+
+    def merge_dossier(current: Dossier | None, updates: Dossier | None) -> Dossier:
+        """Merge `updates` into `current` (either may be None) without clobbering known facts."""
+        base = current or Dossier()
+        if updates is None:
+            return base
+>       return base.merged(updates)
+               ^^^^^^^^^^^
+E       AttributeError: 'dict' object has no attribute 'merged'
+E       During task with name 'route' and id '66c2a606-3f98-33ff-f62d-87366830bf3f'
+
+rag\dossier.py:114: AttributeError
+____________________________________ test_explicit_request_field_wins_over_dossier ____________________________________
+
+    def test_explicit_request_field_wins_over_dossier() -> None:
+        graph = build_graph(Deps(_FakeRetriever([SHEET]), _FakeAnswerer()))
+>       state = graph.invoke(
+            {
+                "question": "Je suis marocain, quelles démarches ?",
+                "on": ON,
+                "nationality": "moroccan",
+                "dossier": Dossier(nationality="algerian", regime_id="algerian_1968").to_mapping(),
+            }
+        )
+
+tests\test_dossier.py:160: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+.venv\Lib\site-packages\langgraph\pregel\main.py:4025: in invoke
+    for chunk in self.stream(
+.venv\Lib\site-packages\langgraph\pregel\main.py:3084: in stream
+    for _ in runner.tick(
+.venv\Lib\site-packages\langgraph\pregel\_runner.py:210: in tick
+    run_with_retry(
+.venv\Lib\site-packages\langgraph\pregel\_retry.py:637: in run_with_retry
+    return task.proc.invoke(task.input, config)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv\Lib\site-packages\langgraph\_internal\_runnable.py:794: in invoke
+    input = context.run(step.invoke, input, config, **kwargs)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv\Lib\site-packages\langgraph\_internal\_runnable.py:479: in invoke
+    ret = self.func(*args, **kwargs)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^
+rag\graph.py:722: in route
+    dossier, dossier_backfill = _route_dossier(state)
+                                ^^^^^^^^^^^^^^^^^^^^^
+rag\graph.py:388: in _route_dossier
+    dossier = merge_dossier(state.get("dossier"), Dossier.from_state(state))
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+current = {'nationality': 'algerian', 'regime_id': 'algerian_1968'}
+updates = Dossier(nationality='moroccan', regime_id=None, permit=None, journey_stage=None, city=None, department=None, occupation=None, salary_eur=None)
+
+    def merge_dossier(current: Dossier | None, updates: Dossier | None) -> Dossier:
+        """Merge `updates` into `current` (either may be None) without clobbering known facts."""
+        base = current or Dossier()
+        if updates is None:
+            return base
+>       return base.merged(updates)
+               ^^^^^^^^^^^
+E       AttributeError: 'dict' object has no attribute 'merged'
+E       During task with name 'route' and id '1366141c-4ca1-50a4-1688-1c10029a8bca'
+
+rag\dossier.py:114: AttributeError
+_____________________________________________ test_no_dossier_no_backfill _____________________________________________
+
+    def test_no_dossier_no_backfill() -> None:
+        graph = build_graph(Deps(_FakeRetriever([SHEET]), _FakeAnswerer()))
+        state = graph.invoke({"question": "Quels sont les titres de séjour ?", "on": ON})
+>       assert state["dossier"] is not None and state["dossier"].is_empty()
+E       AssertionError: assert (Dossier(nationality=None, regime_id='general', permit=None, journey_stage=None, city=None, department=None, occupation=None, salary_eur=None) is not None and False)
+E        +  where False = is_empty()
+E        +    where is_empty = Dossier(nationality=None, regime_id='general', permit=None, journey_stage=None, city=None, department=None, occupation=None, salary_eur=None).is_empty
+
+tests\test_dossier.py:176: AssertionError
+___________________________________ test_graph_drops_unsupported_sentences_via_gate ___________________________________
+
+    def test_graph_drops_unsupported_sentences_via_gate() -> None:
+        draft = DraftAnswer(
+            declined=False,
+            sentences=[
+                AnswerSentence("La carte fictive dure 7 lunes.", (SHEET.id,)),
+                AnswerSentence("La carte fictive dure 9 lunes.", (SHEET.id,)),
+            ],
+        )
+        gate = TwoTierEntailmentGate(
+            EntailmentConfig(),
+            judge=_FakeJudge("unsupported"),
+            fast=lambda q, s, src: [0.95, 0.05],
+        )
+        graph = build_graph(Deps(_FakeRetriever(), _FakeAnswerer(draft), entailment_gate=gate))
+        state = graph.invoke({"question": "Durée de la carte fictive ?", "on": ON})
+        assert state["response"]["kind"] == "answer"
+        kept_texts = [s["text"] for s in state["response"]["sentences"]]
+        assert kept_texts == ["La carte fictive dure 7 lunes."]
+        reasons = [d.reason for d in state["checked"].dropped]
+>       assert "unsupported" in reasons
+E       AssertionError: assert 'unsupported' in ['figure_not_in_source']
+
+tests\test_entailment.py:173: AssertionError
+=============================================== short test summary info ===============================================
+FAILED tests/test_dossier.py::test_dossier_persists_across_turns_without_clobbering - AttributeError: 'dict' object h...
+FAILED tests/test_dossier.py::test_explicit_request_field_wins_over_dossier - AttributeError: 'dict' object has no at...
+FAILED tests/test_dossier.py::test_no_dossier_no_backfill - AssertionError: assert (Dossier(nationality=None, regime_...
+FAILED tests/test_entailment.py::test_graph_drops_unsupported_sentences_via_gate - AssertionError: assert 'unsupporte...
+4 failed, 1251 passed, 66 deselected in 20.21s
+EXIT:1

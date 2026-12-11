@@ -233,8 +233,7 @@ class TwoTierEntailmentGate:
         mid = [
             i
             for i, sentence in enumerate(claims)
-            if (p := probs[i] if probs is not None else None) is None
-            or low < p < high
+            if (p := probs[i] if probs is not None else None) is None or low < p < high
         ]
         if mid and self.judge is not None:
             judged = self.judge.judge(question, [claims[i] for i in mid], sources)
@@ -254,7 +253,9 @@ class TwoTierEntailmentGate:
             if verdicts[i] is not None:
                 continue
             if p is not None and p <= low:
-                verdicts[i] = SentenceVerdict(sentence, "unsupported", f"system1 p={p:.3f} <= {low}")
+                verdicts[i] = SentenceVerdict(
+                    sentence, "unsupported", f"system1 p={p:.3f} <= {low}"
+                )
             elif p is not None and p >= high:
                 verdicts[i] = SentenceVerdict(sentence, "supported", f"system1 p={p:.3f} >= {high}")
             else:  # pragma: no cover - defensive

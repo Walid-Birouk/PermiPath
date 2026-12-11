@@ -17,7 +17,6 @@ import re
 import time
 from contextlib import contextmanager
 from datetime import date
-from pathlib import Path
 from typing import Any
 
 from evals import REPO_ROOT
@@ -26,7 +25,7 @@ OUT = REPO_ROOT / "evals" / "bench" / "out" / "task1_runs.jsonl"
 
 QUESTION = (
     "Je suis algérien, je viens d'obtenir mon Master 2 en France et doctolib me propose un CDI "
-    "à 42 000 € brut par an. Est-ce que je peux demander un titre Talent – salarié qualifié ou "
+    "à 42 000 € brut par an. Est-ce que je peux demander un titre Talent - salarié qualifié ou "
     "une carte RECE ? Sinon, quelle est la procédure et est-ce que l'opposabilité de l'emploi "
     "s'applique ?"
 )
@@ -70,6 +69,7 @@ class _Obs:
 
 def make_readonly_engine(url: str):
     from sqlalchemy import event
+
     from db.session import make_engine
 
     engine = make_engine(url)
@@ -79,8 +79,19 @@ def make_readonly_engine(url: str):
     def _guard(conn, cursor, statement, parameters, context, executemany):
         head = re.sub(r"\s+", " ", statement.strip().lower())
         allowed = (
-            "select", "with", "show", "set", "reset", "begin", "commit", "rollback",
-            "release", "savepoint", "explain", "values", "table",
+            "select",
+            "with",
+            "show",
+            "set",
+            "reset",
+            "begin",
+            "commit",
+            "rollback",
+            "release",
+            "savepoint",
+            "explain",
+            "values",
+            "table",
         )
         if not head.startswith(allowed):
             blocked.append(statement[:200])
@@ -149,7 +160,9 @@ def build_readonly_agent():
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--run-id", required=True)
-    parser.add_argument("--judge", action="store_true", help="also run the MistralJudge offline on kept sentences")
+    parser.add_argument(
+        "--judge", action="store_true", help="also run the MistralJudge offline on kept sentences"
+    )
     args = parser.parse_args()
 
     from app.config import get_settings
@@ -180,18 +193,19 @@ def main() -> None:
             )
     draft = state.get("draft")
     raw_sentences = (
-        [
-            {"text": s.text, "chunk_ids": list(s.chunk_ids), "role": s.role}
-            for s in draft.sentences
-        ]
+        [{"text": s.text, "chunk_ids": list(s.chunk_ids), "role": s.role} for s in draft.sentences]
         if draft
         else []
     )
     checked = state.get("checked")
     dropped = (
         [
-            {"text": d.sentence.text, "reason": d.reason, "detail": d.detail,
-             "chunk_ids": list(d.sentence.chunk_ids)}
+            {
+                "text": d.sentence.text,
+                "reason": d.reason,
+                "detail": d.detail,
+                "chunk_ids": list(d.sentence.chunk_ids),
+            }
             for d in checked.dropped
         ]
         if checked
@@ -255,7 +269,13 @@ def main() -> None:
     OUT.parent.mkdir(parents=True, exist_ok=True)
     with OUT.open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(result, ensure_ascii=False) + "\n")
-    print(json.dumps({k: v for k, v in result.items() if k != "trace_nodes"}, ensure_ascii=False, indent=1)[:4000])
+    print(
+        json.dumps(
+            {k: v for k, v in result.items() if k != "trace_nodes"},
+            ensure_ascii=False,
+            indent=1,
+        )[:4000]
+    )
 
 
 if __name__ == "__main__":

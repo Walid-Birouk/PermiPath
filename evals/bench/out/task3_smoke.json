@@ -1,0 +1,228 @@
+{
+ "flags": {
+  "REGIME_PACK_ENABLED": true,
+  "TWO_TIER_ENTAILMENT_ENABLED": true
+ },
+ "fast_provider": "auto",
+ "turns": [
+  {
+   "turn": 1,
+   "latency_ms": 121150.2,
+   "kind": "answer",
+   "abstain_reason": null,
+   "governing": "agreement",
+   "regime_id": "algerian_1968",
+   "n_search_chunks": 18,
+   "pack_chunk_ids": [
+    "fact_sheet:F2733:0",
+    "fact_sheet:F2215:0",
+    "law:LEGIARTI000018495606:0",
+    "law:arrete-2021-04-01-autorisation-travail:article-3:0",
+    "fact_sheet:F2733:1",
+    "fact_sheet:F2733:2",
+    "fact_sheet:F2733:3",
+    "fact_sheet:F2215:1"
+   ],
+   "watch_refs_in_search": {
+    "fact_sheet:F2215": true,
+    "law:LEGIARTI000018495606": true,
+    "law:arrete-2021-04-01-autorisation-travail:article-3": true,
+    "fact_sheet:F2733": true,
+    "treaty:accord-franco-algerien-1968:article-7": true
+   },
+   "watch_refs_in_pack": {
+    "fact_sheet:F2215": true,
+    "law:LEGIARTI000018495606": true,
+    "law:arrete-2021-04-01-autorisation-travail:article-3": true,
+    "fact_sheet:F2733": true,
+    "treaty:accord-franco-algerien-1968:article-7": false
+   },
+   "dup_chunk_ids": false,
+   "dropped": [
+    {
+     "reason": "unsupported",
+     "detail": "escalated p=0.280: The cited sources never mention a 'carte RECE', so the claim that it is not among"
+    }
+   ],
+   "n_kept": 7,
+   "dossier": {
+    "nationality": "algerian",
+    "regime_id": "algerian_1968",
+    "permit": "employee",
+    "journey_stage": "job_offer",
+    "department": "84",
+    "occupation": "CDI",
+    "salary_eur": 42000.0
+   },
+   "tools_invoked": [
+    "compute_salary_thresholds",
+    "lookup_employer",
+    "lookup_job_tension"
+   ]
+  },
+  {
+   "turn": 2,
+   "latency_ms": 128946.4,
+   "kind": "answer",
+   "abstain_reason": null,
+   "governing": "agreement",
+   "regime_id": "algerian_1968",
+   "n_search_chunks": 25,
+   "pack_chunk_ids": [
+    "fact_sheet:F2733:0",
+    "fact_sheet:F2215:0",
+    "law:LEGIARTI000018495606:0",
+    "law:arrete-2021-04-01-autorisation-travail:article-3:0",
+    "fact_sheet:F2733:2",
+    "fact_sheet:F2733:3",
+    "fact_sheet:F2215:1"
+   ],
+   "watch_refs_in_search": {
+    "fact_sheet:F2215": true,
+    "law:LEGIARTI000018495606": true,
+    "law:arrete-2021-04-01-autorisation-travail:article-3": true,
+    "fact_sheet:F2733": true,
+    "treaty:accord-franco-algerien-1968:article-7": true
+   },
+   "watch_refs_in_pack": {
+    "fact_sheet:F2215": true,
+    "law:LEGIARTI000018495606": true,
+    "law:arrete-2021-04-01-autorisation-travail:article-3": true,
+    "fact_sheet:F2733": true,
+    "treaty:accord-franco-algerien-1968:article-7": false
+   },
+   "dup_chunk_ids": false,
+   "dropped": [
+    {
+     "reason": "unsupported",
+     "detail": "escalated p=0.280: The source limits the verification of diploma and qualification requirements to h"
+    }
+   ],
+   "n_kept": 4,
+   "dossier": {
+    "nationality": "algerian",
+    "regime_id": "algerian_1968",
+    "permit": "employee",
+    "journey_stage": "job_offer",
+    "department": "84",
+    "occupation": "CDI",
+    "salary_eur": 42000.0
+   },
+   "tools_invoked": [
+    "compute_salary_thresholds",
+    "lookup_employer",
+    "lookup_job_tension"
+   ]
+  },
+  {
+   "turn": 3,
+   "latency_ms": 71827.7,
+   "kind": "answer",
+   "abstain_reason": null,
+   "governing": "general",
+   "regime_id": "algerian_1968",
+   "n_search_chunks": 29,
+   "pack_chunk_ids": [
+    "treaty:accord-franco-algerien-1968:article-7:0",
+    "fact_sheet:F2733:0",
+    "fact_sheet:F2215:0",
+    "law:LEGIARTI000018495606:0",
+    "law:arrete-2021-04-01-autorisation-travail:article-3:0",
+    "treaty:accord-franco-algerien-1968:article-7:1",
+    "fact_sheet:F2733:1",
+    "fact_sheet:F2733:2",
+    "fact_sheet:F2733:3",
+    "fact_sheet:F2215:1"
+   ],
+   "watch_refs_in_search": {
+    "fact_sheet:F2215": true,
+    "law:LEGIARTI000018495606": true,
+    "law:arrete-2021-04-01-autorisation-travail:article-3": true,
+    "fact_sheet:F2733": true,
+    "treaty:accord-franco-algerien-1968:article-7": true
+   },
+   "watch_refs_in_pack": {
+    "fact_sheet:F2215": true,
+    "law:LEGIARTI000018495606": true,
+    "law:arrete-2021-04-01-autorisation-travail:article-3": true,
+    "fact_sheet:F2733": true,
+    "treaty:accord-franco-algerien-1968:article-7": true
+   },
+   "dup_chunk_ids": false,
+   "dropped": [
+    {
+     "reason": "unsupported",
+     "detail": "escalated p=0.290: S2 limits the listed documents to the recruitment of a foreigner residing regular"
+    }
+   ],
+   "n_kept": 3,
+   "dossier": {
+    "nationality": "algerian",
+    "regime_id": "algerian_1968",
+    "permit": "employee",
+    "journey_stage": "job_offer",
+    "department": "84",
+    "occupation": "CDI",
+    "salary_eur": 42000.0
+   },
+   "tools_invoked": [
+    "compute_salary_thresholds",
+    "lookup_employer",
+    "lookup_job_tension"
+   ]
+  },
+  {
+   "turn": 4,
+   "latency_ms": 19420.8,
+   "kind": "answer",
+   "abstain_reason": null,
+   "governing": "general",
+   "regime_id": "algerian_1968",
+   "n_search_chunks": 30,
+   "pack_chunk_ids": [
+    "treaty:accord-franco-algerien-1968:article-7:0",
+    "fact_sheet:F2733:0",
+    "fact_sheet:F2215:0",
+    "law:LEGIARTI000018495606:0",
+    "law:arrete-2021-04-01-autorisation-travail:article-3:0",
+    "treaty:accord-franco-algerien-1968:article-7:1",
+    "fact_sheet:F2733:1",
+    "fact_sheet:F2733:2",
+    "fact_sheet:F2733:3",
+    "fact_sheet:F2215:1"
+   ],
+   "watch_refs_in_search": {
+    "fact_sheet:F2215": true,
+    "law:LEGIARTI000018495606": true,
+    "law:arrete-2021-04-01-autorisation-travail:article-3": true,
+    "fact_sheet:F2733": true,
+    "treaty:accord-franco-algerien-1968:article-7": true
+   },
+   "watch_refs_in_pack": {
+    "fact_sheet:F2215": true,
+    "law:LEGIARTI000018495606": true,
+    "law:arrete-2021-04-01-autorisation-travail:article-3": true,
+    "fact_sheet:F2733": true,
+    "treaty:accord-franco-algerien-1968:article-7": true
+   },
+   "dup_chunk_ids": false,
+   "dropped": [],
+   "n_kept": 1,
+   "dossier": {
+    "nationality": "algerian",
+    "regime_id": "algerian_1968",
+    "permit": "employee",
+    "journey_stage": "job_offer",
+    "department": "84",
+    "occupation": "CDI",
+    "salary_eur": 42000.0
+   },
+   "tools_invoked": [
+    "compute_salary_thresholds",
+    "lookup_employer",
+    "lookup_job_tension"
+   ]
+  }
+ ],
+ "db_writes_blocked": []
+}

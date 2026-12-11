@@ -18,14 +18,13 @@ import json
 import time
 from collections import defaultdict
 from datetime import date
-from pathlib import Path
+
+from typesafe_sdk import AsyncTypeSafeClient
 
 from evals import REPO_ROOT
-from evals.bench.task1_turn1 import build_readonly_agent  # reuse read-only wiring
 from evals.golden_set import load_golden_set
 from rag.jev_router import _RERANK_QUESTION
 from rag.search import search
-from typesafe_sdk import AsyncTypeSafeClient
 
 OUT = REPO_ROOT / "evals" / "bench" / "out" / "task2b_screening.json"
 SET_PATH = REPO_ROOT / "evals" / "golden" / "golden_v3.yaml"
@@ -94,11 +93,23 @@ async def screen_item(client: AsyncTypeSafeClient, sem: asyncio.Semaphore, item,
                         "score": resp.scores["relevance"].score,
                         "latency_ms": dt,
                     }
-                except Exception:  # noqa: BLE001
+                except Exception:
                     if attempt == 1:
-                        return {"id": chunk.id, "source_ref": chunk.source_ref, "score": -1.0, "latency_ms": 0.0, "error": True}
+                        return {
+                            "id": chunk.id,
+                            "source_ref": chunk.source_ref,
+                            "score": -1.0,
+                            "latency_ms": 0.0,
+                            "error": True,
+                        }
                     await asyncio.sleep(0.5)
-        return {"id": chunk.id, "source_ref": chunk.source_ref, "score": -1.0, "latency_ms": 0.0, "error": True}
+        return {
+            "id": chunk.id,
+            "source_ref": chunk.source_ref,
+            "score": -1.0,
+            "latency_ms": 0.0,
+            "error": True,
+        }
 
     scored = await asyncio.gather(*[score_chunk(c) for c in candidates])
     kept = [s for s in scored if s["score"] >= THRESHOLD]
@@ -110,7 +121,7 @@ async def screen_item(client: AsyncTypeSafeClient, sem: asyncio.Semaphore, item,
     def pct(q: float) -> float:
         if not lats:
             return 0.0
-        k = max(0, min(len(lats) - 1, int(round(q * (len(lats) - 1)))))
+        k = max(0, min(len(lats) - 1, round(q * (len(lats) - 1))))
         return lats[k]
 
     return {
@@ -136,15 +147,17 @@ async def main() -> None:
     import os
 
     from app.config import get_settings
+    from evals.bench.task1_turn1 import make_readonly_engine
     from rag.embeddings import MistralEmbedder
     from rag.retrieval import HybridRetriever
-    from evals.bench.task1_turn1 import make_readonly_engine
 
     golden = load_golden_set(SET_PATH)
     verified = [i for i in golden.items if i.verified]
     slice_items = stratified_slice(verified, 20)
     by_id = {i.id: i for i in verified}
-    items = slice_items + [by_id[i] for i in EXTRA_IDS if i in by_id and by_id[i] not in slice_items]
+    items = slice_items + [
+        by_id[i] for i in EXTRA_IDS if i in by_id and by_id[i] not in slice_items
+    ]
 
     settings = get_settings()
     key = os.environ.get("TYPESAFE_API_KEY") or settings.typesafe_api_key
@@ -178,16 +191,31 @@ async def main() -> None:
         "items": results,
         "watch_summary": {
             r["id"]: {"survived": r["watch_survived"], "in_candidates": r["watch_in_candidates"]}
-            for r in results if r["id"] in EXTRA_IDS
+            for r in results
+            if r["id"] in EXTRA_IDS
         },
         "gemini_decision_1": "BLOCKED: GEMINI_API_KEY / GOOGLE_API_KEY not set in env or .env",
     }
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(json.dumps({k: v for k, v in report.items() if k != "items"}, ensure_ascii=False, indent=1))
+    summary = {k: v for k, v in report.items() if k != "items"}
+    print(json.dumps(summary, ensure_ascii=False, indent=1))
     for r in results:
         if r["id"] in EXTRA_IDS:
-            print("WATCH", r["id"], r["watch_survived"], r["watch_in_candidates"], "kept:", r["n_kept"], "/", r["n_candidates"], "recall:", r["recall_at_selected"], "missed:", r["missed"])
+            print(
+                "WATCH",
+                r["id"],
+                r["watch_survived"],
+                r["watch_in_candidates"],
+                "kept:",
+                r["n_kept"],
+                "/",
+                r["n_candidates"],
+                "recall:",
+                r["recall_at_selected"],
+                "missed:",
+                r["missed"],
+            )
 
 
 if __name__ == "__main__":

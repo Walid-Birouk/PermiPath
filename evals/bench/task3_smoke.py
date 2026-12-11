@@ -22,7 +22,7 @@ OUT = REPO_ROOT / "evals" / "bench" / "out" / "task3_smoke.json"
 TURNS = [
     (
         "Je suis algérien, je viens d'obtenir mon Master 2 en France et doctolib me propose un "
-        "CDI à 42 000 € brut par an. Est-ce que je peux demander un titre Talent – salarié "
+        "CDI à 42 000 € brut par an. Est-ce que je peux demander un titre Talent - salarié "
         "qualifié ou une carte RECE ? Sinon, quelle est la procédure et est-ce que "
         "l'opposabilité de l'emploi s'applique ?",
         {"nationality": "algerian", "lang": "fr"},
@@ -42,9 +42,9 @@ WATCH_REFS = (
 
 
 def main() -> None:
+    from app.ask import make_agent
     from app.config import get_settings
     from app.tracing import OFF
-    from app.ask import make_agent
     from rag.local_office import PostgresOfficeCache
     from tools.runtime import PostgresToolCache
 
@@ -99,7 +99,8 @@ def main() -> None:
                 "tools_invoked": state.get("tools_invoked", []),
             }
         )
-        history.append((question, " ".join(s["text"] for s in state["response"]["sentences"])[:500]))
+        answer_text = " ".join(s["text"] for s in state["response"]["sentences"])[:500]
+        history.append((question, answer_text))
         dossier = d.to_mapping() if d is not None else None
 
     report = {

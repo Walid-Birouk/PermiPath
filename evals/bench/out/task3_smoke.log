@@ -1,0 +1,217 @@
+{
+ "flags": {
+  "REGIME_PACK_ENABLED": true,
+  "TWO_TIER_ENTAILMENT_ENABLED": true
+ },
+ "fast_provider": "auto",
+ "turns": [
+  {
+   "turn": 1,
+   "latency_ms": 91711.3,
+   "kind": "answer",
+   "abstain_reason": null,
+   "governing": "agreement",
+   "regime_id": "algerian_1968",
+   "n_search_chunks": 18,
+   "pack_chunk_ids": [
+    "fact_sheet:F2733:0",
+    "fact_sheet:F2733:1",
+    "fact_sheet:F2733:2",
+    "fact_sheet:F2733:3",
+    "fact_sheet:F2733:4",
+    "fact_sheet:F2733:5",
+    "fact_sheet:F2733:6",
+    "fact_sheet:F2733:7"
+   ],
+   "watch_refs_in_search": {
+    "fact_sheet:F2215": false,
+    "law:LEGIARTI000049999760": false,
+    "law:arrete-2021-04-01-autorisation-travail:article-3": false,
+    "fact_sheet:F2733": true,
+    "treaty:accord-franco-algerien-1968:article-7": true
+   },
+   "watch_refs_in_pack": {
+    "fact_sheet:F2215": false,
+    "law:LEGIARTI000049999760": false,
+    "law:arrete-2021-04-01-autorisation-travail:article-3": false,
+    "fact_sheet:F2733": true,
+    "treaty:accord-franco-algerien-1968:article-7": false
+   },
+   "dup_chunk_ids": false,
+   "dropped": [
+    {
+     "reason": "unsupported",
+     "detail": "escalated p=0.280: The source limits this verification to cases where the applicant holds a student "
+    }
+   ],
+   "n_kept": 7,
+   "dossier": {
+    "nationality": "algerian",
+    "regime_id": "algerian_1968",
+    "permit": "employee",
+    "journey_stage": "job_offer",
+    "department": "84",
+    "occupation": "doctolib",
+    "salary_eur": 42000.0
+   },
+   "tools_invoked": [
+    "compute_salary_thresholds",
+    "lookup_employer"
+   ]
+  },
+  {
+   "turn": 2,
+   "latency_ms": 75843.0,
+   "kind": "answer",
+   "abstain_reason": null,
+   "governing": "agreement",
+   "regime_id": "algerian_1968",
+   "n_search_chunks": 24,
+   "pack_chunk_ids": [
+    "fact_sheet:F2733:1",
+    "fact_sheet:F2733:2",
+    "fact_sheet:F2733:3",
+    "fact_sheet:F2733:4",
+    "fact_sheet:F2733:5",
+    "fact_sheet:F2733:6",
+    "fact_sheet:F2733:7"
+   ],
+   "watch_refs_in_search": {
+    "fact_sheet:F2215": false,
+    "law:LEGIARTI000049999760": false,
+    "law:arrete-2021-04-01-autorisation-travail:article-3": false,
+    "fact_sheet:F2733": true,
+    "treaty:accord-franco-algerien-1968:article-7": true
+   },
+   "watch_refs_in_pack": {
+    "fact_sheet:F2215": false,
+    "law:LEGIARTI000049999760": false,
+    "law:arrete-2021-04-01-autorisation-travail:article-3": false,
+    "fact_sheet:F2733": true,
+    "treaty:accord-franco-algerien-1968:article-7": false
+   },
+   "dup_chunk_ids": false,
+   "dropped": [],
+   "n_kept": 4,
+   "dossier": {
+    "nationality": "algerian",
+    "regime_id": "algerian_1968",
+    "permit": "employee",
+    "journey_stage": "job_offer",
+    "department": "84",
+    "occupation": "doctolib",
+    "salary_eur": 42000.0
+   },
+   "tools_invoked": [
+    "compute_salary_thresholds",
+    "lookup_employer",
+    "lookup_job_tension"
+   ]
+  },
+  {
+   "turn": 3,
+   "latency_ms": 77084.5,
+   "kind": "answer",
+   "abstain_reason": null,
+   "governing": "general",
+   "regime_id": "algerian_1968",
+   "n_search_chunks": 24,
+   "pack_chunk_ids": [
+    "treaty:accord-franco-algerien-1968:article-7:0",
+    "treaty:accord-franco-algerien-1968:article-7:1",
+    "fact_sheet:F2733:1",
+    "fact_sheet:F2733:2",
+    "fact_sheet:F2733:3",
+    "fact_sheet:F2733:4",
+    "fact_sheet:F2733:5",
+    "fact_sheet:F2733:6",
+    "fact_sheet:F2733:7"
+   ],
+   "watch_refs_in_search": {
+    "fact_sheet:F2215": true,
+    "law:LEGIARTI000049999760": false,
+    "law:arrete-2021-04-01-autorisation-travail:article-3": false,
+    "fact_sheet:F2733": true,
+    "treaty:accord-franco-algerien-1968:article-7": true
+   },
+   "watch_refs_in_pack": {
+    "fact_sheet:F2215": false,
+    "law:LEGIARTI000049999760": false,
+    "law:arrete-2021-04-01-autorisation-travail:article-3": false,
+    "fact_sheet:F2733": true,
+    "treaty:accord-franco-algerien-1968:article-7": true
+   },
+   "dup_chunk_ids": false,
+   "dropped": [],
+   "n_kept": 8,
+   "dossier": {
+    "nationality": "algerian",
+    "regime_id": "algerian_1968",
+    "permit": "employee",
+    "journey_stage": "job_offer",
+    "department": "84",
+    "occupation": "doctolib",
+    "salary_eur": 42000.0
+   },
+   "tools_invoked": [
+    "compute_salary_thresholds",
+    "lookup_employer",
+    "lookup_job_tension"
+   ]
+  },
+  {
+   "turn": 4,
+   "latency_ms": 15695.1,
+   "kind": "answer",
+   "abstain_reason": null,
+   "governing": "general",
+   "regime_id": "algerian_1968",
+   "n_search_chunks": 25,
+   "pack_chunk_ids": [
+    "treaty:accord-franco-algerien-1968:article-7:0",
+    "treaty:accord-franco-algerien-1968:article-7:1",
+    "fact_sheet:F2733:0",
+    "fact_sheet:F2733:1",
+    "fact_sheet:F2733:2",
+    "fact_sheet:F2733:3",
+    "fact_sheet:F2733:4",
+    "fact_sheet:F2733:5",
+    "fact_sheet:F2733:6",
+    "fact_sheet:F2733:7"
+   ],
+   "watch_refs_in_search": {
+    "fact_sheet:F2215": true,
+    "law:LEGIARTI000049999760": false,
+    "law:arrete-2021-04-01-autorisation-travail:article-3": false,
+    "fact_sheet:F2733": true,
+    "treaty:accord-franco-algerien-1968:article-7": true
+   },
+   "watch_refs_in_pack": {
+    "fact_sheet:F2215": false,
+    "law:LEGIARTI000049999760": false,
+    "law:arrete-2021-04-01-autorisation-travail:article-3": false,
+    "fact_sheet:F2733": true,
+    "treaty:accord-franco-algerien-1968:article-7": true
+   },
+   "dup_chunk_ids": false,
+   "dropped": [],
+   "n_kept": 2,
+   "dossier": {
+    "nationality": "algerian",
+    "regime_id": "algerian_1968",
+    "permit": "employee",
+    "journey_stage": "job_offer",
+    "department": "84",
+    "occupation": "doctolib",
+    "salary_eur": 42000.0
+   },
+   "tools_invoked": [
+    "compute_salary_thresholds",
+    "lookup_employer",
+    "lookup_job_tension"
+   ]
+  }
+ ],
+ "db_writes_blocked": []
+}
+EXIT:0

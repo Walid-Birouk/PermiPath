@@ -11,12 +11,12 @@ Run:
 import asyncio
 import json
 import time
-from pathlib import Path
+
+from typesafe_sdk import AsyncTypeSafeClient
 
 from evals import REPO_ROOT
 from evals.golden_set import load_golden_set
 from rag.jev_router import _QUESTIONS
-from typesafe_sdk import AsyncTypeSafeClient
 
 OUT = REPO_ROOT / "evals" / "bench" / "out" / "task2b_routing.json"
 SET_PATH = REPO_ROOT / "evals" / "golden" / "golden_v3.yaml"
@@ -62,11 +62,17 @@ async def main() -> None:
                             "label": item.effective_regime,
                             "latency_ms": dt,
                         }
-                    except Exception as e:  # noqa: BLE001
+                    except Exception as e:
                         if attempt == 2:
-                            return {"id": item.id, "error": str(e), "pred": "general",
-                                    "probs": {}, "confidence": 0.0,
-                                    "label": item.effective_regime, "latency_ms": 0.0}
+                            return {
+                                "id": item.id,
+                                "error": str(e),
+                                "pred": "general",
+                                "probs": {},
+                                "confidence": 0.0,
+                                "label": item.effective_regime,
+                                "latency_ms": 0.0,
+                            }
                         await asyncio.sleep(1.0)
 
         rows = await asyncio.gather(*[one(i) for i in items])
@@ -81,7 +87,7 @@ async def main() -> None:
     lat = sorted(r["latency_ms"] for r in rows)
 
     def pct(q: float) -> float:
-        k = max(0, min(len(lat) - 1, int(round(q * (len(lat) - 1)))))
+        k = max(0, min(len(lat) - 1, round(q * (len(lat) - 1))))
         return lat[k]
 
     # calibration: ECE of argmax confidence vs correctness (10 bins)
@@ -90,12 +96,14 @@ async def main() -> None:
     for r in rows:
         b = min(9, int(r["confidence"] * 10))
         bins.setdefault(b, []).append(r)
-    for b, group in bins.items():
+    for _b, group in bins.items():
         mean_conf = sum(r["confidence"] for r in group) / len(group)
         frac_correct = sum(1 for r in group if r["pred"] == r["label"]) / len(group)
         ece += (len(group) / n) * abs(mean_conf - frac_correct)
     # brier on correctness with confidence
-    brier = sum((r["confidence"] - (1.0 if r["pred"] == r["label"] else 0.0)) ** 2 for r in rows) / n
+    brier = (
+        sum((r["confidence"] - (1.0 if r["pred"] == r["label"] else 0.0)) ** 2 for r in rows) / n
+    )
 
     per_regime = {
         reg: {
@@ -120,15 +128,23 @@ async def main() -> None:
         "p50_ms": round(pct(0.5), 1),
         "p95_ms": round(pct(0.95), 1),
         "misclassified": [
-            {"id": r["id"], "pred": r["pred"], "label": r["label"], "conf": round(r["confidence"], 3), "probs": r["probs"]}
-            for r in rows if r["pred"] != r["label"]
+            {
+                "id": r["id"],
+                "pred": r["pred"],
+                "label": r["label"],
+                "conf": round(r["confidence"], 3),
+                "probs": r["probs"],
+            }
+            for r in rows
+            if r["pred"] != r["label"]
         ],
         "errors": [{"id": r["id"], "error": r["error"]} for r in rows if "error" in r],
         "gemini_decision_1": "BLOCKED: GEMINI_API_KEY / GOOGLE_API_KEY not set in env or .env",
     }
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(json.dumps({k: v for k, v in report.items() if k not in ("misclassified", "errors")}, ensure_ascii=False, indent=1))
+    summary = {k: v for k, v in report.items() if k not in ("misclassified", "errors")}
+    print(json.dumps(summary, ensure_ascii=False, indent=1))
     print("MISCLASSIFIED:", json.dumps(report["misclassified"], ensure_ascii=False))
 
 

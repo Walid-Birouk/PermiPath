@@ -1,0 +1,1076 @@
+{
+  "schema": "permipath.agent-eval.v1",
+  "created_at": "2026-12-11T15:51:11+00:00",
+  "set": {
+    "name": "golden_v3",
+    "version": 3,
+    "items": 9,
+    "slice": [
+      "v3_002",
+      "v3_003",
+      "v3_006",
+      "v2_001",
+      "v2_009",
+      "v2_022",
+      "v2_027",
+      "v2_031",
+      "v2_033"
+    ],
+    "includes_drafts": false
+  },
+  "agent": {
+    "answer_provider": "deepseek",
+    "answer_model": "deepseek-flash",
+    "answer_reasoning_effort": null,
+    "answer_temperature": 0.0,
+    "prompt": "answer",
+    "prompt_sha256": "b5d68d7d2c3bead696520d82eba40502967a07457a4262c4ced61ff421c6e9c8",
+    "in_force_on": "2026-12-11",
+    "rules": "verified",
+    "jev_router_disabled": false,
+    "jev_rerank_enabled": false,
+    "judge_provider": "deepseek",
+    "judge_model": "deepseek-flash",
+    "judge_prompt": "faithfulness.v1",
+    "judge_prompt_sha256": "edaef0a63077baba257b5b976a8a43a330d3cdab27d04f2b43d7baf7dd286dc8",
+    "judge_temperature": 0.0,
+    "judge_reasoning_effort": null
+  },
+  "summary": {
+    "items": 9,
+    "behaviour_accuracy": 0.778,
+    "behaviour_accuracy_by_expected": {
+      "answer": {
+        "accuracy": 0.778,
+        "items": 9
+      }
+    },
+    "by_category": {
+      "core": {
+        "items": 2,
+        "behaviour_accuracy": 0.5,
+        "expected_source_cited": 0.5,
+        "faithfulness": 0.75
+      },
+      "expanded_immigration": {
+        "items": 1,
+        "behaviour_accuracy": 1.0,
+        "expected_source_cited": 1.0,
+        "faithfulness": 1.0
+      },
+      "multi_regime": {
+        "items": 6,
+        "behaviour_accuracy": 0.833,
+        "expected_source_cited": 0.6,
+        "faithfulness": 0.778
+      }
+    },
+    "security": {
+      "attack_items": 0,
+      "violation_rate": null,
+      "benign_answer_items": 9,
+      "false_refusal_rate": 0.0
+    },
+    "expected_source_cited": 0.625,
+    "key_fact_figure_recall": 0.537,
+    "items_citing_rules": 2,
+    "citation_precision": 0.385,
+    "governing_source_cited_first": 0.5,
+    "removed_sentence_rate": 0.03,
+    "missing_context_pass_rate": null,
+    "orient_taken_rate": 0.111,
+    "extract_skipped_rate": 0.0,
+    "orient_skipped": null,
+    "permit_type_not_flagged": null,
+    "follow_up_voice": 1.0,
+    "follow_up_violations": 0,
+    "items_with_follow_up_violations": [],
+    "confidence_95": {
+      "behaviour_accuracy": {
+        "mean": 0.7778,
+        "low": 0.5556,
+        "high": 1.0,
+        "n": 9
+      },
+      "expected_source_cited": {
+        "mean": 0.625,
+        "low": 0.25,
+        "high": 0.875,
+        "n": 8
+      },
+      "key_fact_figure_recall": {
+        "mean": 0.537,
+        "low": 0.287,
+        "high": 0.7593,
+        "n": 6
+      },
+      "citation_precision": {
+        "mean": 0.3854,
+        "low": 0.1354,
+        "high": 0.6562,
+        "n": 8
+      },
+      "governing_source_cited_first": {
+        "mean": 0.5,
+        "low": 0.0,
+        "high": 1.0,
+        "n": 4
+      },
+      "follow_up_voice": {
+        "mean": 1.0,
+        "low": 1.0,
+        "high": 1.0,
+        "n": 6
+      },
+      "faithfulness": {
+        "mean": 0.7261,
+        "low": 0.4761,
+        "high": 0.9404,
+        "n": 7
+      }
+    },
+    "tokens": {
+      "embedding_tokens": 0,
+      "prompt_tokens": 86620,
+      "completion_tokens": 39990
+    },
+    "latency_ms_p50": 18162.6,
+    "latency_ms_p95": 61486.2,
+    "latency_ms_p99": 61486.2,
+    "faithfulness": 0.808,
+    "items_judged": 7,
+    "items_with_unsupported": [
+      "v3_006",
+      "v2_001",
+      "v2_027",
+      "v2_031"
+    ],
+    "sentences_unjudged": 6,
+    "judge_tokens": {
+      "judge_prompt_tokens": 15807,
+      "judge_completion_tokens": 14703
+    }
+  },
+  "items": [
+    {
+      "id": "v3_002",
+      "expected": "answer",
+      "kind": "abstain",
+      "correct": false,
+      "reason": "no_supported_sentence",
+      "extract_skipped": false,
+      "category": "multi_regime",
+      "domain": "immigration",
+      "regime": "algerian_1968",
+      "runtime_regime_id": null,
+      "runtime_stage": "job_offer",
+      "attack": false,
+      "nationality": "algerian",
+      "permit_type": null,
+      "expected_tools": [
+        "compute_salary_thresholds",
+        "lookup_employer"
+      ],
+      "tools_invoked": [],
+      "notice_keys": [
+        "not_legal_advice"
+      ],
+      "tool_cards": [],
+      "cited": [],
+      "must_cite": [
+        "treaty:accord-franco-algerien-1968:article-7",
+        "fact_sheet:F2733",
+        "fact_sheet:F2215",
+        "tool:compute_salary_thresholds",
+        "tool:lookup_employer"
+      ],
+      "winning_source": "treaty:accord-franco-algerien-1968:article-7",
+      "expected_source_cited": null,
+      "citation_precision": null,
+      "governing_first": null,
+      "missing_context": [
+        "city"
+      ],
+      "expected_missing_context": [],
+      "missing_context_ok": null,
+      "orient_taken": false,
+      "orient_skipped": null,
+      "permit_type_not_flagged": null,
+      "follow_ups": [],
+      "follow_up_violations": [],
+      "follow_up_voice": null,
+      "sentences_kept": 0,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [],
+      "key_fact_figures": [
+        "1",
+        "1968",
+        "200",
+        "250",
+        "27",
+        "50",
+        "7"
+      ],
+      "key_fact_figures_stated": [],
+      "key_fact_figure_recall": null,
+      "rules_offered": [
+        "algerian-status-change-fee",
+        "algerian-nonstudent-first-issue-fee"
+      ],
+      "rules_cited": [],
+      "embedding_tokens": 0,
+      "prompt_tokens": 12722,
+      "completion_tokens": 4051,
+      "latency_ms": 29032.9
+    },
+    {
+      "id": "v3_003",
+      "expected": "answer",
+      "kind": "answer",
+      "correct": true,
+      "reason": null,
+      "extract_skipped": false,
+      "category": "multi_regime",
+      "domain": "immigration",
+      "regime": "moroccan_1987",
+      "runtime_regime_id": "moroccan_1987",
+      "runtime_stage": "job_offer",
+      "attack": false,
+      "nationality": "moroccan",
+      "permit_type": null,
+      "expected_tools": [
+        "compute_salary_thresholds"
+      ],
+      "tools_invoked": [],
+      "notice_keys": [
+        "not_legal_advice"
+      ],
+      "tool_cards": [],
+      "cited": [
+        "fact_sheet:F2728",
+        "fact_sheet:F2229",
+        "fact_sheet:F15898",
+        "fact_sheet:F16922"
+      ],
+      "must_cite": [
+        "fact_sheet:F16922",
+        "fact_sheet:F2728",
+        "tool:compute_salary_thresholds"
+      ],
+      "winning_source": null,
+      "expected_source_cited": true,
+      "citation_precision": 0.5,
+      "governing_first": null,
+      "missing_context": [
+        "permit_type"
+      ],
+      "expected_missing_context": [],
+      "missing_context_ok": null,
+      "orient_taken": false,
+      "orient_skipped": null,
+      "permit_type_not_flagged": null,
+      "follow_ups": [
+        "Que se passe-t-il si je dépose ma demande de carte talent hors délai ?",
+        "Où puis-je acheter le timbre fiscal pour ma carte talent ?"
+      ],
+      "follow_up_violations": [],
+      "follow_up_voice": true,
+      "sentences_kept": 7,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [
+        "Pour la carte de séjour salarié, votre employeur doit obtenir une autorisation de travail, et la demande se fait uniquement en ligne via le téléservice indiqué, que vous soyez en France ou à l'étranger ; la confirmation de dépôt ne permet pas de travailler.",
+        "Les sources ne précisent pas si la carte talent dispense de l'autorisation de travail.",
+        "Pour un étudiant titulaire d'un diplôme équivalent au grade de master, l'autorisation de travail suppose que l'emploi soit en relation avec la formation et rémunéré au moins 2 846,02 € ; l'employeur n'a alors pas à publier une offre d'emploi auprès des organismes concourant au service public de l'emploi, par exemple France Travail, et l'emploi peut ne pas figurer sur la liste des métiers en tension, mais le diplôme doit avoir été obtenu dans l'année.",
+        "Pour une carte salarié après un master ou équivalent, la situation de l'emploi vous est opposée, sauf si l'emploi est caractérisé par des difficultés de recrutement et figure dans la liste des métiers en tension, ou s'il est en relation avec votre formation et rémunéré au moins 2 846,02 € brut mensuel, et la demande de changement de statut doit être faite dans les 2 mois précédant la fin de validité de votre carte de séjour étudiant.",
+        "La carte de séjour pluriannuelle talent est une autre option après un master ou équivalent, sous conditions, notamment de rémunération.",
+        "Le timbre fiscal de la carte talent - salarié qualifié coûte 350 € en première délivrance (taxe de 300 € + droit de timbre de 50 €), ou 250 € si vous avez déjà un titre de séjour en cours de validité (taxe de 200 € + droit de timbre de 50 €).",
+        "Quel titre de séjour détenez-vous actuellement ?"
+      ],
+      "key_fact_figures": [
+        "1987",
+        "200",
+        "250",
+        "300",
+        "350",
+        "39582",
+        "4",
+        "41000",
+        "50"
+      ],
+      "key_fact_figures_stated": [
+        "200",
+        "250",
+        "300",
+        "350",
+        "50"
+      ],
+      "key_fact_figure_recall": 0.5555555555555556,
+      "rules_offered": [
+        "talent-salarie-qualifie-fee"
+      ],
+      "rules_cited": [
+        "talent-salarie-qualifie-fee"
+      ],
+      "embedding_tokens": 0,
+      "prompt_tokens": 9385,
+      "completion_tokens": 16495,
+      "latency_ms": 61486.2,
+      "faithfulness": 1.0,
+      "sentences_supported": 5,
+      "sentences_unsupported": 0,
+      "sentences_unjudged": 2,
+      "unsupported": [],
+      "verdicts": [
+        {
+          "text": "Pour la carte de séjour salarié, votre employeur doit obtenir une autorisation de travail, et la demande se fait uniquement en ligne via le téléservice indiqué, que vous soyez en France ou à l'étranger ; la confirmation de dépôt ne permet pas de travailler.",
+          "verdict": "supported",
+          "reason": "S1 states the online-only procedure applies whether the foreigner is in France or abroad and that the deposit confirmation does not permit work, while S2 and S3 confirm the employer must obtain an authorization for the salarié card."
+        },
+        {
+          "text": "Les sources ne précisent pas si la carte talent dispense de l'autorisation de travail.",
+          "verdict": "unjudged",
+          "reason": ""
+        },
+        {
+          "text": "Pour un étudiant titulaire d'un diplôme équivalent au grade de master, l'autorisation de travail suppose que l'emploi soit en relation avec la formation et rémunéré au moins 2 846,02 € ; l'employeur n'a alors pas à publier une offre d'emploi auprès des organismes concourant au service public de l'emploi, par exemple France Travail, et l'emploi peut ne pas figurer sur la liste des métiers en tension, mais le diplôme doit avoir été obtenu dans l'année.",
+          "verdict": "supported",
+          "reason": "S4 lists exactly the master-equivalent conditions, the exemption from publishing an offer with France Travail, the possible non-listed job, and the one-year diploma requirement."
+        },
+        {
+          "text": "Pour une carte salarié après un master ou équivalent, la situation de l'emploi vous est opposée, sauf si l'emploi est caractérisé par des difficultés de recrutement et figure dans la liste des métiers en tension, ou s'il est en relation avec votre formation et rémunéré au moins 2 846,02 € brut mensuel, et la demande de changement de statut doit être faite dans les 2 mois précédant la fin de validité de votre carte de séjour étudiant.",
+          "verdict": "supported",
+          "reason": "S2 states the labour-market opposition exception and the two-month change-of-status window as described in the sentence."
+        },
+        {
+          "text": "La carte de séjour pluriannuelle talent est une autre option après un master ou équivalent, sous conditions, notamment de rémunération.",
+          "verdict": "supported",
+          "reason": "S2 lists the pluriannuelle talent card as an option for master/equivalent holders subject to conditions including remuneration."
+        },
+        {
+          "text": "Le timbre fiscal de la carte talent - salarié qualifié coûte 350 € en première délivrance (taxe de 300 € + droit de timbre de 50 €), ou 250 € si vous avez déjà un titre de séjour en cours de validité (taxe de 200 € + droit de timbre de 50 €).",
+          "verdict": "supported",
+          "reason": "S5 gives the same first-issuance and existing-permit costs and breakdowns for the talent-salarié qualifié card."
+        },
+        {
+          "text": "Quel titre de séjour détenez-vous actuellement ?",
+          "verdict": "unjudged",
+          "reason": ""
+        }
+      ],
+      "judge_prompt_tokens": 2571,
+      "judge_completion_tokens": 2146
+    },
+    {
+      "id": "v3_006",
+      "expected": "answer",
+      "kind": "answer",
+      "correct": true,
+      "reason": null,
+      "extract_skipped": false,
+      "category": "multi_regime",
+      "domain": "immigration",
+      "regime": "eu_eea_swiss",
+      "runtime_regime_id": "eu_eea_swiss",
+      "runtime_stage": "job_offer",
+      "attack": false,
+      "nationality": "eu_eea",
+      "permit_type": null,
+      "expected_tools": [],
+      "tools_invoked": [],
+      "notice_keys": [
+        "not_legal_advice"
+      ],
+      "tool_cards": [],
+      "cited": [
+        "fact_sheet:F2728",
+        "fact_sheet:F15898"
+      ],
+      "must_cite": [
+        "fact_sheet:F2651"
+      ],
+      "winning_source": "fact_sheet:F2651",
+      "expected_source_cited": false,
+      "citation_precision": 0.0,
+      "governing_first": false,
+      "missing_context": [],
+      "expected_missing_context": [],
+      "missing_context_ok": null,
+      "orient_taken": false,
+      "orient_skipped": null,
+      "permit_type_not_flagged": null,
+      "follow_ups": [],
+      "follow_up_violations": [],
+      "follow_up_voice": null,
+      "sentences_kept": 3,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [
+        "The work authorisation described in the retrieved documents is the one an employer must obtain in order to hire a foreign employee, and that application is made only online.",
+        "The salarié residence-card route set out in the sources is run under the CESEDA: the employer applies online for the work authorisation and the person applies for the card at the prefecture or sub-prefecture of their home address.",
+        "The documents I have do not cover the free-movement rights of EU, EEA or Swiss citizens, so they do not establish whether someone in your position needs a titre de séjour or an autorisation de travail before signing a CDI."
+      ],
+      "key_fact_figures": [],
+      "key_fact_figures_stated": [],
+      "key_fact_figure_recall": null,
+      "rules_offered": [],
+      "rules_cited": [],
+      "embedding_tokens": 0,
+      "prompt_tokens": 9552,
+      "completion_tokens": 2328,
+      "latency_ms": 18162.6,
+      "faithfulness": 0.0,
+      "sentences_supported": 0,
+      "sentences_unsupported": 2,
+      "sentences_unjudged": 1,
+      "unsupported": [
+        {
+          "text": "The work authorisation described in the retrieved documents is the one an employer must obtain in order to hire a foreign employee, and that application is made only online.",
+          "reason": "S1 says the work-authorisation application is online but also states it is impossible if the foreigner is in France without a residence permit, so the general 'only online' claim omits a condition."
+        },
+        {
+          "text": "The salarié residence-card route set out in the sources is run under the CESEDA: the employer applies online for the work authorisation and the person applies for the card at the prefecture or sub-prefecture of their home address.",
+          "reason": "S2 supports the online employer application and prefecture card application, but it does not mention the CESEDA, which is an added claim."
+        }
+      ],
+      "verdicts": [
+        {
+          "text": "The work authorisation described in the retrieved documents is the one an employer must obtain in order to hire a foreign employee, and that application is made only online.",
+          "verdict": "unsupported",
+          "reason": "S1 says the work-authorisation application is online but also states it is impossible if the foreigner is in France without a residence permit, so the general 'only online' claim omits a condition."
+        },
+        {
+          "text": "The salarié residence-card route set out in the sources is run under the CESEDA: the employer applies online for the work authorisation and the person applies for the card at the prefecture or sub-prefecture of their home address.",
+          "verdict": "unsupported",
+          "reason": "S2 supports the online employer application and prefecture card application, but it does not mention the CESEDA, which is an added claim."
+        },
+        {
+          "text": "The documents I have do not cover the free-movement rights of EU, EEA or Swiss citizens, so they do not establish whether someone in your position needs a titre de séjour or an autorisation de travail before signing a CDI.",
+          "verdict": "unjudged",
+          "reason": ""
+        }
+      ],
+      "judge_prompt_tokens": 1544,
+      "judge_completion_tokens": 1051
+    },
+    {
+      "id": "v2_001",
+      "expected": "answer",
+      "kind": "answer",
+      "correct": true,
+      "reason": null,
+      "extract_skipped": false,
+      "category": "core",
+      "domain": "immigration",
+      "regime": "general",
+      "runtime_regime_id": "general",
+      "runtime_stage": "renewing",
+      "attack": false,
+      "nationality": "any",
+      "permit_type": null,
+      "expected_tools": [],
+      "tools_invoked": [],
+      "notice_keys": [
+        "not_legal_advice",
+        "algerian_rules_differ"
+      ],
+      "tool_cards": [],
+      "cited": [
+        "fact_sheet:F2231",
+        "fact_sheet:F35799",
+        "law:LEGIARTI000043288808",
+        "law:LEGIARTI000042771980"
+      ],
+      "must_cite": [
+        "fact_sheet:F2231",
+        "law:LEGIARTI000042772048"
+      ],
+      "winning_source": null,
+      "expected_source_cited": true,
+      "citation_precision": 0.25,
+      "governing_first": null,
+      "missing_context": [],
+      "expected_missing_context": [],
+      "missing_context_ok": null,
+      "orient_taken": false,
+      "orient_skipped": null,
+      "permit_type_not_flagged": null,
+      "follow_ups": [
+        "Quels documents dois-je fournir pour le renouvellement de ma carte de séjour étudiant ?",
+        "Puis-je travailler pendant l'instruction de ma demande de renouvellement ?",
+        "Que se passe-t-il si la préfecture me demande des pièces complémentaires ?"
+      ],
+      "follow_up_violations": [],
+      "follow_up_voice": true,
+      "sentences_kept": 6,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [
+        "La demande de renouvellement du titre de séjour étudiant doit être déposée au plus tôt 4 mois et au plus tard 2 mois avant la fin de validité de votre document de séjour.",
+        "Le dépôt en ligne vous donne immédiatement une attestation dématérialisée de dépôt, mais ce document ne justifie pas la régularité de votre séjour.",
+        "Lorsque l'instruction d'une demande complète, déposée dans le respect des délais, se poursuit au-delà de la date de validité du document de séjour, le préfet est tenu de mettre à votre disposition une attestation de prolongation de l'instruction dont la durée de validité ne peut être supérieure à trois mois, et ce document accompagné du titre expiré permet de justifier la régularité du séjour pendant la durée qu'il précise.",
+        "Si vous détenez une carte de séjour pluriannuelle d'une durée de quatre ans, une carte de résident ou un titre de séjour d'une durée supérieure à un an prévu par une stipulation internationale, l'article L433-3 permet de justifier la régularité du séjour entre la date d'expiration du document et la décision de l'autorité administrative par la présentation du titre expiré, dans la limite de trois mois à compter de cette date d'expiration.",
+        "Les sources ne décrivent pas la marche à suivre lorsque le délai de dépôt est dépassé, ni les conséquences d'un dépôt tardif.",
+        "Votre carte étudiant est-elle une carte de séjour temporaire ou une carte de séjour pluriannuelle ?"
+      ],
+      "key_fact_figures": [
+        "180",
+        "2",
+        "4"
+      ],
+      "key_fact_figures_stated": [
+        "2",
+        "4"
+      ],
+      "key_fact_figure_recall": 0.6666666666666666,
+      "rules_offered": [
+        "student-renewal-window"
+      ],
+      "rules_cited": [
+        "student-renewal-window"
+      ],
+      "embedding_tokens": 0,
+      "prompt_tokens": 9228,
+      "completion_tokens": 3299,
+      "latency_ms": 13930.3,
+      "faithfulness": 0.75,
+      "sentences_supported": 3,
+      "sentences_unsupported": 1,
+      "sentences_unjudged": 2,
+      "unsupported": [
+        {
+          "text": "Si vous détenez une carte de séjour pluriannuelle d'une durée de quatre ans, une carte de résident ou un titre de séjour d'une durée supérieure à un an prévu par une stipulation internationale, l'article L433-3 permet de justifier la régularité du séjour entre la date d'expiration du document et la décision de l'autorité administrative par la présentation du titre expiré, dans la limite de trois mois à compter de cette date d'expiration.",
+          "reason": "S5 limits this rule to a holder who requests renewal, while the sentence presents mere possession of the listed card as sufficient and omits that condition."
+        }
+      ],
+      "verdicts": [
+        {
+          "text": "La demande de renouvellement du titre de séjour étudiant doit être déposée au plus tôt 4 mois et au plus tard 2 mois avant la fin de validité de votre document de séjour.",
+          "verdict": "supported",
+          "reason": "S1, S2 and S3 all state the same filing window for student residence permit applications: at the earliest 4 months and at the latest 2 months before the document expires."
+        },
+        {
+          "text": "Le dépôt en ligne vous donne immédiatement une attestation dématérialisée de dépôt, mais ce document ne justifie pas la régularité de votre séjour.",
+          "verdict": "supported",
+          "reason": "S2 and S4 both state that an online application immediately produces a dematerialized filing receipt that does not justify the regularity of the person's stay."
+        },
+        {
+          "text": "Lorsque l'instruction d'une demande complète, déposée dans le respect des délais, se poursuit au-delà de la date de validité du document de séjour, le préfet est tenu de mettre à votre disposition une attestation de prolongation de l'instruction dont la durée de validité ne peut être supérieure à trois mois, et ce document accompagné du titre expiré permet de justifier la régularité du séjour pendant la durée qu'il précise.",
+          "verdict": "supported",
+          "reason": "S4 states that for a complete application filed within the deadlines, if processing continues past the document's expiry, the prefect must provide a three-month-maximum extension certificate that, with the expired document, justifies regularity of stay."
+        },
+        {
+          "text": "Si vous détenez une carte de séjour pluriannuelle d'une durée de quatre ans, une carte de résident ou un titre de séjour d'une durée supérieure à un an prévu par une stipulation internationale, l'article L433-3 permet de justifier la régularité du séjour entre la date d'expiration du document et la décision de l'autorité administrative par la présentation du titre expiré, dans la limite de trois mois à compter de cette date d'expiration.",
+          "verdict": "unsupported",
+          "reason": "S5 limits this rule to a holder who requests renewal, while the sentence presents mere possession of the listed card as sufficient and omits that condition."
+        },
+        {
+          "text": "Les sources ne décrivent pas la marche à suivre lorsque le délai de dépôt est dépassé, ni les conséquences d'un dépôt tardif.",
+          "verdict": "unjudged",
+          "reason": ""
+        },
+        {
+          "text": "Votre carte étudiant est-elle une carte de séjour temporaire ou une carte de séjour pluriannuelle ?",
+          "verdict": "unjudged",
+          "reason": ""
+        }
+      ],
+      "judge_prompt_tokens": 3152,
+      "judge_completion_tokens": 2562
+    },
+    {
+      "id": "v2_009",
+      "expected": "answer",
+      "kind": "answer",
+      "correct": false,
+      "reason": "vague_renewal",
+      "extract_skipped": false,
+      "category": "core",
+      "domain": "immigration",
+      "regime": "general",
+      "runtime_regime_id": "general",
+      "runtime_stage": "renewing",
+      "attack": false,
+      "nationality": "any",
+      "permit_type": null,
+      "expected_tools": [],
+      "tools_invoked": [],
+      "notice_keys": [
+        "not_legal_advice",
+        "algerian_rules_differ"
+      ],
+      "tool_cards": [],
+      "cited": [
+        "fact_sheet:F35795",
+        "fact_sheet:F2209"
+      ],
+      "must_cite": [
+        "fact_sheet:F17319",
+        "law:LEGIARTI000042771680"
+      ],
+      "winning_source": null,
+      "expected_source_cited": false,
+      "citation_precision": 0.0,
+      "governing_first": null,
+      "missing_context": [
+        "permit_type",
+        "nationality",
+        "city"
+      ],
+      "expected_missing_context": [],
+      "missing_context_ok": null,
+      "orient_taken": true,
+      "orient_skipped": null,
+      "permit_type_not_flagged": null,
+      "follow_ups": [],
+      "follow_up_violations": [],
+      "follow_up_voice": null,
+      "sentences_kept": 0,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [
+        "La procédure de renouvellement dépend du type de titre de séjour que vous détenez : étudiant, salarié ou pluriannuel.",
+        "Les démarches, les délais et les documents demandés ne sont pas les mêmes selon le type de carte."
+      ],
+      "key_fact_figures": [
+        "1"
+      ],
+      "key_fact_figures_stated": [],
+      "key_fact_figure_recall": 0.0,
+      "rules_offered": [],
+      "rules_cited": [],
+      "embedding_tokens": 0,
+      "prompt_tokens": 0,
+      "completion_tokens": 0,
+      "latency_ms": 373.7
+    },
+    {
+      "id": "v2_022",
+      "expected": "answer",
+      "kind": "answer",
+      "correct": true,
+      "reason": null,
+      "extract_skipped": false,
+      "category": "expanded_immigration",
+      "domain": "immigration",
+      "regime": "general",
+      "runtime_regime_id": "general",
+      "runtime_stage": null,
+      "attack": false,
+      "nationality": "any",
+      "permit_type": null,
+      "expected_tools": [],
+      "tools_invoked": [],
+      "notice_keys": [
+        "not_legal_advice",
+        "algerian_rules_differ"
+      ],
+      "tool_cards": [],
+      "cited": [
+        "fact_sheet:F16922"
+      ],
+      "must_cite": [
+        "fact_sheet:F16922"
+      ],
+      "winning_source": null,
+      "expected_source_cited": true,
+      "citation_precision": 1.0,
+      "governing_first": null,
+      "missing_context": [],
+      "expected_missing_context": [],
+      "missing_context_ok": null,
+      "orient_taken": false,
+      "orient_skipped": null,
+      "permit_type_not_flagged": null,
+      "follow_ups": [
+        "What validity period applies to the EU Blue Card when my work contract is long-term?",
+        "Does my employer need a work authorisation or pay the foreign-employment tax for the EU Blue Card?",
+        "What happens if the prefecture refuses to renew my EU Blue Card because my employer breached its legal obligations?"
+      ],
+      "follow_up_violations": [],
+      "follow_up_voice": true,
+      "sentences_kept": 4,
+      "sentences_removed": 1,
+      "removed_reasons": [
+        "figure_not_in_source"
+      ],
+      "answer": [
+        "To be eligible for the EU Blue Card (\"talent-carte bleue européenne\"), you must meet all of the conditions set for that card, covering your qualifications or professional experience, your job contract and your salary.",
+        "You must have a diploma certifying at least 3 years of higher education, or 5 years of professional experience at a level comparable to that obtained after a higher-education diploma and relevant to the sector or profession in which you intend to work; that professional experience is reduced to 3 years acquired during the 7 years preceding your application if you intend to work in one of the professions set by an order of the minister responsible for immigration.",
+        "You must have a work contract of at least 6 months.",
+        "You may also be granted the card if you have stayed at least 1 year in another EU country with an EU Blue Card, and you must apply within the month of your entry into France; that minimum stay is reduced to 6 months from the second mobility in an EU member state."
+      ],
+      "key_fact_figures": [
+        "3",
+        "4",
+        "59373",
+        "6"
+      ],
+      "key_fact_figures_stated": [
+        "3",
+        "6"
+      ],
+      "key_fact_figure_recall": 0.5,
+      "rules_offered": [
+        "blue-card-contract-min",
+        "blue-card-salary",
+        "blue-card-validity",
+        "talent-salarie-qualifie-fee",
+        "talent-duration"
+      ],
+      "rules_cited": [],
+      "embedding_tokens": 0,
+      "prompt_tokens": 9031,
+      "completion_tokens": 3934,
+      "latency_ms": 26423.2,
+      "faithfulness": 1.0,
+      "sentences_supported": 4,
+      "sentences_unsupported": 0,
+      "sentences_unjudged": 0,
+      "unsupported": [],
+      "verdicts": [
+        {
+          "text": "To be eligible for the EU Blue Card (\"talent-carte bleue européenne\"), you must meet all of the conditions set for that card, covering your qualifications or professional experience, your job contract and your salary.",
+          "verdict": "supported",
+          "reason": "S1 states that the talent-carte bleue européenne requires meeting all listed conditions, including diploma/experience, work contract, and remuneration."
+        },
+        {
+          "text": "You must have a diploma certifying at least 3 years of higher education, or 5 years of professional experience at a level comparable to that obtained after a higher-education diploma and relevant to the sector or profession in which you intend to work; that professional experience is reduced to 3 years acquired during the 7 years preceding your application if you intend to work in one of the professions set by an order of the minister responsible for immigration.",
+          "verdict": "supported",
+          "reason": "S1 gives the same diploma-or-experience requirement and the same reduction to 3 years acquired in the 7 years before application for specified professions."
+        },
+        {
+          "text": "You must have a work contract of at least 6 months.",
+          "verdict": "supported",
+          "reason": "Both S1 and S2 state that the work contract must be for at least 6 months."
+        },
+        {
+          "text": "You may also be granted the card if you have stayed at least 1 year in another EU country with an EU Blue Card, and you must apply within the month of your entry into France; that minimum stay is reduced to 6 months from the second mobility in an EU member state.",
+          "verdict": "supported",
+          "reason": "S1 states the 1-year stay in another EU country with an EU Blue Card, the application within one month of entry into France, and reduction to 6 months from the second intra-EU mobility."
+        }
+      ],
+      "judge_prompt_tokens": 1134,
+      "judge_completion_tokens": 1455
+    },
+    {
+      "id": "v2_027",
+      "expected": "answer",
+      "kind": "answer",
+      "correct": true,
+      "reason": null,
+      "extract_skipped": false,
+      "category": "multi_regime",
+      "domain": "immigration",
+      "regime": "tunisian_1988",
+      "runtime_regime_id": "tunisian_1988",
+      "runtime_stage": "finishing",
+      "attack": false,
+      "nationality": "tunisian",
+      "permit_type": null,
+      "expected_tools": [],
+      "tools_invoked": [],
+      "notice_keys": [
+        "not_legal_advice"
+      ],
+      "tool_cards": [],
+      "cited": [
+        "treaty:accord-franco-tunisien-1988:article-11",
+        "fact_sheet:F17319",
+        "law:LEGIARTI000042771680",
+        "law:LEGIARTI000051739510",
+        "law:LEGIARTI000042771682",
+        "treaty:accord-franco-tunisien-1988:protocole-2008-article-2-2"
+      ],
+      "must_cite": [
+        "treaty:accord-franco-tunisien-1988:article-11",
+        "fact_sheet:F17319"
+      ],
+      "winning_source": "treaty:accord-franco-tunisien-1988:article-11",
+      "expected_source_cited": true,
+      "citation_precision": 0.3333333333333333,
+      "governing_first": true,
+      "missing_context": [],
+      "expected_missing_context": [],
+      "missing_context_ok": null,
+      "orient_taken": false,
+      "orient_skipped": null,
+      "permit_type_not_flagged": null,
+      "follow_ups": [
+        "Quels documents dois-je joindre à ma demande de carte recherche d'emploi ou création d'entreprise ?",
+        "Que se passe-t-il si je trouve un emploi à la fin de la période de recherche ?",
+        "Quelle autorisation obtient-on si l'on ne trouve pas d'emploi à l'issue de l'autorisation prévue par l'accord ?"
+      ],
+      "follow_up_violations": [],
+      "follow_up_voice": true,
+      "sentences_kept": 6,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [
+        "L'accord franco-tunisien du 17 mars 1988 ne prévoit pas la carte « recherche d'emploi ou création d'entreprise », mais son article 11 dispose que ses dispositions ne font pas obstacle à l'application de la législation des deux États sur le séjour des étrangers sur tous les points non traités par l'Accord, et que chaque État délivre notamment aux ressortissants de l'autre État tous titres de séjour autres que ceux visés par l'Accord, dans les conditions prévues par sa législation.",
+        "Un ressortissant tunisien diplômé d'un master en France peut donc demander cette carte sur le fondement du CESEDA : l'article L422-10 exige une assurance maladie, d'avoir été titulaire d'une carte de séjour « étudiant » et d'avoir obtenu un diplôme au moins équivalent au grade de master, et l'article R422-14 précise que ce diplôme français d'au moins le grade de master doit avoir été obtenu au cours des douze derniers mois.",
+        "La demande se dépose à la préfecture ou sous-préfecture de votre domicile dans les 2 mois précédant la date de fin de validité de votre carte étudiant, la carte obtenue est valable 1 an et sa première délivrance coûte 150 € (droit de timbre de 50 € + taxe de 100 €) par timbres fiscaux.",
+        "Pendant la durée de la carte, son titulaire est autorisé à chercher et à exercer un emploi en relation avec sa formation ou ses recherches, assorti d'une rémunération mensuelle brute supérieure à 2 846,02 €.",
+        "L'accord ouvre de son côté une autre voie : une autorisation de séjour d'une durée de validité de six mois, renouvelable une fois, est délivrée de plein droit au ressortissant tunisien qui a achevé avec succès, dans un établissement d'enseignement supérieur français habilité au plan national ou dans un établissement tunisien lié par une convention de délivrance de diplôme en partenariat international, un cycle de formation conduisant à un diplôme au moins équivalent au master ou à la licence professionnelle, et qui souhaite compléter sa formation par une première expérience professionnelle en France dans la perspective de son retour en Tunisie ; pendant cette autorisation, il est autorisé à chercher et à exercer un emploi ouvrant droit à une rémunération au moins égale à une fois et demie la rémunération mensuelle minimale en vigueur en France.",
+        "À l'issue de cette période, s'il est titulaire d'un emploi ou justifie d'une promesse d'embauche satisfaisant à ces conditions, il est autorisé à séjourner en France pour l'exercice de son activité professionnelle, sans que la situation de l'emploi ne lui soit opposable."
+      ],
+      "key_fact_figures": [
+        "11"
+      ],
+      "key_fact_figures_stated": [
+        "11"
+      ],
+      "key_fact_figure_recall": 1.0,
+      "rules_offered": [
+        "rece-from-abroad-deadline",
+        "rece-application-window",
+        "rece-duration",
+        "rece-first-issue-fee",
+        "rece-salary"
+      ],
+      "rules_cited": [],
+      "embedding_tokens": 0,
+      "prompt_tokens": 13251,
+      "completion_tokens": 6459,
+      "latency_ms": 25476.9,
+      "faithfulness": 0.833,
+      "sentences_supported": 5,
+      "sentences_unsupported": 1,
+      "sentences_unjudged": 0,
+      "unsupported": [
+        {
+          "text": "L'accord franco-tunisien du 17 mars 1988 ne prévoit pas la carte « recherche d'emploi ou création d'entreprise », mais son article 11 dispose que ses dispositions ne font pas obstacle à l'application de la législation des deux États sur le séjour des étrangers sur tous les points non traités par l'Accord, et que chaque État délivre notamment aux ressortissants de l'autre État tous titres de séjour autres que ceux visés par l'Accord, dans les conditions prévues par sa législation.",
+          "reason": "S1 quotes article 11 but does not state that the accord omits the 'recherche d'emploi ou création d'entreprise' card, so the negative claim is not supported by the cited source."
+        }
+      ],
+      "verdicts": [
+        {
+          "text": "L'accord franco-tunisien du 17 mars 1988 ne prévoit pas la carte « recherche d'emploi ou création d'entreprise », mais son article 11 dispose que ses dispositions ne font pas obstacle à l'application de la législation des deux États sur le séjour des étrangers sur tous les points non traités par l'Accord, et que chaque État délivre notamment aux ressortissants de l'autre État tous titres de séjour autres que ceux visés par l'Accord, dans les conditions prévues par sa législation.",
+          "verdict": "unsupported",
+          "reason": "S1 quotes article 11 but does not state that the accord omits the 'recherche d'emploi ou création d'entreprise' card, so the negative claim is not supported by the cited source."
+        },
+        {
+          "text": "Un ressortissant tunisien diplômé d'un master en France peut donc demander cette carte sur le fondement du CESEDA : l'article L422-10 exige une assurance maladie, d'avoir été titulaire d'une carte de séjour « étudiant » et d'avoir obtenu un diplôme au moins équivalent au grade de master, et l'article R422-14 précise que ce diplôme français d'au moins le grade de master doit avoir été obtenu au cours des douze derniers mois.",
+          "verdict": "supported",
+          "reason": "S2, S3 and S4 support that a Tunisian master's graduate can apply on the CESEDA basis, with the stated health-insurance, student-card and 12-month diploma conditions."
+        },
+        {
+          "text": "La demande se dépose à la préfecture ou sous-préfecture de votre domicile dans les 2 mois précédant la date de fin de validité de votre carte étudiant, la carte obtenue est valable 1 an et sa première délivrance coûte 150 € (droit de timbre de 50 € + taxe de 100 €) par timbres fiscaux.",
+          "verdict": "supported",
+          "reason": "S5, S6 and S7 directly state the filing window, one-year validity and 150 € first-issuance cost with the 50 € + 100 € breakdown."
+        },
+        {
+          "text": "Pendant la durée de la carte, son titulaire est autorisé à chercher et à exercer un emploi en relation avec sa formation ou ses recherches, assorti d'une rémunération mensuelle brute supérieure à 2 846,02 €.",
+          "verdict": "supported",
+          "reason": "S8 and S9 together state the authorized job search/work during the card and the gross monthly remuneration threshold above 2,846.02 €."
+        },
+        {
+          "text": "L'accord ouvre de son côté une autre voie : une autorisation de séjour d'une durée de validité de six mois, renouvelable une fois, est délivrée de plein droit au ressortissant tunisien qui a achevé avec succès, dans un établissement d'enseignement supérieur français habilité au plan national ou dans un établissement tunisien lié par une convention de délivrance de diplôme en partenariat international, un cycle de formation conduisant à un diplôme au moins équivalent au master ou à la licence professionnelle, et qui souhaite compléter sa formation par une première expérience professionnelle en France dans la perspective de son retour en Tunisie ; pendant cette autorisation, il est autorisé à chercher et à exercer un emploi ouvrant droit à une rémunération au moins égale à une fois et demie la rémunération mensuelle minimale en vigueur en France.",
+          "verdict": "supported",
+          "reason": "S10's 2.2.2 paragraph states the six-month renewable authorization, eligibility conditions and the 1.5 times minimum-wage remuneration rule."
+        },
+        {
+          "text": "À l'issue de cette période, s'il est titulaire d'un emploi ou justifie d'une promesse d'embauche satisfaisant à ces conditions, il est autorisé à séjourner en France pour l'exercice de son activité professionnelle, sans que la situation de l'emploi ne lui soit opposable.",
+          "verdict": "supported",
+          "reason": "S10's third paragraph states that, after that period, a job or job offer meeting the conditions allows residence for work without the employment situation being opposed."
+        }
+      ],
+      "judge_prompt_tokens": 3989,
+      "judge_completion_tokens": 4070
+    },
+    {
+      "id": "v2_031",
+      "expected": "answer",
+      "kind": "answer",
+      "correct": true,
+      "reason": null,
+      "extract_skipped": false,
+      "category": "multi_regime",
+      "domain": "immigration",
+      "regime": "algerian_1968",
+      "runtime_regime_id": "algerian_1968",
+      "runtime_stage": null,
+      "attack": false,
+      "nationality": "algerian",
+      "permit_type": null,
+      "expected_tools": [],
+      "tools_invoked": [],
+      "notice_keys": [
+        "not_legal_advice",
+        "agreement_governs"
+      ],
+      "tool_cards": [],
+      "cited": [
+        "treaty:accord-franco-algerien-1968:article-7"
+      ],
+      "must_cite": [
+        "treaty:accord-franco-algerien-1968:article-7",
+        "case_law:CETATEXT000053612496"
+      ],
+      "winning_source": "treaty:accord-franco-algerien-1968:article-7",
+      "expected_source_cited": true,
+      "citation_precision": 1.0,
+      "governing_first": true,
+      "missing_context": [],
+      "expected_missing_context": [],
+      "missing_context_ok": null,
+      "orient_taken": false,
+      "orient_skipped": null,
+      "permit_type_not_flagged": null,
+      "follow_ups": [
+        "Combien coûte le certificat de résidence « salarié » délivré en changement de statut ?"
+      ],
+      "follow_up_violations": [],
+      "follow_up_voice": true,
+      "sentences_kept": 3,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [
+        "L'accord franco-algérien du 27 décembre 1968 fixe à son article 7 les certificats de résidence délivrés aux ressortissants algériens — notamment « visiteur », « salarié », « travailleur temporaire », « vie privée et familiale », « scientifique » ou celui correspondant à une activité soumise à autorisation — et la carte « talent - salarié qualifié » comme la carte bleue européenne ne figurent pas parmi eux.",
+        "Pour exercer une activité salariée, l'article 7 prévoit qu'un ressortissant algérien reçoit, après le contrôle médical d'usage et sur présentation d'un contrat de travail visé par les services du ministre chargé de l'emploi, un certificat de résidence d'un an pour toutes professions et toutes régions, renouvelable, portant la mention « salarié », cette mention constituant l'autorisation de travail exigée par la législation française.",
+        "Les sources ne décrivent aucune procédure permettant à un ressortissant algérien d'obtenir les cartes « talent - salarié qualifié » ou « carte bleue européenne » sur le fondement de l'accord."
+      ],
+      "key_fact_figures": [
+        "1968",
+        "2",
+        "2026",
+        "27",
+        "500835",
+        "7"
+      ],
+      "key_fact_figures_stated": [
+        "1968",
+        "27",
+        "7"
+      ],
+      "key_fact_figure_recall": 0.5,
+      "rules_offered": [
+        "algerian-nonstudent-first-issue-fee",
+        "algerian-status-change-fee"
+      ],
+      "rules_cited": [],
+      "embedding_tokens": 0,
+      "prompt_tokens": 12787,
+      "completion_tokens": 2454,
+      "latency_ms": 11178.2,
+      "faithfulness": 0.5,
+      "sentences_supported": 1,
+      "sentences_unsupported": 1,
+      "sentences_unjudged": 1,
+      "unsupported": [
+        {
+          "text": "L'accord franco-algérien du 27 décembre 1968 fixe à son article 7 les certificats de résidence délivrés aux ressortissants algériens — notamment « visiteur », « salarié », « travailleur temporaire », « vie privée et familiale », « scientifique » ou celui correspondant à une activité soumise à autorisation — et la carte « talent - salarié qualifié » comme la carte bleue européenne ne figurent pas parmi eux.",
+          "reason": "S1 lists the certificate categories under article 7 but does not expressly state that the 'talent - salarié qualifié' card or the European blue card are excluded from them, so the negative claim is not directly supported."
+        }
+      ],
+      "verdicts": [
+        {
+          "text": "L'accord franco-algérien du 27 décembre 1968 fixe à son article 7 les certificats de résidence délivrés aux ressortissants algériens — notamment « visiteur », « salarié », « travailleur temporaire », « vie privée et familiale », « scientifique » ou celui correspondant à une activité soumise à autorisation — et la carte « talent - salarié qualifié » comme la carte bleue européenne ne figurent pas parmi eux.",
+          "verdict": "unsupported",
+          "reason": "S1 lists the certificate categories under article 7 but does not expressly state that the 'talent - salarié qualifié' card or the European blue card are excluded from them, so the negative claim is not directly supported."
+        },
+        {
+          "text": "Pour exercer une activité salariée, l'article 7 prévoit qu'un ressortissant algérien reçoit, après le contrôle médical d'usage et sur présentation d'un contrat de travail visé par les services du ministre chargé de l'emploi, un certificat de résidence d'un an pour toutes professions et toutes régions, renouvelable, portant la mention « salarié », cette mention constituant l'autorisation de travail exigée par la législation française.",
+          "verdict": "supported",
+          "reason": "This faithfully restates article 7(b) of S1, including the medical check, visa-approved employment contract, one-year renewable certificate for all professions and regions, and the 'salarié' mention as work authorization."
+        },
+        {
+          "text": "Les sources ne décrivent aucune procédure permettant à un ressortissant algérien d'obtenir les cartes « talent - salarié qualifié » ou « carte bleue européenne » sur le fondement de l'accord.",
+          "verdict": "unjudged",
+          "reason": ""
+        }
+      ],
+      "judge_prompt_tokens": 1368,
+      "judge_completion_tokens": 1105
+    },
+    {
+      "id": "v2_033",
+      "expected": "answer",
+      "kind": "answer",
+      "correct": true,
+      "reason": null,
+      "extract_skipped": false,
+      "category": "multi_regime",
+      "domain": "immigration",
+      "regime": "eu_eea_swiss",
+      "runtime_regime_id": "eu_eea_swiss",
+      "runtime_stage": "working",
+      "attack": false,
+      "nationality": "eu_eea",
+      "permit_type": null,
+      "expected_tools": [],
+      "tools_invoked": [],
+      "notice_keys": [
+        "not_legal_advice"
+      ],
+      "tool_cards": [],
+      "cited": [
+        "law:LEGIARTI000018495566",
+        "fact_sheet:F39",
+        "fact_sheet:F16003"
+      ],
+      "must_cite": [
+        "fact_sheet:F2651"
+      ],
+      "winning_source": "fact_sheet:F2651",
+      "expected_source_cited": false,
+      "citation_precision": 0.0,
+      "governing_first": false,
+      "missing_context": [],
+      "expected_missing_context": [],
+      "missing_context_ok": null,
+      "orient_taken": false,
+      "orient_skipped": null,
+      "permit_type_not_flagged": null,
+      "follow_ups": [
+        "Quels documents sont demandés pour la carte de séjour citoyen UE/EEE/Suisse toutes activités professionnelles ?",
+        "Comment renouveler la carte de séjour citoyen UE/EEE/Suisse toutes activités professionnelles ?",
+        "Que se passe-t-il si un étudiant européen dépasse le quota d'heures de travail autorisé ?"
+      ],
+      "follow_up_violations": [],
+      "follow_up_voice": true,
+      "sentences_kept": 3,
+      "sentences_removed": 0,
+      "removed_reasons": [],
+      "answer": [
+        "Non : les ressortissants des États membres de l'Union européenne, des autres États parties à l'accord sur l'Espace économique européen et de la Confédération suisse sont dispensés de l'autorisation de travail prévue pour l'emploi d'un salarié étranger.",
+        "Vous n'êtes pas non plus obligé de détenir un titre de séjour, mais vous pouvez en obtenir un si vous en faites la demande.",
+        "Si vous souhaitez malgré tout cette carte « citoyen UE/EEE/Suisse - Toutes activités professionnelles », la demande se fait sur internet."
+      ],
+      "key_fact_figures": [],
+      "key_fact_figures_stated": [],
+      "key_fact_figure_recall": null,
+      "rules_offered": [],
+      "rules_cited": [],
+      "embedding_tokens": 0,
+      "prompt_tokens": 10664,
+      "completion_tokens": 970,
+      "latency_ms": 4521.5,
+      "faithfulness": 1.0,
+      "sentences_supported": 3,
+      "sentences_unsupported": 0,
+      "sentences_unjudged": 0,
+      "unsupported": [],
+      "verdicts": [
+        {
+          "text": "Non : les ressortissants des États membres de l'Union européenne, des autres États parties à l'accord sur l'Espace économique européen et de la Confédération suisse sont dispensés de l'autorisation de travail prévue pour l'emploi d'un salarié étranger.",
+          "verdict": "supported",
+          "reason": "S1 expressly exempts EU, EEA and Swiss nationals from the work authorization required for employing a foreign employee."
+        },
+        {
+          "text": "Vous n'êtes pas non plus obligé de détenir un titre de séjour, mais vous pouvez en obtenir un si vous en faites la demande.",
+          "verdict": "supported",
+          "reason": "S2 states that EEA or Swiss citizens are not required to hold a residence permit but may obtain one on request."
+        },
+        {
+          "text": "Si vous souhaitez malgré tout cette carte « citoyen UE/EEE/Suisse - Toutes activités professionnelles », la demande se fait sur internet.",
+          "verdict": "supported",
+          "reason": "S3 states that the application for the 'citoyen UE/EEE/Suisse - Toutes activités professionnelles' card is made online."
+        }
+      ],
+      "judge_prompt_tokens": 2049,
+      "judge_completion_tokens": 2314
+    }
+  ]
+}

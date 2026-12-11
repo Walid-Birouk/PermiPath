@@ -288,7 +288,7 @@ button:disabled,
 
 /* ------------------------------------------------------------------ */
 /* Composer: thin animated blue → white → red shimmer border while     */
-/* thinking (data-thinking="true" on the .ask-composer element)        */
+/* thinking (data-thinking="true") or when the box is focused/clicked  */
 /* ------------------------------------------------------------------ */
 
 @keyframes composer-shimmer {
@@ -322,7 +322,8 @@ button:disabled,
   pointer-events: none;
 }
 
-.ask-composer[data-thinking="true"]::before {
+.ask-composer[data-thinking="true"]::before,
+.ask-composer:focus-within::before {
   opacity: 1;
   animation: composer-shimmer 2.8s linear infinite;
 }
@@ -361,7 +362,8 @@ button:disabled,
     animation-duration: 120s !important;
   }
 
-  .ask-composer[data-thinking="true"]::before {
+  .ask-composer[data-thinking="true"]::before,
+  .ask-composer:focus-within::before {
     animation: none;
     opacity: 0.6;
   }

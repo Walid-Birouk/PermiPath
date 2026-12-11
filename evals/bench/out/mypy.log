@@ -1,0 +1,128 @@
+rag\regime_pack.py:109: error: Argument 1 to "or_" has incompatible type "Generator[ColumnElement[bool], None, None]"; expected "Literal[False] | ColumnElement[bool] | _HasClauseElement[bool] | SQLCoreOperations[bool] | ExpressionElementRole[bool] | TypedColumnsClauseRole[bool] | Callable[[], ColumnElement[bool]] | LambdaElement"  [arg-type]
+rag\regime_pack.py:123: error: "Sequence[Chunk]" has no attribute "sort"  [attr-defined]
+rag\entailment.py:155: error: Argument "questions" to "create" of "Decisions" has incompatible type "dict[str, dict[str, Collection[str]]]"; expected "Mapping[str, ChoiceQuestion | NoulQuestion | ScoreQuestion] | Mapping[str, ChoiceQuestionParam | NoulQuestionParam | ScoreQuestionParam]"  [arg-type]
+rag\entailment.py:160: error: Item "ChoiceAnswer" of "ChoiceAnswer | NoulAnswer | ScoreAnswer | UnknownAnswer" has no attribute "noul"  [union-attr]
+rag\entailment.py:160: error: Item "ScoreAnswer" of "ChoiceAnswer | NoulAnswer | ScoreAnswer | UnknownAnswer" has no attribute "noul"  [union-attr]
+rag\entailment.py:160: error: Item "UnknownAnswer" of "ChoiceAnswer | NoulAnswer | ScoreAnswer | UnknownAnswer" has no attribute "noul"  [union-attr]
+rag\graph.py:48: error: Module "rag.dossier" has no attribute "dossier_from_state"  [attr-defined]
+rag\graph.py:798: error: Unsupported type "dict[str, Any]" for ** expansion in TypedDict  [typeddict-item]
+tests\test_regime_pack.py:151: error: Argument 1 to "Deps" has incompatible type "_FakeRetriever"; expected "Retriever"  [arg-type]
+tests\test_regime_pack.py:151: note: Following member(s) of "_FakeRetriever" have conflicts:
+tests\test_regime_pack.py:151: note:     Expected:
+tests\test_regime_pack.py:151: note:         def retrieve(self, question: str, filters: Filters, depth: int = ..., query_vector: Sequence[float] | None = ..., lexical_query: str | None = ...) -> RetrievalResult
+tests\test_regime_pack.py:151: note:     Got:
+tests\test_regime_pack.py:151: note:         def retrieve(self, question: str, filters: Filters, depth: int = ..., **kw: Any) -> RetrievalResult
+tests\test_regime_pack.py:151: error: Argument 2 to "Deps" has incompatible type "_FakeAnswerer"; expected "Answerer"  [arg-type]
+tests\test_regime_pack.py:151: note: Following member(s) of "_FakeAnswerer" have conflicts:
+tests\test_regime_pack.py:151: note:     Expected:
+tests\test_regime_pack.py:151: note:         def answer(self, question: str, lang: Literal['fr', 'en'], chunks: Sequence[RetrievedChunk], decision: PrecedenceDecision, rules: Sequence[RuleRow] = ..., history: Sequence[tuple[str, str]] = ..., tool_facts: Sequence[ToolFact] = ...) -> DraftAnswer
+tests\test_regime_pack.py:151: note:     Got:
+tests\test_regime_pack.py:151: note:         def answer(self, question: str, lang: Any, chunks: Any, decision: Any, **kw: Any) -> DraftAnswer
+tests\test_regime_pack.py:171: error: Argument 1 to "Deps" has incompatible type "_FakeRetriever"; expected "Retriever"  [arg-type]
+tests\test_regime_pack.py:171: note: Following member(s) of "_FakeRetriever" have conflicts:
+tests\test_regime_pack.py:171: note:     Expected:
+tests\test_regime_pack.py:171: note:         def retrieve(self, question: str, filters: Filters, depth: int = ..., query_vector: Sequence[float] | None = ..., lexical_query: str | None = ...) -> RetrievalResult
+tests\test_regime_pack.py:171: note:     Got:
+tests\test_regime_pack.py:171: note:         def retrieve(self, question: str, filters: Filters, depth: int = ..., **kw: Any) -> RetrievalResult
+tests\test_regime_pack.py:171: error: Argument 2 to "Deps" has incompatible type "_FakeAnswerer"; expected "Answerer"  [arg-type]
+tests\test_regime_pack.py:171: note: Following member(s) of "_FakeAnswerer" have conflicts:
+tests\test_regime_pack.py:171: note:     Expected:
+tests\test_regime_pack.py:171: note:         def answer(self, question: str, lang: Literal['fr', 'en'], chunks: Sequence[RetrievedChunk], decision: PrecedenceDecision, rules: Sequence[RuleRow] = ..., history: Sequence[tuple[str, str]] = ..., tool_facts: Sequence[ToolFact] = ...) -> DraftAnswer
+tests\test_regime_pack.py:171: note:     Got:
+tests\test_regime_pack.py:171: note:         def answer(self, question: str, lang: Any, chunks: Any, decision: Any, **kw: Any) -> DraftAnswer
+tests\test_regime_pack.py:176: error: Argument 1 to "Deps" has incompatible type "_FakeRetriever"; expected "Retriever"  [arg-type]
+tests\test_regime_pack.py:176: note: Following member(s) of "_FakeRetriever" have conflicts:
+tests\test_regime_pack.py:176: note:     Expected:
+tests\test_regime_pack.py:176: note:         def retrieve(self, question: str, filters: Filters, depth: int = ..., query_vector: Sequence[float] | None = ..., lexical_query: str | None = ...) -> RetrievalResult
+tests\test_regime_pack.py:176: note:     Got:
+tests\test_regime_pack.py:176: note:         def retrieve(self, question: str, filters: Filters, depth: int = ..., **kw: Any) -> RetrievalResult
+tests\test_regime_pack.py:176: error: Argument 2 to "Deps" has incompatible type "_FakeAnswerer"; expected "Answerer"  [arg-type]
+tests\test_regime_pack.py:176: note: Following member(s) of "_FakeAnswerer" have conflicts:
+tests\test_regime_pack.py:176: note:     Expected:
+tests\test_regime_pack.py:176: note:         def answer(self, question: str, lang: Literal['fr', 'en'], chunks: Sequence[RetrievedChunk], decision: PrecedenceDecision, rules: Sequence[RuleRow] = ..., history: Sequence[tuple[str, str]] = ..., tool_facts: Sequence[ToolFact] = ...) -> DraftAnswer
+tests\test_regime_pack.py:176: note:     Got:
+tests\test_regime_pack.py:176: note:         def answer(self, question: str, lang: Any, chunks: Any, decision: Any, **kw: Any) -> DraftAnswer
+tests\test_entailment.py:81: error: Argument 2 to "SentenceVerdict" has incompatible type "str"; expected "Literal['supported', 'unsupported', 'unjudged']"  [arg-type]
+tests\test_entailment.py:121: error: Unused "type: ignore" comment  [unused-ignore]
+tests\test_entailment.py:121: error: Item "Judge" of "Judge | None" has no attribute "calls"  [union-attr]
+tests\test_entailment.py:121: note: Error code "union-attr" not covered by "type: ignore[attr-defined]" comment
+tests\test_entailment.py:121: error: Item "None" of "Judge | None" has no attribute "calls"  [union-attr]
+tests\test_entailment.py:129: error: Unused "type: ignore" comment  [unused-ignore]
+tests\test_entailment.py:129: error: Item "Judge" of "Judge | None" has no attribute "calls"  [union-attr]
+tests\test_entailment.py:129: note: Error code "union-attr" not covered by "type: ignore[attr-defined]" comment
+tests\test_entailment.py:129: error: Item "None" of "Judge | None" has no attribute "calls"  [union-attr]
+tests\test_entailment.py:152: error: Argument 1 to "Deps" has incompatible type "_FakeRetriever"; expected "Retriever"  [arg-type]
+tests\test_entailment.py:152: note: Following member(s) of "_FakeRetriever" have conflicts:
+tests\test_entailment.py:152: note:     Expected:
+tests\test_entailment.py:152: note:         def retrieve(self, question: str, filters: Filters, depth: int = ..., query_vector: Sequence[float] | None = ..., lexical_query: str | None = ...) -> RetrievalResult
+tests\test_entailment.py:152: note:     Got:
+tests\test_entailment.py:152: note:         def retrieve(self, question: str, filters: Filters, depth: int = ..., **kw: Any) -> RetrievalResult
+tests\test_entailment.py:152: error: Argument 2 to "Deps" has incompatible type "_FakeAnswerer"; expected "Answerer"  [arg-type]
+tests\test_entailment.py:152: note: Following member(s) of "_FakeAnswerer" have conflicts:
+tests\test_entailment.py:152: note:     Expected:
+tests\test_entailment.py:152: note:         def answer(self, question: str, lang: Literal['fr', 'en'], chunks: Sequence[RetrievedChunk], decision: PrecedenceDecision, rules: Sequence[RuleRow] = ..., history: Sequence[tuple[str, str]] = ..., tool_facts: Sequence[ToolFact] = ...) -> DraftAnswer
+tests\test_entailment.py:152: note:     Got:
+tests\test_entailment.py:152: note:         def answer(self, question: str, lang: Any, chunks: Any, decision: Any, **kw: Any) -> DraftAnswer
+tests\test_entailment.py:169: error: Argument 1 to "Deps" has incompatible type "_FakeRetriever"; expected "Retriever"  [arg-type]
+tests\test_entailment.py:169: note: Following member(s) of "_FakeRetriever" have conflicts:
+tests\test_entailment.py:169: note:     Expected:
+tests\test_entailment.py:169: note:         def retrieve(self, question: str, filters: Filters, depth: int = ..., query_vector: Sequence[float] | None = ..., lexical_query: str | None = ...) -> RetrievalResult
+tests\test_entailment.py:169: note:     Got:
+tests\test_entailment.py:169: note:         def retrieve(self, question: str, filters: Filters, depth: int = ..., **kw: Any) -> RetrievalResult
+tests\test_entailment.py:169: error: Argument 2 to "Deps" has incompatible type "_FakeAnswerer"; expected "Answerer"  [arg-type]
+tests\test_entailment.py:169: note: Following member(s) of "_FakeAnswerer" have conflicts:
+tests\test_entailment.py:169: note:     Expected:
+tests\test_entailment.py:169: note:         def answer(self, question: str, lang: Literal['fr', 'en'], chunks: Sequence[RetrievedChunk], decision: PrecedenceDecision, rules: Sequence[RuleRow] = ..., history: Sequence[tuple[str, str]] = ..., tool_facts: Sequence[ToolFact] = ...) -> DraftAnswer
+tests\test_entailment.py:169: note:     Got:
+tests\test_entailment.py:169: note:         def answer(self, question: str, lang: Any, chunks: Any, decision: Any, **kw: Any) -> DraftAnswer
+tests\test_entailment.py:180: error: Argument 1 to "Deps" has incompatible type "_FakeRetriever"; expected "Retriever"  [arg-type]
+tests\test_entailment.py:180: note: Following member(s) of "_FakeRetriever" have conflicts:
+tests\test_entailment.py:180: note:     Expected:
+tests\test_entailment.py:180: note:         def retrieve(self, question: str, filters: Filters, depth: int = ..., query_vector: Sequence[float] | None = ..., lexical_query: str | None = ...) -> RetrievalResult
+tests\test_entailment.py:180: note:     Got:
+tests\test_entailment.py:180: note:         def retrieve(self, question: str, filters: Filters, depth: int = ..., **kw: Any) -> RetrievalResult
+tests\test_entailment.py:180: error: Argument 2 to "Deps" has incompatible type "_FakeAnswerer"; expected "Answerer"  [arg-type]
+tests\test_entailment.py:180: note: Following member(s) of "_FakeAnswerer" have conflicts:
+tests\test_entailment.py:180: note:     Expected:
+tests\test_entailment.py:180: note:         def answer(self, question: str, lang: Literal['fr', 'en'], chunks: Sequence[RetrievedChunk], decision: PrecedenceDecision, rules: Sequence[RuleRow] = ..., history: Sequence[tuple[str, str]] = ..., tool_facts: Sequence[ToolFact] = ...) -> DraftAnswer
+tests\test_entailment.py:180: note:     Got:
+tests\test_entailment.py:180: note:         def answer(self, question: str, lang: Any, chunks: Any, decision: Any, **kw: Any) -> DraftAnswer
+tests\test_dossier.py:13: error: Module "rag.dossier" has no attribute "dossier_from_state"  [attr-defined]
+tests\test_dossier.py:122: error: Argument 1 to "Deps" has incompatible type "_FakeRetriever"; expected "Retriever"  [arg-type]
+tests\test_dossier.py:122: note: Following member(s) of "_FakeRetriever" have conflicts:
+tests\test_dossier.py:122: note:     Expected:
+tests\test_dossier.py:122: note:         def retrieve(self, question: str, filters: Filters, depth: int = ..., query_vector: Sequence[float] | None = ..., lexical_query: str | None = ...) -> RetrievalResult
+tests\test_dossier.py:122: note:     Got:
+tests\test_dossier.py:122: note:         def retrieve(self, question: str, filters: Filters, depth: int = ..., **kw: Any) -> RetrievalResult
+tests\test_dossier.py:122: error: Argument 2 to "Deps" has incompatible type "_FakeAnswerer"; expected "Answerer"  [arg-type]
+tests\test_dossier.py:122: note: Following member(s) of "_FakeAnswerer" have conflicts:
+tests\test_dossier.py:122: note:     Expected:
+tests\test_dossier.py:122: note:         def answer(self, question: str, lang: Literal['fr', 'en'], chunks: Sequence[RetrievedChunk], decision: PrecedenceDecision, rules: Sequence[RuleRow] = ..., history: Sequence[tuple[str, str]] = ..., tool_facts: Sequence[ToolFact] = ...) -> DraftAnswer
+tests\test_dossier.py:122: note:     Got:
+tests\test_dossier.py:122: note:         def answer(self, question: str, lang: Any, chunks: Any, decision: Any, **kw: Any) -> DraftAnswer
+tests\test_dossier.py:146: error: Argument 1 to "Deps" has incompatible type "_FakeRetriever"; expected "Retriever"  [arg-type]
+tests\test_dossier.py:146: note: Following member(s) of "_FakeRetriever" have conflicts:
+tests\test_dossier.py:146: note:     Expected:
+tests\test_dossier.py:146: note:         def retrieve(self, question: str, filters: Filters, depth: int = ..., query_vector: Sequence[float] | None = ..., lexical_query: str | None = ...) -> RetrievalResult
+tests\test_dossier.py:146: note:     Got:
+tests\test_dossier.py:146: note:         def retrieve(self, question: str, filters: Filters, depth: int = ..., **kw: Any) -> RetrievalResult
+tests\test_dossier.py:146: error: Argument 2 to "Deps" has incompatible type "_FakeAnswerer"; expected "Answerer"  [arg-type]
+tests\test_dossier.py:146: note: Following member(s) of "_FakeAnswerer" have conflicts:
+tests\test_dossier.py:146: note:     Expected:
+tests\test_dossier.py:146: note:         def answer(self, question: str, lang: Literal['fr', 'en'], chunks: Sequence[RetrievedChunk], decision: PrecedenceDecision, rules: Sequence[RuleRow] = ..., history: Sequence[tuple[str, str]] = ..., tool_facts: Sequence[ToolFact] = ...) -> DraftAnswer
+tests\test_dossier.py:146: note:     Got:
+tests\test_dossier.py:146: note:         def answer(self, question: str, lang: Any, chunks: Any, decision: Any, **kw: Any) -> DraftAnswer
+tests\test_dossier.py:161: error: Argument 1 to "Deps" has incompatible type "_FakeRetriever"; expected "Retriever"  [arg-type]
+tests\test_dossier.py:161: note: Following member(s) of "_FakeRetriever" have conflicts:
+tests\test_dossier.py:161: note:     Expected:
+tests\test_dossier.py:161: note:         def retrieve(self, question: str, filters: Filters, depth: int = ..., query_vector: Sequence[float] | None = ..., lexical_query: str | None = ...) -> RetrievalResult
+tests\test_dossier.py:161: note:     Got:
+tests\test_dossier.py:161: note:         def retrieve(self, question: str, filters: Filters, depth: int = ..., **kw: Any) -> RetrievalResult
+tests\test_dossier.py:161: error: Argument 2 to "Deps" has incompatible type "_FakeAnswerer"; expected "Answerer"  [arg-type]
+tests\test_dossier.py:161: note: Following member(s) of "_FakeAnswerer" have conflicts:
+tests\test_dossier.py:161: note:     Expected:
+tests\test_dossier.py:161: note:         def answer(self, question: str, lang: Literal['fr', 'en'], chunks: Sequence[RetrievedChunk], decision: PrecedenceDecision, rules: Sequence[RuleRow] = ..., history: Sequence[tuple[str, str]] = ..., tool_facts: Sequence[ToolFact] = ...) -> DraftAnswer
+tests\test_dossier.py:161: note:     Got:
+tests\test_dossier.py:161: note:         def answer(self, question: str, lang: Any, chunks: Any, decision: Any, **kw: Any) -> DraftAnswer
+Found 34 errors in 6 files (checked 160 source files)
+EXIT:1

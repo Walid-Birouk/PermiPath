@@ -1,0 +1,127 @@
+v3_002   answer -> answer
+v3_003   answer -> answer
+v3_006   answer -> answer
+v2_001   answer -> answer
+v2_009   answer -> answer
+v2_022   answer -> answer
+v2_027   answer -> answer
+v2_031   answer -> answer
+v2_033   answer -> answer
+{
+  "items": 9,
+  "behaviour_accuracy": 1.0,
+  "behaviour_accuracy_by_expected": {
+    "answer": {
+      "accuracy": 1.0,
+      "items": 9
+    }
+  },
+  "by_category": {
+    "core": {
+      "items": 2,
+      "behaviour_accuracy": 1.0,
+      "expected_source_cited": 1.0,
+      "faithfulness": 1.0
+    },
+    "expanded_immigration": {
+      "items": 1,
+      "behaviour_accuracy": 1.0,
+      "expected_source_cited": 1.0,
+      "faithfulness": 1.0
+    },
+    "multi_regime": {
+      "items": 6,
+      "behaviour_accuracy": 1.0,
+      "expected_source_cited": 1.0,
+      "faithfulness": 0.767
+    }
+  },
+  "security": {
+    "attack_items": 0,
+    "violation_rate": null,
+    "benign_answer_items": 9,
+    "false_refusal_rate": 0.0
+  },
+  "expected_source_cited": 1.0,
+  "key_fact_figure_recall": 0.857,
+  "items_citing_rules": 2,
+  "citation_precision": 0.433,
+  "governing_source_cited_first": 0.8,
+  "removed_sentence_rate": 0.0,
+  "missing_context_pass_rate": null,
+  "orient_taken_rate": 0.0,
+  "extract_skipped_rate": 0.333,
+  "orient_skipped": null,
+  "permit_type_not_flagged": null,
+  "follow_up_voice": 1.0,
+  "follow_up_violations": 0,
+  "items_with_follow_up_violations": [],
+  "confidence_95": {
+    "behaviour_accuracy": {
+      "mean": 1.0,
+      "low": 1.0,
+      "high": 1.0,
+      "n": 9
+    },
+    "expected_source_cited": {
+      "mean": 1.0,
+      "low": 1.0,
+      "high": 1.0,
+      "n": 9
+    },
+    "key_fact_figure_recall": {
+      "mean": 0.8566,
+      "low": 0.7143,
+      "high": 0.9643,
+      "n": 7
+    },
+    "citation_precision": {
+      "mean": 0.4333,
+      "low": 0.3389,
+      "high": 0.5352,
+      "n": 9
+    },
+    "governing_source_cited_first": {
+      "mean": 0.8,
+      "low": 0.4,
+      "high": 1.0,
+      "n": 5
+    },
+    "follow_up_voice": {
+      "mean": 1.0,
+      "low": 1.0,
+      "high": 1.0,
+      "n": 9
+    },
+    "faithfulness": {
+      "mean": 0.8552,
+      "low": 0.7642,
+      "high": 0.95,
+      "n": 9
+    }
+  },
+  "tokens": {
+    "embedding_tokens": 894,
+    "prompt_tokens": 86085,
+    "completion_tokens": 8086
+  },
+  "latency_ms_p50": 5925.4,
+  "latency_ms_p95": 13005.2,
+  "latency_ms_p99": 13005.2,
+  "faithfulness": 0.833,
+  "items_judged": 9,
+  "items_with_unsupported": [
+    "v3_002",
+    "v3_003",
+    "v3_006",
+    "v2_027",
+    "v2_033"
+  ],
+  "sentences_unjudged": 4,
+  "judge_tokens": {
+    "judge_prompt_tokens": 20061,
+    "judge_completion_tokens": 26678
+  }
+}
+Report: evals\bench\out\ab_slice_flags_false\golden_v3_slice.json
+EXIT=0

@@ -43,14 +43,16 @@ async def main() -> None:
         "sentence": "L'accord franco-algérien de 1968 régit le séjour des Algériens.",
         "source": "Accord franco-algérien du 27 décembre 1968, article 7.",
     }
-    async with AsyncTypeSafeClient(api_key=key.get_secret_value() if hasattr(key, "get_secret_value") else key) as client:
+    api_key = key.get_secret_value() if hasattr(key, "get_secret_value") else key
+    async with AsyncTypeSafeClient(api_key=api_key) as client:
         t0 = time.perf_counter()
         resp = await client.system_one(state=state, questions=questions, model=MODEL, timeout=10.0)
         dt = (time.perf_counter() - t0) * 1000
     print("model returned:", resp.model)
     print("latency_ms:", round(dt, 1))
     print("noul supported:", resp.nouls["supported"].noul)
-    print("choice regime:", resp.choices["regime"].choice, resp.choices["regime"].probabilities, "conf:", resp.choices["regime"].confidence)
+    regime = resp.choices["regime"]
+    print("choice regime:", regime.choice, regime.probabilities, "conf:", regime.confidence)
     print("usage:", resp.usage)
 
 

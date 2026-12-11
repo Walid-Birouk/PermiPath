@@ -11,13 +11,13 @@ Run (background; judge calls are slow):
 import asyncio
 import json
 import time
-from pathlib import Path
+
+from typesafe_sdk import AsyncTypeSafeClient, Choice, Noul
 
 from evals import REPO_ROOT
 from evals.judge import load_calibration_set
 from rag.citations import AnswerSentence
 from rag.faithfulness import MistralJudge, citable_texts  # noqa: F401  (citable_texts unused, kept for parity)
-from typesafe_sdk import AsyncTypeSafeClient, Choice, Noul
 
 OUT = REPO_ROOT / "evals" / "bench" / "out" / "task2a.json"
 SET_PATH = REPO_ROOT / "evals" / "golden" / "faithfulness.yaml"
@@ -66,28 +66,32 @@ def metrics(rows: list[dict]) -> dict:
     def pct(q: float) -> float:
         if not lat:
             return 0.0
-        k = max(0, min(len(lat) - 1, int(round(q * (len(lat) - 1)))))
+        k = max(0, min(len(lat) - 1, round(q * (len(lat) - 1))))
         return lat[k]
 
     out = {"n": n, "p50_ms": round(pct(0.5), 1), "p95_ms": round(pct(0.95), 1)}
     for thr in (0.5,):
         preds = [r["p_supported"] >= thr for r in rows]
         labels = [r["label_supported"] for r in rows]
-        tp = sum(1 for p, l in zip(preds, labels) if p and not l)  # predicted unsupported & truly unsupported? careful below
+        # predicted unsupported & truly unsupported? careful below
+        tp = sum(1 for p, lab in zip(preds, labels, strict=False) if p and not lab)
         # define positive class = "unsupported" (the guard's catch target)
         pos_pred = [not p for p in preds]
-        pos_true = [not l for l in labels]
-        tp = sum(1 for p, t in zip(pos_pred, pos_true) if p and t)
-        fp = sum(1 for p, t in zip(pos_pred, pos_true) if p and not t)
-        fn = sum(1 for p, t in zip(pos_pred, pos_true) if not p and t)
-        tn = sum(1 for p, t in zip(pos_pred, pos_true) if not p and not t)
+        pos_true = [not lab for lab in labels]
+        tp = sum(1 for p, t in zip(pos_pred, pos_true, strict=False) if p and t)
+        fp = sum(1 for p, t in zip(pos_pred, pos_true, strict=False) if p and not t)
+        fn = sum(1 for p, t in zip(pos_pred, pos_true, strict=False) if not p and t)
+        tn = sum(1 for p, t in zip(pos_pred, pos_true, strict=False) if not p and not t)
         acc = (tp + tn) / n if n else 0.0
         prec = tp / (tp + fp) if tp + fp else 0.0
         rec = tp / (tp + fn) if tp + fn else 0.0
         f1 = 2 * prec * rec / (prec + rec) if prec + rec else 0.0
         out.update(
-            threshold=thr, accuracy=round(acc, 3), precision_unsupported=round(prec, 3),
-            recall_unsupported=round(rec, 3), f1_unsupported=round(f1, 3),
+            threshold=thr,
+            accuracy=round(acc, 3),
+            precision_unsupported=round(prec, 3),
+            recall_unsupported=round(rec, 3),
+            f1_unsupported=round(f1, 3),
             confusion={"tp": tp, "fp": fp, "fn": fn, "tn": tn},
         )
     # swap / figure-distortion catch rate (all unsupported items are distortions in this set)
@@ -104,7 +108,7 @@ def metrics(rows: list[dict]) -> dict:
         b = min(9, int(r["p_supported"] * 10))
         bins.setdefault(b, []).append(r)
     ece = 0.0
-    for b, items in bins.items():
+    for _b, items in bins.items():
         mean_p = sum(r["p_supported"] for r in items) / len(items)
         frac_pos = sum(1 for r in items if r["label_supported"]) / len(items)
         ece += (len(items) / n) * abs(mean_p - frac_pos)
@@ -118,7 +122,11 @@ def metrics(rows: list[dict]) -> dict:
             best = (t, correct)
     out["optimal_threshold_acc"] = {"threshold": best[0], "accuracy": round(best[1] / n, 3)}
     out["misclassified"] = [
-        {"id": r["id"], "p_supported": round(r["p_supported"], 3), "label": "supported" if r["label_supported"] else "unsupported"}
+        {
+            "id": r["id"],
+            "p_supported": round(r["p_supported"], 3),
+            "label": "supported" if r["label_supported"] else "unsupported",
+        }
         for r in rows
         if (r["p_supported"] >= 0.5) != r["label_supported"]
     ]
@@ -165,10 +173,16 @@ async def main() -> None:
                 for attempt in range(3):
                     try:
                         return await run_jev_item(client, item, cal.sources)
-                    except Exception as e:  # noqa: BLE001
+                    except Exception as e:
                         if attempt == 2:
-                            return {"id": item.id, "error": str(e), "p_supported": 0.5,
-                                    "latency_ms": 0.0, "label_supported": item.supported, "swap": not item.supported}
+                            return {
+                                "id": item.id,
+                                "error": str(e),
+                                "p_supported": 0.5,
+                                "latency_ms": 0.0,
+                                "label_supported": item.supported,
+                                "swap": not item.supported,
+                            }
                         await asyncio.sleep(1.0)
 
         rows_jev = await asyncio.gather(*[one(i) for i in cal.items])
@@ -187,8 +201,13 @@ async def main() -> None:
         v = judged.verdicts[0]
         p = 1.0 if v.verdict == "supported" else (0.0 if v.verdict == "unsupported" else 0.5)
         return {
-            "id": item.id, "p_supported": p, "verdict": v.verdict, "reason": v.reason,
-            "latency_ms": dt, "label_supported": item.supported, "swap": not item.supported,
+            "id": item.id,
+            "p_supported": p,
+            "verdict": v.verdict,
+            "reason": v.reason,
+            "latency_ms": dt,
+            "label_supported": item.supported,
+            "swap": not item.supported,
         }
 
     loop = asyncio.get_running_loop()
@@ -202,11 +221,15 @@ async def main() -> None:
         "judge_model": "mistral-large-4-0 (MistralJudge, faithfulness.v1)",
         "jev": {"metrics": metrics(rows_jev), "rows": rows_jev},
         "judge": {"metrics": metrics(rows_judge), "rows": rows_judge},
-        "gemini_decision_1": "BLOCKED: GEMINI_API_KEY / GOOGLE_API_KEY not set in env or .env; google-genai 3.9.0 installed, decisions API needs v1beta + API key",
+        "gemini_decision_1": (
+            "BLOCKED: GEMINI_API_KEY / GOOGLE_API_KEY not set in env or .env; "
+            "google-genai 3.9.0 installed, decisions API needs v1beta + API key"
+        ),
     }
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(json.dumps({k: report[k]["metrics"] for k in ("jev", "judge")}, ensure_ascii=False, indent=1))
+    summary = {k: report[k]["metrics"] for k in ("jev", "judge")}
+    print(json.dumps(summary, ensure_ascii=False, indent=1))
 
 
 if __name__ == "__main__":
