@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "test": "node --test src/lib/dossier.test.ts",
     "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {

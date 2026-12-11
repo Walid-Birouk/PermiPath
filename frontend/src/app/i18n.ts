@@ -1,4 +1,5 @@
 import { SHARED_LABELS_EN, SHARED_LABELS_FR } from "../lib/i18n-shared";
+import type { Dossier, DossierField } from "../lib/dossier";
 
 export type Lang = "fr" | "en";
 export type Nationality = "unknown" | "other" | "algerian" | "tunisian" | "moroccan";
@@ -155,6 +156,10 @@ export interface AskResponse {
   /** The HMAC token for `query_log_id` that POST /feedback requires with the vote
    *  (backend `app.feedback`); absent on older backends — turns without it cannot vote. */
   feedback_token?: string | null;
+  /** The merged persistent dossier after this turn (backend `rag.dossier.Dossier.to_mapping`);
+   *  the client sends it back as `AskRequest.dossier` on the next `/ask` call so known
+   *  facts survive across turns. Absent on older backends. */
+  dossier?: Dossier | null;
 }
 
 export interface StarterExample {
@@ -181,6 +186,9 @@ export interface Copy {
   emptyThreads: string;
   sections: SidebarSections;
   contextHeading: string;
+  dossierHeading: string;
+  dossierReset: string;
+  dossierFields: Record<DossierField, string>;
   deleteThread: string;
   questionPlaceholder: string;
   followUpPlaceholder: string;
@@ -342,6 +350,18 @@ export const COPY: Record<Lang, Copy> = {
       historyCount: (count) => `${count} fil${count > 1 ? "s" : ""}`,
     },
     contextHeading: "Contexte",
+    dossierHeading: "Dossier",
+    dossierReset: "Réinitialiser le dossier",
+    dossierFields: {
+      nationality: "Nationalité",
+      regime_id: "Régime",
+      permit: "Titre",
+      journey_stage: "Étape",
+      city: "Ville",
+      department: "Département",
+      occupation: "Métier",
+      salary_eur: "Salaire (EUR)",
+    },
     deleteThread: "Supprimer ce fil",
     questionPlaceholder: "Poser une question…",
     followUpPlaceholder: "Poser une question de suivi…",
@@ -670,6 +690,18 @@ export const COPY: Record<Lang, Copy> = {
       historyCount: (count) => `${count} thread${count > 1 ? "s" : ""}`,
     },
     contextHeading: "Context",
+    dossierHeading: "Case profile",
+    dossierReset: "Reset dossier",
+    dossierFields: {
+      nationality: "Nationality",
+      regime_id: "Regime",
+      permit: "Permit",
+      journey_stage: "Stage",
+      city: "City",
+      department: "Department",
+      occupation: "Occupation",
+      salary_eur: "Salary (EUR)",
+    },
     deleteThread: "Delete thread",
     questionPlaceholder: "Ask a question…",
     followUpPlaceholder: "Ask a follow-up…",
