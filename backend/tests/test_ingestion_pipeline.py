@@ -307,6 +307,43 @@ def test_missing_annex_point_makes_the_law_set_incomplete() -> None:
     assert not result.complete
 
 
+def _with_law_consolidation(path: str) -> Manifest:
+    laws = _manifest().laws.model_dump()
+    laws["consolidations"] = [
+        {
+            "source_id": "arrete-test",
+            "path": path,
+            "nationality_scope": "all",
+            "domain": "labor",
+        }
+    ]
+    return _manifest(laws=laws)
+
+
+def test_laws_consolidations_load_as_law_chunks() -> None:
+    manifest = _with_law_consolidation("arrete-2021-04-01-autorisation-travail.yaml")
+    result = load_laws(manifest, [], _client(FakeLegifrance()), ON, MANIFEST_PATH.parent)
+    assert result.complete
+    arrete = [d for d in result.drafts if d.source_id.startswith("arrete-test:")]
+    assert arrete
+    assert {d.source_type for d in arrete} == {"law"}
+    assert {d.meta.authority for d in arrete} == {"official"}
+    assert {d.meta.nationality_scope for d in arrete} == {"all"}
+    assert {d.meta.domain for d in arrete} == {"labor"}
+    assert ("law", "arrete-test:article-1") in result.sources
+
+
+def test_repo_manifest_keeps_the_consolidated_arrete_under_laws() -> None:
+    # `--source legifrance` (load_laws) carries the consolidated arrêté as `law` chunks; it is
+    # no longer a treaty consolidation.
+    manifest = load_manifest()
+    law_ids = {c.source_id for c in manifest.laws.consolidations}
+    assert "arrete-2021-04-01-autorisation-travail" in law_ids
+    assert "arrete-2021-04-01-autorisation-travail" not in {
+        c.source_id for c in manifest.treaties.consolidations
+    }
+
+
 def test_treaties_load_included_texts_and_note_pending_ones() -> None:
     result = load_treaties(_manifest(), _client(FakeLegifrance()))
     assert result.complete

@@ -176,6 +176,17 @@ def test_drafts_cover_provisions_in_force_with_their_last_instrument() -> None:
     assert "Rédaction issue de : " in last_chunk.text
 
 
+def test_consolidation_drafts_can_be_law_chunks() -> None:
+    # Domestic instruments (e.g. the arrêté du 1er avril 2021) are consolidated under
+    # `laws.consolidations` and indexed as `law`, never as `treaty`.
+    meta = SourceMeta(nationality_scope="all", domain="labor")
+    drafts = consolidation_drafts(_verified(), SOURCE_ID, meta, source_type="law")
+    assert drafts
+    assert {d.source_type for d in drafts} == {"law"}
+    assert {d.meta.nationality_scope for d in drafts} == {"all"}
+    assert {d.meta.domain for d in drafts} == {"labor"}
+
+
 def _raw() -> dict[str, Any]:
     return _repo_consolidation().model_dump(mode="json")
 

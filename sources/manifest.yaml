@@ -26,6 +26,11 @@ fact_sheets:
     - id: F39
       title: "Quels titres de séjour un ressortissant étranger doit-il avoir pour rester en France plus de 3 mois ?"
       journey_stages: [arriving]
+    - id: F16162
+      title: "Visa de long séjour (séjour de plus de 3 mois à 1 an)"
+      journey_stages: [arriving]
+      nationality_scope: all
+      note: Title verified live in the service-public feed 2026-12-11.
     - id: F35799
       title: "Carte de séjour pluriannuelle"
       journey_stages: [renewing]
@@ -207,6 +212,11 @@ fact_sheets:
       journey_stages: []
       domain: immigration
       note: Step B corpus expansion (D-037).
+    - id: F38329
+      title: "Qu'est-ce que le contrat d'engagement à respecter les principes de la République ?"
+      journey_stages: [arriving, renewing, settling]
+      nationality_scope: all
+      note: Title verified live in the service-public feed 2026-12-11.
     - id: F39530
       title: "Carte de séjour pluriannuelle et carte de résident : comment passer l'examen civique ?"
       journey_stages: []
@@ -226,6 +236,19 @@ fact_sheets:
 
 laws:
   # Légifrance / DILA, Licence Ouverte 2.0. Articles in force on the ingestion date.
+  consolidations:
+    # Domestic instruments kept as verified consolidations in `sources/`, indexed as `law`
+    # chunks (loaded by `load_laws`), never as `treaty`: bilateral-treaty precedence applies
+    # only to `treaty` chunks (rag/precedence.py).
+    - source_id: arrete-2021-04-01-autorisation-travail
+      path: arrete-2021-04-01-autorisation-travail.yaml
+      nationality_scope: all
+      domain: labor
+      note: >-
+        Consolidated in-force text of the arrêté du 1er avril 2021 (work-authorization document
+        list) incl. the 2025-01-03 amendment, from the official JO PDF + live PISTE API text.
+        Migrated from treaties.consolidations to laws.consolidations on 2026-12-11: it is a
+        domestic arrêté, not a bilateral agreement (source_type treaty -> law).
   codes:
     - text_id: LEGITEXT000006070158
       label: CESEDA
@@ -251,6 +274,56 @@ laws:
           label: R431-18
           journey_stages: [arriving, renewing]
           note: Staying beyond the visa requires a card and proof of the R431-17 formalities.
+        # ANEF tele-service procedure (R. 431-2 to R. 431-15-4): in-force VIGUEUR versions
+        # verified via the live Légifrance API (search CODE_DATE + consult/getArticle) on
+        # 2026-12-11.
+        - article_id: LEGIARTI000047333333
+          label: R431-2
+          journey_stages: [arriving, renewing]
+          note: >-
+            Mandatory ANEF tele-service for the titles listed in annexe 9; accompaniment and
+            offline fallback solution. VIGUEUR from 2023-03-24.
+        - article_id: LEGIARTI000043292784
+          label: R431-3
+          journey_stages: [arriving, renewing]
+          note: >-
+            Titles not on the annexe 9 list: filing at the Paris police prefecture or the
+            local prefecture.
+        - article_id: LEGIARTI000043292776
+          label: R431-5
+          journey_stages: [arriving, renewing]
+          note: Filing windows, incl. the 4-to-2-month window before expiry of the current title.
+        - article_id: LEGIARTI000043292772
+          label: R431-8
+          journey_stages: [renewing]
+          note: Six-month post-expiry cliff when no renewal request was filed.
+        - article_id: LEGIARTI000043288895
+          label: R431-15-1
+          journey_stages: [arriving, renewing]
+          note: Immediate dematerialised attestation de depot en ligne; attestation de prolongation de l'instruction (API) beyond the title's expiry.
+        - article_id: LEGIARTI000051747524
+          label: R431-15-2
+          journey_stages: [arriving, renewing]
+          note: Attestation de prolongation de l'instruction for first-issue card requests (L. 421-22, L. 421-23, ...). VIGUEUR from 2025-06-16.
+        - article_id: LEGIARTI000043288901
+          label: R431-15-3
+          journey_stages: [arriving]
+          note: Attestation delivered to a recognised refugee (L. 424-2) accessing the tele-service.
+        - article_id: LEGIARTI000043288903
+          label: R431-15-4
+          journey_stages: [arriving]
+          note: Attestation delivered to a beneficiary of subsidiary protection (L. 424-10) accessing the tele-service.
+        # Annexe 9 (ANEF-covered titles): in-force VIGUEUR version LEGIARTI000049864799
+        # (from 2024-07-04), verified via the live API on 2026-12-11. Compact (about 1,100
+        # chars, one chunk): it is a header pointing to the arrêtés taken under R. 431-2
+        # (latest: arrêté du 1er juillet 2024, JORFTEXT000049861881), which set the actual
+        # list of titles applied for via the tele-service.
+        - article_id: LEGIARTI000049864799
+          label: Annexe 9
+          journey_stages: [arriving, renewing]
+          note: >-
+            List of residence titles applied for via the ANEF tele-service (R. 431-2); the
+            operative list is set by the arrêtés cited in the annexe (latest 2024-07-01).
         # In-force versions verified via the live Légifrance API on 2026-12-10.
         - article_id: LEGIARTI000055026958
           label: R432-2
@@ -441,8 +514,10 @@ treaties:
         The 2021 original is scan-only in the Légifrance API (no articles/section content via
         consult/jorf; the LODA endpoints consult/lawDecree and consult/legiPart return no
         consolidated text either, checked 2026-12-10). The IN-FORCE consolidated text
-        (2021 + 2025-01-03 amendment) is indexed via the curated consolidation below, built from
-        the official JO PDF and the live API text of JORFTEXT000050966185.
+        (2021 + 2025-01-03 amendment) is indexed via the curated consolidation under
+        laws.consolidations (indexed as `law` chunks by `--source legifrance`), built from
+        the official JO PDF and the live API text of JORFTEXT000050966185. This JORF entry
+        stays here as pending metadata only: it is a domestic arrêté, not a bilateral text.
     - jorf_cid: JORFTEXT000050966185
       title: "Arrêté du 3 janvier 2025 modifiant l'arrêté du 1er avril 2021 fixant la liste des pièces à fournir à l'appui d'une demande d'autorisation de travail"
       status: pending
@@ -451,7 +526,8 @@ treaties:
       note: >-
         Machine-readable amending articles exist via consult/jorf (verified 2026-12-10), but the
         amendment is NOT indexed as a standalone text anymore: its modifications are merged
-        into the curated consolidation below, so no duplicate/conflicting chunks exist.
+        into the curated consolidation under laws.consolidations (indexed as `law` chunks by
+        `--source legifrance`), so no duplicate/conflicting chunks exist.
   consolidations:
     # Current text of bilateral agreements, rebuilt from official texts and amendments.
     # Indexed once `status` is `verified` by the maintainer.
@@ -464,13 +540,6 @@ treaties:
     - source_id: accord-franco-marocain-1987
       path: franco-maroccan-agreement.yaml
       nationality_scope: moroccan
-    - source_id: arrete-2021-04-01-autorisation-travail
-      path: arrete-2021-04-01-autorisation-travail.yaml
-      nationality_scope: all
-      domain: labor
-      note: >-
-        Consolidated in-force text of the arrêté du 1er avril 2021 (work-authorization document
-        list) incl. the 2025-01-03 amendment, from the official JO PDF + live PISTE API text.
 
 case_law:
   # Légifrance / DILA, Licence Ouverte 2.0. Decisions as published (pseudonymised by Légifrance).
@@ -485,3 +554,12 @@ case_law:
         conditions of admission to stay of Algerian nationals, so the CESEDA provisions on the
         residence titles and their conditions of issue do not apply to them (point 3). Source
         for golden items g020 and g022 (talent and job-search cards).
+    - id: CETATEXT000054041107
+      title: "Conseil d'État, Assemblée, 05/05/2026, 502860"
+      journey_stages: [renewing, arriving]
+      nationality_scope: all
+      note: >-
+        Verified live on PISTE 2026-12-11 (search fond CETAT + consult/juri;
+        ECLI:FR:CEASS:2026:502860.20260505; full text, published in the Lebon). ANEF
+        injunctions: associations challenged the ministerial letter of 2025-01-28 on the ANEF
+        tele-service.

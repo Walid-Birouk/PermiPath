@@ -87,6 +87,17 @@ def test_rights_question_puts_agreement_and_case_law_first() -> None:
     ]
 
 
+def test_law_chunks_never_trigger_bilateral_treaty_precedence() -> None:
+    # The consolidated arrêté (arrete-2021-04-01-autorisation-travail) is indexed as `law`
+    # since 2026-12-11: under an agreement-governing decision only `treaty` chunks lead.
+    decision = PrecedenceDecision("agreement", "rights", "algerian_1968", "algerian")
+    chunks = [
+        C("arrete", "law", "all"),
+        C("agreement", "treaty", "algerian"),
+    ]
+    assert [c.name for c in order(chunks, decision)] == ["agreement", "arrete"]
+
+
 def test_agreement_ordering_puts_treaty_strictly_ahead_of_case_law() -> None:
     # The court decision arrives first in retrieval order but must never lead the treaty.
     decision = PrecedenceDecision("agreement", "rights", "algerian_1968", "algerian")

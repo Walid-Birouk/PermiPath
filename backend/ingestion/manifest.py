@@ -89,28 +89,37 @@ class Code(_Model):
     note: str = ""
 
 
+class ConsolidationEntry(_Model):
+    """A consolidated text kept in `sources/` (see `ingestion.consolidation`). Under
+    `treaties.consolidations` it is indexed as `treaty`; under `laws.consolidations` as
+    `law` (domestic instruments such as an arrêté)."""
+
+    source_id: str = Field(pattern=r"^[a-z0-9-]+$")
+    path: str
+    """Relative to the manifest's directory."""
+    nationality_scope: str | None = Field(default=None, pattern=_SLUG)
+    domain: Domain = "immigration"
+    note: str = ""
+
+
+# Backward-compatible alias: bilateral-agreement consolidations.
+TreatyConsolidation = ConsolidationEntry
+
+
 class Laws(_Model):
     """Articles of these codes cited by the selected sheets (sections expanded through the
     table of contents). Each article inherits the journey stages of the sheets citing it."""
 
     codes: tuple[Code, ...]
+    consolidations: tuple[ConsolidationEntry, ...] = ()
+    """Domestic instruments (arrêtés, ...) kept as verified consolidations in `sources/`,
+    indexed as `law` chunks (loaded by `ingestion.pipeline.load_laws`)."""
 
 
 class TreatyText(_Model):
     jorf_cid: str = Field(pattern=r"^JORFTEXT\d+$")
     title: str
     status: Literal["included", "pending"]
-    nationality_scope: str | None = Field(default=None, pattern=_SLUG)
-    domain: Domain = "immigration"
-    note: str = ""
-
-
-class TreatyConsolidation(_Model):
-    """A consolidated text kept in `sources/` (see `ingestion.consolidation`)."""
-
-    source_id: str = Field(pattern=r"^[a-z0-9-]+$")
-    path: str
-    """Relative to the manifest's directory."""
     nationality_scope: str | None = Field(default=None, pattern=_SLUG)
     domain: Domain = "immigration"
     note: str = ""

@@ -7,6 +7,8 @@
 
 `run --dry-run` loads and chunks every selected source and prints a summary; it never touches
 the database. Without it, chunks are synced to `DATABASE_URL` (versioning + changelog, D-003).
+Domestic consolidations (`laws.consolidations`, e.g. the 2021 work-authorisation arrêté) are
+loaded by `--source legifrance` as `law` chunks, not by `--source treaty`.
 `embed` fills the missing chunk embeddings with `mistral-embed` (`MISTRAL_API_KEY`, billed per
 input token); `embed --dry-run` only counts the chunks and characters it would send.
 
@@ -85,7 +87,7 @@ def main(argv: list[str] | None = None) -> int:
             return EXIT_CONFIG_ERROR
         with client:
             if "legifrance" in selected:
-                laws = load_laws(manifest, sheets, client, args.date)
+                laws = load_laws(manifest, sheets, client, args.date, args.manifest.parent)
                 if sheet_errors:
                     laws.errors.append("sheet references incomplete (feed errors)")
                 results.append(laws)

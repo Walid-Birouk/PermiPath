@@ -23,6 +23,15 @@ def test_manifest_fixes_and_additions() -> None:
     )
     assert "salarié détaché ICT" in sheets["F33952"].title
     assert sheets["F16003"].nationality_scope == "eu_eea"
+    # Final-patch sheets (titles verified live in the service-public feed 2026-12-11).
+    assert sheets["F16162"].title == "Visa de long séjour (séjour de plus de 3 mois à 1 an)"
+    assert sheets["F16162"].journey_stages == ("arriving",)
+    assert sheets["F16162"].nationality_scope == "all"
+    assert sheets["F38329"].title.startswith(
+        "Qu'est-ce que le contrat d'engagement à respecter les principes de la République"
+    )
+    assert sheets["F38329"].journey_stages == ("arriving", "renewing", "settling")
+    assert sheets["F38329"].nationality_scope == "all"
 
     ceseda = next(c for c in m.laws.codes if c.label == "CESEDA")
     # Annexe 10 pinned to the in-force VIGUEUR version (LEGIARTI000049820920, VIGUEUR from
@@ -41,6 +50,21 @@ def test_manifest_fixes_and_additions() -> None:
     assert ceseda_include["LEGIARTI000042776296"] == "L436-3"
     assert ceseda_include["LEGIARTI000053547087"] == "L436-4"
     assert ceseda_include["LEGIARTI000042776292"] == "L436-5"
+    # ANEF tele-service articles: in-force VIGUEUR ids verified via the live API on 2026-12-11.
+    # R431-2: mandatory ANEF list + offline fallback; R431-3: prefecture filing for the rest.
+    assert ceseda_include["LEGIARTI000047333333"] == "R431-2"
+    assert ceseda_include["LEGIARTI000043292784"] == "R431-3"
+    assert ceseda_include["LEGIARTI000043292776"] == "R431-5"  # 4-to-2-month filing window
+    assert ceseda_include["LEGIARTI000043292772"] == "R431-8"  # 6-month post-expiry cliff
+    assert ceseda_include["LEGIARTI000043288895"] == "R431-15-1"  # attestation de depot + API
+    # R431-15-2: attestation de prolongation (first issue).
+    assert ceseda_include["LEGIARTI000051747524"] == "R431-15-2"
+    assert ceseda_include["LEGIARTI000043288901"] == "R431-15-3"  # ADF, refugie (L. 424-2)
+    # R431-15-4: ADF, protection subsidiaire (L. 424-10).
+    assert ceseda_include["LEGIARTI000043288903"] == "R431-15-4"
+    # Annexe 9 (ANEF-covered titles): compact in-force version verified live 2026-12-11
+    # (LEGIARTI000049864799, VIGUEUR from 2024-07-04; ~1,100 chars, one chunk).
+    assert ceseda_include["LEGIARTI000049864799"] == "Annexe 9"
 
     code_travail = next(c for c in m.laws.codes if c.label == "Code du travail")
     ct_include = {a.article_id: a.label for a in code_travail.include_articles}
@@ -66,6 +90,18 @@ def test_manifest_fixes_and_additions() -> None:
         texts["JORFTEXT000043317454"].status == "pending"
     )  # 2021 original is scan-only in the API
     assert texts["JORFTEXT000050966185"].status == "pending"
+
+
+def test_case_law_decisions_verified_live() -> None:
+    decisions = {d.id: d for d in load_manifest().case_law.decisions}
+    assert "CETATEXT000053612496" in decisions
+    # CE, Assemblée, 5 mai 2026, n° 502860 (ANEF injunctions): verified live on PISTE
+    # 2026-12-11 via search fond CETAT + consult/juri (ECLI:FR:CEASS:2026:502860.20260505,
+    # full text published in the Lebon).
+    ce = decisions["CETATEXT000054041107"]
+    assert ce.title == "Conseil d'État, Assemblée, 05/05/2026, 502860"
+    assert ce.nationality_scope == "all"
+    assert ce.journey_stages == ("renewing", "arriving")
 
 
 def test_regimes_algerian_non_applicable_permits() -> None:
@@ -147,8 +183,19 @@ def test_treaty_consolidations_jorf_ids_and_stages() -> None:
 
 def test_arrete_2021_consolidation_in_force() -> None:
     m = load_manifest()
-    consol = {c.source_id: c for c in m.treaties.consolidations}
-    assert "arrete-2021-04-01-autorisation-travail" in consol
+    # The arrêté is a domestic instrument: it lives under laws.consolidations (indexed as
+    # `law`), not under treaties.consolidations (bilateral agreements, indexed as `treaty`).
+    law_consol = {c.source_id: c for c in m.laws.consolidations}
+    assert "arrete-2021-04-01-autorisation-travail" in law_consol
+    assert law_consol["arrete-2021-04-01-autorisation-travail"].nationality_scope == "all"
+    assert law_consol["arrete-2021-04-01-autorisation-travail"].domain == "labor"
+    treaty_consol = {c.source_id for c in m.treaties.consolidations}
+    assert "arrete-2021-04-01-autorisation-travail" not in treaty_consol
+    assert treaty_consol == {
+        "accord-franco-algerien-1968",
+        "accord-franco-tunisien-1988",
+        "accord-franco-marocain-1987",
+    }
     texts = {t.jorf_cid: t for t in m.treaties.texts}
     # No standalone amendment text indexed: both JORF texts are pending metadata only, so no
     # duplicate/conflicting chunks; the single consolidated in-force arrêté is indexed.

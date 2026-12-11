@@ -103,9 +103,13 @@ def consolidation_drafts(
     source_id: str,
     meta: SourceMeta,
     max_chars: int = MAX_CHUNK_CHARS,
+    source_type: Literal["treaty", "law"] = "treaty",
 ) -> list[ChunkDraft]:
     """Drafts for the provisions in force. Each chunk ends with the instruments that set its
-    wording; its URL is the official publication of the last of them."""
+    wording; its URL is the official publication of the last of them.
+
+    `source_type` is `treaty` for bilateral agreements and `law` for domestic instruments
+    (e.g. an arrêté) kept as consolidations under `laws.consolidations`."""
     drafts: list[ChunkDraft] = []
     for provision in consolidation.provisions:
         if provision.status != "in_force":
@@ -122,7 +126,7 @@ def consolidation_drafts(
         for index, body in enumerate(bodies):
             drafts.append(
                 ChunkDraft(
-                    source_type="treaty",
+                    source_type=source_type,
                     source_id=f"{source_id}:{provision.id}",
                     chunk_index=index,
                     title=f"{consolidation.short_title}, {_citation(provision)}",
