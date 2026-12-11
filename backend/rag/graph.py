@@ -964,6 +964,19 @@ def build_graph(deps: Deps) -> Any:
             regime_id = _NATIONALITY_REGIME.get(given) or detect_regime(
                 state["question"], nationality_code
             )
+        # Dossier fallback: a follow-up that names no nationality (e.g. "changer de
+        # statut vers salarié") would otherwise resolve to "general" and pull the
+        # common-law work pack + tension list; the regime established on an earlier
+        # turn (persisted in the dossier) still governs. An explicit nationality or
+        # regime in this request always wins (resolved above / captured in route).
+        dossier_regime = getattr(state.get("dossier"), "regime_id", None)
+        if (
+            regime_id in (None, "general")
+            and given == "unknown"
+            and not state.get("explicit_regime_set")
+            and dossier_regime
+        ):
+            regime_id = dossier_regime
         if (
             regime_id == "general"
             and not nationality_code
@@ -1542,13 +1555,39 @@ def build_graph(deps: Deps) -> Any:
                 judged = deps.entailment_gate.check(state["question"], checked.kept, citable)
                 bad = {id(v.sentence): v for v in judged.verdicts if v.verdict == "unsupported"}
                 if bad:
-                    kept = [s for s in checked.kept if id(s) not in bad]
+                    # Never strand a governing citation: when an unsupported sentence is the
+                    # last kept carrier of a treaty/statute chunk or of a regime-pack chunk,
+                    # the sentence stays (with its citation) instead of being dropped —
+                    # dropping it would silently lose the governing/expected source from the
+                    # answer (seen on v2_027 treaty art. 11 and v3_006 F2651).
+                    survivors = [s for s in checked.kept if id(s) not in bad]
+                    carried: dict[str, int] = {}
+                    for s in survivors:
+                        for cid in s.chunk_ids:
+                            carried[cid] = carried.get(cid, 0) + 1
+                    by_chunk = {c.id: c for c in state["search"].chunks}
+                    pack_ids = set(state.get("regime_pack_chunk_ids") or [])
+                    protected: set[int] = set()
+                    for s in checked.kept:
+                        if id(s) not in bad:
+                            continue
+                        if any(
+                            carried.get(cid, 0) == 0
+                            and cid in by_chunk
+                            and (
+                                by_chunk[cid].source_type in ("treaty", "law") or cid in pack_ids
+                            )
+                            for cid in s.chunk_ids
+                        ):
+                            protected.add(id(s))
+                    drop = {k for k in bad if k not in protected}
+                    kept = [s for s in checked.kept if id(s) not in drop]
                     dropped = [
                         *checked.dropped,
                         *[
                             DroppedSentence(s, "unsupported", bad[id(s)].reason)
                             for s in checked.kept
-                            if id(s) in bad
+                            if id(s) in drop
                         ],
                     ]
                     checked = CheckedAnswer(kept, dropped)

@@ -224,32 +224,42 @@ class TwoTierEntailmentGate:
                 prompt_version=GATE_PROMPT_VERSION,
             )
         probs = self._fast_probabilities(question, claims, sources)
-        verdicts: list[SentenceVerdict] = []
-        model = "two-tier"
         low, high = self.config.uncertain_low, self.config.uncertain_high
+        model = "two-tier"
+        verdicts: list[SentenceVerdict | None] = [None] * len(claims)
+        # Mid-band (or fast-tier-unavailable) sentences escalate to the judge in ONE
+        # batched call instead of one sequential call per sentence — the dominant latency
+        # cost of the gate on answers with many claim sentences.
+        mid = [
+            i
+            for i, sentence in enumerate(claims)
+            if (p := probs[i] if probs is not None else None) is None
+            or low < p < high
+        ]
+        if mid and self.judge is not None:
+            judged = self.judge.judge(question, [claims[i] for i in mid], sources)
+            model = f"two-tier+judge:{judged.model}"
+            for i, v in zip(mid, judged.verdicts, strict=True):
+                p = probs[i] if probs is not None else None
+                verdicts[i] = SentenceVerdict(
+                    claims[i],
+                    v.verdict,
+                    f"escalated p={p:.3f}: {v.reason}" if p is not None else v.reason,
+                )
+        elif mid:
+            for i in mid:
+                verdicts[i] = SentenceVerdict(claims[i], "unjudged", "no fast tier and no judge")
         for i, sentence in enumerate(claims):
             p = probs[i] if probs is not None else None
+            if verdicts[i] is not None:
+                continue
             if p is not None and p <= low:
-                verdicts.append(
-                    SentenceVerdict(sentence, "unsupported", f"system1 p={p:.3f} <= {low}")
-                )
+                verdicts[i] = SentenceVerdict(sentence, "unsupported", f"system1 p={p:.3f} <= {low}")
             elif p is not None and p >= high:
-                verdicts.append(
-                    SentenceVerdict(sentence, "supported", f"system1 p={p:.3f} >= {high}")
-                )
-            elif self.judge is not None:
-                judged = self.judge.judge(question, [sentence], sources)
-                v = judged.verdicts[0]
-                verdicts.append(
-                    SentenceVerdict(
-                        sentence,
-                        v.verdict,
-                        f"escalated p={p:.3f}: {v.reason}" if p is not None else v.reason,
-                    )
-                )
-                model = f"two-tier+judge:{judged.model}"
-            else:
-                verdicts.append(SentenceVerdict(sentence, "unjudged", "no fast tier and no judge"))
+                verdicts[i] = SentenceVerdict(sentence, "supported", f"system1 p={p:.3f} >= {high}")
+            else:  # pragma: no cover - defensive
+                verdicts[i] = SentenceVerdict(sentence, "unjudged", "no fast tier and no judge")
+        verdicts = cast(list[SentenceVerdict], verdicts)
         # Re-align with the original sentence list (non-claims are unjudged).
         by_id = {id(v.sentence): v for v in verdicts}
         full = [by_id.get(id(s)) or SentenceVerdict(s, "unjudged") for s in sentences]

@@ -34,6 +34,9 @@ from app.tracing import Tracing
 from ingestion.manifest import JourneyStage
 from rag.answer import ANSWER_MODEL
 
+_UNSET: Any = object()
+"""Sentinel for `make_agent` overrides: distinct from None, which disables the component."""
+
 log = logging.getLogger(__name__)
 router = APIRouter()
 
@@ -292,6 +295,9 @@ def make_agent(
     engine: Engine | None = None,
     answerer: Any = None,
     enabled_topics: Collection[str] | None = None,
+    entailment_judge: Any = None,
+    embedder: Any = _UNSET,
+    extractor: Any = _UNSET,
 ) -> Agent:
     """The agent graph wired to the database, Mistral and (optionally) Langfuse. `rules`: rows
     of the rules table the agent may use (`all` includes unverified rows, for evals). `engine`:
@@ -326,7 +332,8 @@ def make_agent(
         raise RuntimeError("MISTRAL_API_KEY is not set")
     key = settings.mistral_api_key.get_secret_value()
     engine = engine or make_engine(settings.database_url)
-    embedder = TracedEmbedder(MistralEmbedder(key), tracing.tracer)
+    if embedder is _UNSET:
+        embedder = TracedEmbedder(MistralEmbedder(key), tracing.tracer)
     retriever = HybridRetriever(engine, embedder)
     tool = None if rules == "none" else RulesTool(engine, include_unverified=rules == "all")
     office_tool = LocalOfficeTool(AnnuaireClient(), cache=PostgresOfficeCache(engine))
@@ -344,7 +351,8 @@ def make_agent(
 
         pack_source = PostgresRegimePackSource(engine)
     # Two-tier entailment gate (opt-in via TWO_TIER_ENTAILMENT_ENABLED): fast System 1 Noul
-    # per claim sentence, mid-band probabilities escalate to the mistral-large-4-0 judge.
+    # per claim sentence, mid-band probabilities escalate to the LLM judge (mistral-large-4-0
+    # by default; `entailment_judge` overrides it, e.g. DeepSeekJudge for DeepSeek-only evals).
     entailment_gate = None
     if settings.two_tier_entailment_enabled:
         from rag.entailment import EntailmentConfig, TwoTierEntailmentGate
@@ -356,7 +364,7 @@ def make_agent(
                 uncertain_low=settings.entailment_uncertain_low,
                 uncertain_high=settings.entailment_uncertain_high,
             ),
-            judge=MistralJudge(key),
+            judge=entailment_judge if entailment_judge is not None else MistralJudge(key),
         )
     graph = build_graph(
         Deps(
@@ -377,7 +385,11 @@ def make_agent(
             ),
             employer_tool=EmployerLookupTool(cache=tool_cache),
             tension_tool=JobTensionTool(store=PostgresTensionStore(engine), cache=tool_cache),
-            extractor=MistralIntentExtractor(key, model=settings.extractor_model),
+            extractor=(
+                MistralIntentExtractor(key, model=settings.extractor_model)
+                if extractor is _UNSET
+                else extractor
+            ),
             location_searcher=get_location_searcher(),
             fallback_answerer=fallback_answerer,
         )

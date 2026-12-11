@@ -440,8 +440,21 @@ def apply_judge_verdicts(
     return report
 
 
+class _LexicalOnlyEmbedder:
+    """`Embedder` that never calls an API: raises so `HybridRetriever` degrades to
+    lexical-only retrieval (D-033 path) — used for DeepSeek-only eval runs where the
+    Mistral embeddings endpoint must not be called."""
+
+    model = "lexical-only"
+
+    def embed(self, texts: Any) -> Any:
+        from rag.embeddings import EmbeddingError
+
+        raise EmbeddingError("lexical-only eval run: embedding provider disabled")
+
+
 def main(argv: list[str] | None = None) -> int:
-    from app.ask import make_agent
+    from app.ask import _UNSET, make_agent
     from app.config import get_settings
     from app.tracing import OFF, build_tracing
     from rag.answer import (
@@ -584,6 +597,19 @@ def main(argv: list[str] | None = None) -> int:
             model=answer_model,
             reasoning_effort=args.reasoning_effort,
         )
+    # DeepSeek-only runs (Mistral credits exhausted): the in-graph two-tier entailment
+    # gate must escalate to a DeepSeek judge, the query embedder must not call the Mistral
+    # embeddings endpoint (lexical-only retrieval), and the Mistral intent extractor is
+    # disabled (deterministic fallbacks take over) — no Mistral API call is made at all.
+    gate_judge: Any = None
+    eval_embedder: Any = _UNSET
+    eval_extractor: Any = _UNSET
+    if args.provider == "deepseek":
+        if settings.deepseek_api_key is None:
+            raise SystemExit("DEEPSEEK_API_KEY is not set")
+        gate_judge = faithfulness.DeepSeekJudge(settings.deepseek_api_key.get_secret_value())
+        eval_embedder = _LexicalOnlyEmbedder()
+        eval_extractor = None
     agent = make_agent(
         args.rules,
         tracing,
@@ -594,6 +620,9 @@ def main(argv: list[str] | None = None) -> int:
             if args.enabled_topics
             else None
         ),
+        entailment_judge=gate_judge,
+        embedder=eval_embedder,
+        extractor=eval_extractor,
     )
     judge: Any = None
     if args.judge:

@@ -260,6 +260,45 @@ def test_regime_pack_merged_on_algerian_work_query() -> None:
     assert F2215.id in answerer.seen_chunks[-1]
 
 
+def test_dossier_regime_drives_pack_on_status_change_followup() -> None:
+    """A follow-up that names no nationality ("changer de statut vers salarié") must
+    still use the regime persisted in the dossier: the algerian_1968 WORK pack
+    (agreement article 7 included) is merged, so common-law Service-Public student
+    rules and the métiers-en-tension list do not misapply to an Algerian national."""
+    pack = [ARTICLE_7, F2733, F2215, R5221_20, ARRETE_3]
+    source = _FakePackSource(pack)
+    graph = build_graph(Deps(_FakeRetriever([GENERAL_SHEET]), _FakeAnswerer(), pack_source=source))
+    state = graph.invoke(
+        {
+            "question": "Et si je veux changer de statut vers salarié ?",
+            "on": ON,
+            "dossier": {"regime_id": "algerian_1968", "journey_stage": "job_offer"},
+        }
+    )
+    assert state["regime_id"] == "algerian_1968"
+    assert state["nationality"] == "algerian"
+    assert ("algerian_1968", "work") in source.calls
+    assert ARTICLE_7.id in state["regime_pack_chunk_ids"]
+    assert set(state["regime_pack_chunk_ids"]) == {c.id for c in pack}
+
+
+def test_explicit_nationality_beats_dossier_regime_on_followup() -> None:
+    """An explicit nationality in the request wins over a stale dossier regime: the
+    dossier fallback must not resurrect algerian_1968 for a CESEDA "other" caller."""
+    source = _FakePackSource([ARTICLE_7])
+    graph = build_graph(Deps(_FakeRetriever([GENERAL_SHEET]), _FakeAnswerer(), pack_source=source))
+    state = graph.invoke(
+        {
+            "question": "Et si je veux changer de statut vers salarié ?",
+            "on": ON,
+            "nationality": "other",
+            "dossier": {"regime_id": "algerian_1968", "journey_stage": "job_offer"},
+        }
+    )
+    assert state["regime_id"] == "general"
+    assert all(call[0] != "algerian_1968" for call in source.calls)
+
+
 def test_general_regime_gets_core_pack_and_no_pack_without_source() -> None:
     pack_chunk = _chunk("fact_sheet:F2208:0", "Carte de résident fictive.", "fact_sheet")
     source = _FakePackSource([pack_chunk])
