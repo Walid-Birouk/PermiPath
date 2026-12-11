@@ -77,6 +77,12 @@ ignore_missing_imports = true
 module = ["sentence_transformers.*"]
 ignore_missing_imports = true
 
+# One-off read-only probe/diagnostic scripts under `evals/bench/` are not held to the
+# strict settings (untyped defs, provider SDKs without stubs); `evals/` itself stays strict.
+[[tool.mypy.overrides]]
+module = ["evals.bench.*"]
+ignore_errors = true
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 # The evaluation harness (`evals/`) lives at the repository root (D-001).

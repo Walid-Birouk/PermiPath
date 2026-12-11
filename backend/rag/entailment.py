@@ -260,8 +260,8 @@ class TwoTierEntailmentGate:
                 verdicts[i] = SentenceVerdict(sentence, "supported", f"system1 p={p:.3f} >= {high}")
             else:  # pragma: no cover - defensive
                 verdicts[i] = SentenceVerdict(sentence, "unjudged", "no fast tier and no judge")
-        verdicts = cast(list[SentenceVerdict], verdicts)
+        resolved = cast("list[SentenceVerdict]", verdicts)
         # Re-align with the original sentence list (non-claims are unjudged).
-        by_id = {id(v.sentence): v for v in verdicts}
+        by_id = {id(v.sentence): v for v in resolved}
         full = [by_id.get(id(s)) or SentenceVerdict(s, "unjudged") for s in sentences]
         return JudgedAnswer(full, model=model, prompt_version=GATE_PROMPT_VERSION)
