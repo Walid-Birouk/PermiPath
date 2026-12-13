@@ -191,6 +191,45 @@ def test_quota_endpoint_resolves_the_account_tier_from_the_bearer_token(
     assert reader.seen == [("unknown", "auth-user-42")]
 
 
+def test_legacy_single_turn_request_answers_and_carries_turn_state(client: TestClient) -> None:
+    """Evals/single-turn compatibility: a request with NO `state`/`ui_edits` (just the legacy
+    flat fields) still produces an answer, and the response carries the new Phase-3 turn
+    state (`state` ConversationState JSON, `derived`) plus the legacy `dossier` projection,
+    so a client can start a multi-turn conversation from any single-turn answer."""
+    response = client.post(
+        "/ask", json={"question": QUESTION, "nationality": "moroccan", "stage": "renewing"}
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["kind"] == "answer"
+    assert body["state"] is not None
+    assert body["state"]["profile"]["nationality_iso"] == "MA"
+    assert body["state"]["frame"]["stage"] == "renewing"
+    assert body["derived"] is not None
+    assert body["derived"]["profile_regime_id"] == "moroccan_1987"
+    assert body["derived"]["nationality_label"] == "moroccan"
+    # Legacy dossier projection stays populated for backward compatibility.
+    assert body["dossier"]["nationality"] == "moroccan"
+    assert body["dossier"]["regime_id"] == "moroccan_1987"
+
+
+def test_multi_turn_state_round_trip_through_ask(client: TestClient) -> None:
+    """The `state` returned by one /ask call can be sent back as `AskRequest.state` on the
+    next call: the follow-up is reduced against it (no nationality re-asked, regime kept)."""
+    first = client.post("/ask", json={"question": QUESTION, "nationality": "moroccan"}).json()
+    followup = client.post(
+        "/ask",
+        json={
+            "question": "Et quels sont les délais pour cette démarche ?",
+            "state": first["state"],
+        },
+    ).json()
+    assert followup["kind"] == "answer"
+    assert followup["state"]["profile"]["nationality_iso"] == "MA"
+    assert followup["derived"]["profile_regime_id"] == "moroccan_1987"
+    assert "nationality" not in followup["missing_context"]
+
+
 def test_explicit_permit_type_is_accepted_and_wins_over_extraction(client: TestClient) -> None:
     """A vague renewal with the permit type set must NOT take the orientation branch (the
     explicit request field always wins), so the answer path runs and no context is requested."""

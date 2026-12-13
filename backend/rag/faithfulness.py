@@ -6,10 +6,14 @@ its figures appear in them. It cannot tell whether a figure is attached to the r
 source contradicts. The judge reads each sentence with the text of the sources it cites and
 returns `supported` or `unsupported`, with a reason.
 
-The model is behind `Judge`, so callers are tested with a fake. `MistralJudge` uses
-`ChatMistralAI.with_structured_output` (`json_schema`) with the pinned model
-`mistral-large-4-0` (Mistral Large 4, GA; docs.mistral.ai/models/mistral-large-4-0, read
-2026-11-28): a different, larger model than the answer model, to limit self-preference.
+The model is behind `Judge`, so callers are tested with a fake. The DEFAULT judge is
+`DeepSeekJudge` on the direct DeepSeek API, model `deepseek-flash` (DeepSeek-V4.1-Flash),
+thinking mode explicitly disabled (`"thinking": {"type": "disabled"}`) and a
+tight `max_tokens` — selected by `rag.entailment.default_judge()` whenever `DEEPSEEK_API_KEY`
+is set. `MistralJudge` (`mistral-large-4-0`, Mistral Large 4, GA; docs.mistral.ai/models/
+mistral-large-4-0, read 2026-11-28 — a different, larger model than the answer model, to
+limit self-preference) remains available as an opt-in/injected judge for tests and evals;
+Mistral is for embeddings only and is never the default judge when a DeepSeek key is set.
 """
 
 import hashlib
@@ -33,7 +37,13 @@ PROMPT_VERSION = "faithfulness.v1"
 """Prompt history: v1 first version (2026-11-28)."""
 PROMPT_PATH = Path(__file__).parent / "prompts" / f"{PROMPT_VERSION}.md"
 JUDGE_MODEL = "mistral-large-4-0"
+"""Opt-in Mistral judge model (tests/evals injection only — never the default judge)."""
 DEEPSEEK_JUDGE_MODEL = DEEPSEEK_MODEL
+"""Default judge model: `deepseek-flash` (DeepSeek-V4.1-Flash) on the direct API."""
+DEEPSEEK_JUDGE_MAX_TOKENS = 512
+"""Tight output cap for the verdicts JSON on the default DeepSeek judge."""
+_THINKING_DISABLED: dict[str, Any] = {"type": "disabled"}
+"""Top-level `thinking` payload sent on DeepSeek direct-API calls: thinking mode disabled."""
 JUDGE_TEMPERATURE = 0.0
 JUDGE_TIMEOUT_S = 90.0
 JUDGE_MAX_RETRIES = 2
@@ -214,10 +224,11 @@ class MistralJudge:
 
 
 class DeepSeekJudge:
-    """Offline evaluation-only cross-family faithfulness judge over `httpx2` (D-026, D-029).
-
-    Never used on production user traffic (GDPR / EU-hosting rule).
-    """
+    """Default LLM judge over the DeepSeek direct API (`httpx2`), model `deepseek-flash`
+    (DeepSeek-V4.1-Flash) by default: temperature 0, `response_format` json_object, tight
+    `max_tokens` (512), and thinking mode EXPLICITLY disabled via
+    `"thinking": {"type": "disabled"}`. Selected by
+    `rag.entailment.default_judge()` whenever `DEEPSEEK_API_KEY` is set."""
 
     def __init__(
         self,
@@ -225,6 +236,7 @@ class DeepSeekJudge:
         model: str = DEEPSEEK_JUDGE_MODEL,
         temperature: float = JUDGE_TEMPERATURE,
         base_url: str = DEEPSEEK_BASE_URL,
+        max_tokens: int = DEEPSEEK_JUDGE_MAX_TOKENS,
         client: Any = None,
         max_retries: int = JUDGE_MAX_RETRIES,
         timeout_s: float = JUDGE_TIMEOUT_S,
@@ -236,6 +248,7 @@ class DeepSeekJudge:
         self.provider = "deepseek"
         self.model = model
         self.temperature = temperature
+        self.max_tokens = max_tokens
         self.reasoning_effort: ReasoningEffort | None = None
         self._max_retries = max_retries
         self._sleep = sleep
@@ -256,7 +269,9 @@ class DeepSeekJudge:
             {
                 "model": self.model,
                 "temperature": self.temperature,
+                "max_tokens": self.max_tokens,
                 "response_format": {"type": "json_object"},
+                "thinking": _THINKING_DISABLED,
                 "messages": [
                     {"role": "system", "content": _JSON_SYSTEM},
                     {"role": "user", "content": render_prompt(question, sentences, sources)},

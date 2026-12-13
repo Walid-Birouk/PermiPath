@@ -180,10 +180,12 @@ def test_deepseek_judge_parses_verdicts_and_retries_429() -> None:
     import httpx2
 
     calls = 0
+    payloads: list[dict[str, Any]] = []
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         nonlocal calls
         calls += 1
+        payloads.append(json.loads(request.content.decode("utf-8")))
         if calls == 1:
             return httpx2.Response(429, headers={"Retry-After": "0"})
         payload = {
@@ -218,6 +220,14 @@ def test_deepseek_judge_parses_verdicts_and_retries_429() -> None:
     assert (result.prompt_tokens, result.completion_tokens) == (90, 25)
     assert judge.judge("Q?", [], SOURCES).verdicts == []
     assert calls == 2
+    # The default DeepSeek judge disables thinking explicitly and caps output tokens.
+    final_payload = payloads[-1]
+    assert final_payload["model"] == "deepseek-flash"
+    assert final_payload["temperature"] == 0
+    assert final_payload["max_tokens"] == 512
+    assert final_payload["response_format"] == {"type": "json_object"}
+    assert final_payload["thinking"] == {"type": "disabled"}
+    assert "extra_body" not in final_payload
 
 
 def test_deepseek_judge_marks_unjudged_on_invalid_json() -> None:

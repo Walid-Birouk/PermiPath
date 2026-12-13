@@ -10,7 +10,6 @@ import {
   COPY,
   formatRetryAfter,
   JourneyStage,
-  isTreatyNationality,
   Lang,
   LocalOffice,
   ModelId,
@@ -27,7 +26,16 @@ import { AuthModal, AuthMode } from "./auth-modal";
 import { ContextPatch, ThreadTurn, TurnCard } from "./turn-card";
 import { DossierStrip } from "./dossier-strip";
 import { BrandMark } from "../components/brand-mark";
-import { mergeDossier, withDossier, type Dossier } from "../lib/dossier";
+import {
+  applyUiEditsPreview,
+  emptyState,
+  stateFromLegacyDossier,
+  stateFromLegacyThread,
+  type ConversationState,
+  type DerivedProfile,
+  type Dossier,
+  type NationalityLabel,
+} from "../lib/dossier";
 import {
   ArrowUpIcon,
   BriefcaseIcon,
@@ -63,7 +71,11 @@ interface ModelsCatalog {
   models: { id: ModelId }[];
 }
 
-const STORAGE_KEY = "permipath:session:v1";
+// Phase 4: the session now persists the single-source-of-truth `state`/`derived`
+// per thread. v1 sessions (flat nationality/stage/permitType/location + legacy
+// dossier) are migrated on read and re-saved under v2.
+const STORAGE_KEY = "permipath:session:v2";
+const LEGACY_STORAGE_KEY = "permipath:session:v1";
 
 /** True when the Supabase project env vars are set and valid (build-time inlined
  * NEXT_PUBLIC_*): without them there is no account UI and every request stays anonymous.
@@ -77,25 +89,54 @@ interface PersistedSession {
   model: ModelId | null;
 }
 
+/** Loose shape of a persisted thread as written by either the v2 build (state/derived)
+ *  or the v1 build (flat context fields + legacy dossier). */
+interface PersistedThreadShape {
+  id: string;
+  title: string;
+  turns: ThreadTurn[];
+  // v2 shape:
+  state?: ConversationState;
+  derived?: DerivedProfile | null;
+  pendingUiEdits?: Record<string, unknown>;
+  // v1 shape (migrated away):
+  nationality?: Nationality;
+  stage?: JourneyStage | "";
+  permitType?: PermitType | "";
+  location?: CommuneOption | null;
+  dossier?: Dossier | null;
+}
+
+/** Map a persisted thread (v1 or v2) onto the Phase-4 thread shape. v1 threads are
+ *  migrated: flat context fields + legacy dossier fold into `state` via
+ *  `stateFromLegacyThread`; `derived` stays null until the next backend turn
+ *  recomputes it. */
+function migratePersistedThread(th: PersistedThreadShape): Thread {
+  return {
+    id: th.id,
+    title: th.title,
+    state: th.state ?? stateFromLegacyThread(th),
+    derived: th.derived ?? null,
+    pendingUiEdits: th.pendingUiEdits ?? {},
+    turns: th.turns.filter((t) => t && t.status !== "loading"),
+  };
+}
+
 function loadSession(): PersistedSession | null {
   if (typeof window === "undefined") return null;
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    // v2 first; fall back to a v1 session (migrated thread-by-thread below).
+    const raw =
+      window.localStorage.getItem(STORAGE_KEY) ?? window.localStorage.getItem(LEGACY_STORAGE_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as PersistedSession;
+    const parsed = JSON.parse(raw) as PersistedSession & { threads: PersistedThreadShape[] };
     if (!parsed || !Array.isArray(parsed.threads)) return null;
     // Turns still loading when the page closed can never finish: drop them.
     // A single malformed thread (e.g. saved by an older build) must not fail the
     // whole restore: drop that thread, keep the valid ones.
     parsed.threads = parsed.threads
       .filter((th) => th && Array.isArray(th.turns))
-      .map((th) => ({
-        ...th,
-        permitType: th.permitType ?? "",
-        // Sessions saved before the dossier existed simply start blank.
-        dossier: th.dossier ?? null,
-        turns: th.turns.filter((t) => t && t.status !== "loading"),
-      }));
+      .map(migratePersistedThread);
     // A session saved by an older or newer build may carry a model or lang this
     // build does not know: drop the model (null = the catalog default, resolved
     // once GET /api/models answers) and fall back to the default lang instead of
@@ -111,15 +152,41 @@ function loadSession(): PersistedSession | null {
 interface Thread {
   id: string;
   title: string;
-  nationality: Nationality;
-  stage: JourneyStage | "";
-  location: CommuneOption | null;
-  permitType: PermitType | "";
-  /** Persistent dossier round-tripped through `/ask` (`AskResponse.dossier`); sent back
-   *  on every turn so known facts survive follow-ups. Null until the backend extracts
-   *  something; cleared by the "Reset dossier" action for a new scenario. */
-  dossier: Dossier | null;
+  /** Single source of truth for the conversation context: the last `AskResponse.state`
+   *  (ConversationState JSON), sent back as `AskRequest.state` on every turn.
+   *  The duplicated flat fields (nationality/stage/permitType/location/dossier) are
+   *  gone — they live inside `state` now. */
+  state: ConversationState;
+  /** Server-computed derived profile (`AskResponse.derived`); display only. */
+  derived: DerivedProfile | null;
+  /** Explicit UI edits (sidebar selects, location picker, missing-context chips,
+   *  reset) not yet confirmed by a 200 response; sent as `ui_edits` on the next
+   *  turn and cleared when the response's `state` arrives. An explicit `null`
+   *  clears the field. */
+  pendingUiEdits: Record<string, unknown>;
   turns: ThreadTurn[];
+}
+
+/** Treaty nationality labels (bilateral agreements) — drives the green dot on a
+ *  thread row, derived from the server-computed `derived.nationality_label`. */
+const TREATY_LABELS: ReadonlySet<NationalityLabel> = new Set(["algerian", "tunisian", "moroccan"]);
+
+/** Map a state nationality ISO code back to the sidebar's Nationality select value. */
+function nationalityFromIso(iso: string | null | undefined): Nationality {
+  switch (iso) {
+    case "DZ":
+      return "algerian";
+    case "TN":
+      return "tunisian";
+    case "MA":
+      return "moroccan";
+    case null:
+    case undefined:
+    case "":
+      return "unknown";
+    default:
+      return "other";
+  }
 }
 
 /** Daily question quota. `used`/`remaining` are null until the first /ask
@@ -178,10 +245,15 @@ export function AskClient({ statusSlot }: AskClientProps) {
   const [threads, setThreads] = useState<Thread[]>([]);
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   const [question, setQuestion] = useState("");
-  const [nationality, setNationality] = useState<Nationality>("unknown");
-  const [stage, setStage] = useState<JourneyStage | "">("");
+  // Pending explicit UI edits for the composer context (sidebar selects, location
+  // picker, missing-context chips, reset). Written to the active thread's
+  // `pendingUiEdits` too, sent as `ui_edits` on the next turn, cleared on 200.
+  // An explicit `null` value clears the corresponding state field.
+  const [pendingUiEdits, setPendingUiEdits] = useState<Record<string, unknown>>({});
+  // Display value of the sidebar location picker only (the wire value is
+  // `commune_code` inside pendingUiEdits / thread.state); rebuilt from
+  // state+derived when switching threads.
   const [location, setLocation] = useState<CommuneOption | null>(null);
-  const [permitType, setPermitType] = useState<PermitType | "">("");
   // null = the backend default, resolved from GET /api/models on mount; an explicit
   // choice (switcher or restored session) is kept only while the catalog knows it.
   const [model, setModel] = useState<ModelId | null>(null);
@@ -213,14 +285,21 @@ export function AskClient({ statusSlot }: AskClientProps) {
   const activeTurnCount = activeThread?.turns.length ?? 0;
   const isBusy = activeThread?.turns.some((turn) => turn.status === "loading") ?? false;
   const trimmedLength = question.trim().length;
+  // Optimistic view of the context the next turn will run with: last confirmed
+  // `state` plus the pending `ui_edits` (sidebar controls render from this).
+  const previewState = applyUiEditsPreview(activeThread?.state ?? emptyState(), pendingUiEdits);
   // Context filters differing from their default — surfaced as a count badge on
   // the collapsed CONTEXTE accordion so active filters stay discoverable.
   const activeContextCount = [
-    nationality !== "unknown",
-    permitType !== "",
-    stage !== "",
-    location !== null,
+    previewState.profile.nationality_iso != null && previewState.profile.nationality_iso !== "",
+    previewState.profile.current_permit != null && previewState.profile.current_permit !== "",
+    previewState.frame?.stage != null && previewState.frame?.stage !== "",
+    previewState.profile.commune_code != null && previewState.profile.commune_code !== "",
   ].filter(Boolean).length;
+  // Sidebar select values, read from the preview state.
+  const uiNationality = nationalityFromIso(previewState.profile.nationality_iso);
+  const uiStage = (previewState.frame?.stage ?? "") as JourneyStage | "";
+  const uiPermitType = (previewState.profile.current_permit ?? "") as PermitType | "";
   // What the switcher shows and highlights: an explicit choice, else the catalog
   // default, else the first fallback id (brief pre-catalog placeholder).
   const selectedModel: ModelId = model ?? defaultModel ?? MODELS[0];
@@ -232,7 +311,8 @@ export function AskClient({ statusSlot }: AskClientProps) {
         setActiveThreadId(null);
         setQuestion("");
         setInputError(null);
-        setStage("");
+        setPendingUiEdits({});
+        setLocation(null);
         setSidebarOpen(false);
         window.setTimeout(() => {
           textareaRef.current?.focus();
@@ -416,15 +496,30 @@ export function AskClient({ statusSlot }: AskClientProps) {
     el.style.height = `${Math.min(el.scrollHeight, 168)}px`;
   }
 
+  /** Merge UI edits into the composer's pending edits AND the active thread's
+   *  `pendingUiEdits` (so the dossier strip previews them immediately). A `null`
+   *  value is kept — it is an explicit clear sent as `ui_edits` on the next turn. */
+  function setPendingEdits(edits: Record<string, unknown>) {
+    setPendingUiEdits((prev) => ({ ...prev, ...edits }));
+    if (activeThread) {
+      const threadId = activeThread.id;
+      setThreads((prev) =>
+        prev.map((th) =>
+          th.id === threadId ? { ...th, pendingUiEdits: { ...th.pendingUiEdits, ...edits } } : th,
+        ),
+      );
+    }
+  }
+
   function startNewThread() {
     setActiveThreadId(null);
     setQuestion("");
     setInputError(null);
-    // A fresh question starts from a blank slate: an old stage or a previously
-    // detected bilateral regime must not bleed in.
-    setNationality("unknown");
-    setStage("");
-    setPermitType("");
+    // A fresh question starts from a blank slate: pending edits and the location
+    // picker reset, so an old stage or a previously detected bilateral regime must
+    // not bleed in.
+    setPendingUiEdits({});
+    setLocation(null);
     setSidebarOpen(false);
     window.setTimeout(() => {
       textareaRef.current?.focus();
@@ -434,10 +529,19 @@ export function AskClient({ statusSlot }: AskClientProps) {
 
   function selectThread(thread: Thread) {
     setActiveThreadId(thread.id);
-    setNationality(thread.nationality);
-    setStage(thread.stage);
-    setLocation(thread.location);
-    setPermitType(thread.permitType);
+    setPendingUiEdits({ ...thread.pendingUiEdits });
+    // Rebuild the location picker display from the thread's state + derived geo.
+    const code = thread.state.profile.commune_code ?? null;
+    setLocation(
+      code
+        ? {
+            code,
+            name: thread.derived?.commune_name ?? code,
+            department: thread.derived?.department_code ?? "",
+            postal_codes: [],
+          }
+        : null,
+    );
     setInputError(null);
     setSidebarOpen(false);
   }
@@ -451,13 +555,10 @@ export function AskClient({ statusSlot }: AskClientProps) {
 
   async function runTurn(
     rawQuestion: string,
-    nat: Nationality,
-    stg: JourneyStage | "",
-    permit: PermitType | "",
     currentLang: Lang,
     targetThreadId: string | null,
+    uiEdits: Record<string, unknown>,
     replaceTurnId?: string,
-    loc: CommuneOption | null = location,
   ) {
     const cleaned = rawQuestion.trim();
     const copy = COPY[currentLang];
@@ -474,9 +575,12 @@ export function AskClient({ statusSlot }: AskClientProps) {
       ? threads.find((th) => th.id === targetThreadId)
       : undefined;
 
-    // The conversation's persistent dossier: sent with every turn (follow-ups
-    // included) so the backend can merge it into this turn's facts.
-    const threadDossier = existingThread?.dossier ?? null;
+    // The conversation's authoritative state: sent with every turn (follow-ups
+    // included) as `state` so the backend reduces this turn against the prior
+    // profile + topic frame. `ui_edits` carries this turn's explicit UI edits.
+    const threadState = existingThread?.state ?? emptyState();
+    // Optimistic context of this turn (state + edits) for the turn's display chips.
+    const turnPreview = applyUiEditsPreview(threadState, uiEdits);
 
     const priorTurns = existingThread
       ? existingThread.turns.filter(
@@ -496,12 +600,13 @@ export function AskClient({ statusSlot }: AskClientProps) {
     const pendingTurn: ThreadTurn = {
       id: turnId,
       question: cleaned,
-      nationality: nat,
-      stage: stg,
-      location: loc,
-      permitType: permit,
+      nationality: nationalityFromIso(turnPreview.profile.nationality_iso),
+      stage: (turnPreview.frame?.stage ?? "") as JourneyStage | "",
+      location,
+      permitType: (turnPreview.profile.current_permit ?? "") as PermitType | "",
       lang: currentLang,
       status: "loading",
+      uiEdits: { ...uiEdits },
     };
 
     if (existingThread) {
@@ -513,10 +618,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
             : [...th.turns, pendingTurn];
           return {
             ...th,
-            nationality: nat,
-            stage: stg,
-            location: loc,
-            permitType: permit,
+            pendingUiEdits: { ...uiEdits },
             turns: nextTurns,
           };
         }),
@@ -525,11 +627,9 @@ export function AskClient({ statusSlot }: AskClientProps) {
       const newThread: Thread = {
         id: threadId,
         title: cleaned.length > 56 ? `${cleaned.slice(0, 56)}…` : cleaned,
-        nationality: nat,
-        stage: stg,
-        location: loc,
-        permitType: permit,
-        dossier: null,
+        state: emptyState(),
+        derived: null,
+        pendingUiEdits: { ...uiEdits },
         turns: [pendingTurn],
       };
       setThreads((prev) => [newThread, ...prev]);
@@ -565,24 +665,18 @@ export function AskClient({ statusSlot }: AskClientProps) {
           // the access token as a Bearer header itself — signed-in users get the higher
           // account daily limit without the client handling any token.
         },
-        body: JSON.stringify(
-          withDossier(
-            {
-              question: cleaned,
-              fallback_lang: currentLang,
-              nationality: nat,
-              ...(NATIONALITY_ISO[nat] ? { nationality_code: NATIONALITY_ISO[nat] } : {}),
-              ...(permit ? { permit_type: permit } : {}),
-              // Omit the model when it equals the backend default (or is unresolved) so
-              // the backend's own default applies, including after a backend-side change.
-              ...(model && model !== defaultModel ? { model } : {}),
-              ...(loc ? { commune_code: loc.code } : {}),
-              ...(stg ? { stage: stg } : {}),
-              ...(history.length > 0 ? { history } : {}),
-            },
-            threadDossier,
-          ),
-        ),
+        body: JSON.stringify({
+          question: cleaned,
+          fallback_lang: currentLang,
+          // Omit the model when it equals the backend default (or is unresolved) so
+          // the backend's own default applies, including after a backend-side change.
+          ...(model && model !== defaultModel ? { model } : {}),
+          ...(history.length > 0 ? { history } : {}),
+          // Single source of truth: the previous turn's `state` plus this turn's
+          // explicit `ui_edits` (flat legacy fields are no longer sent).
+          state: threadState,
+          ...(Object.keys(uiEdits).length > 0 ? { ui_edits: uiEdits } : {}),
+        }),
       });
 
       if (response.status === 429) {
@@ -650,33 +744,28 @@ export function AskClient({ statusSlot }: AskClientProps) {
       if (data.lang_detected !== false && data.lang !== lang) {
         setLang(data.lang);
       }
-      // If the backend detected bilateral agreement governance, keep that context on the thread
-      const regimeToNationality: Partial<Record<string, Nationality>> = {
-        algerian_1968: "algerian",
-        tunisian_1988: "tunisian",
-        moroccan_1987: "moroccan",
-      };
-      const detectedNat =
-        (data.regime_id ? regimeToNationality[data.regime_id] : undefined) ??
-        (data.governing === "agreement" ? "algerian" : undefined);
-      if (detectedNat && nat === "unknown") {
-        setNationality(detectedNat);
-        setThreads((prev) =>
-          prev.map((th) => (th.id === threadId ? { ...th, nationality: detectedNat } : th)),
-        );
-      }
-      // Round-trip the persistent dossier: fold the backend's merged `response.dossier`
-      // into the thread state. The merge keeps fields a partial follow-up omitted, and
-      // yields null when nothing is known (older backends omit the field entirely).
-      const nextDossier = mergeDossier(threadDossier, data.dossier ?? null);
+      // Atomically replace the thread's single-source-of-truth state with the
+      // backend's merged `response.state` / `response.derived`, and clear the pending
+      // UI edits (now confirmed server-side). Older backends that only return the
+      // legacy `dossier` are migrated into a state on the fly.
+      const nextState =
+        data.state ?? (data.dossier ? stateFromLegacyDossier(data.dossier) : threadState);
+      const nextDerived = data.derived ?? null;
       setThreads((prev) =>
-        prev.map((th) => (th.id === threadId ? { ...th, dossier: nextDossier } : th)),
+        prev.map((th) =>
+          th.id === threadId
+            ? { ...th, state: nextState, derived: nextDerived, pendingUiEdits: {} }
+            : th,
+        ),
       );
+      setPendingUiEdits({});
       updateTurn({
         status: "done",
         response: data,
         error: undefined,
-        ...(detectedNat && nat === "unknown" ? { nationality: detectedNat } : {}),
+        nationality: nationalityFromIso(nextState.profile.nationality_iso),
+        stage: (nextState.frame?.stage ?? "") as JourneyStage | "",
+        permitType: (nextState.profile.current_permit ?? "") as PermitType | "",
       });
     } catch {
       updateTurn({ status: "error", error: copy.errors.unreachable });
@@ -686,7 +775,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (isBusy) return;
-    void runTurn(question, nationality, stage, permitType, lang, activeThreadId);
+    void runTurn(question, lang, activeThreadId, pendingUiEdits);
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -696,7 +785,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
     if (event.key === "Enter" && !event.shiftKey && !isBusy) {
       event.preventDefault();
       if (trimmedLength >= 5) {
-        void runTurn(question, nationality, stage, permitType, lang, activeThreadId);
+        void runTurn(question, lang, activeThreadId, pendingUiEdits);
       } else {
         setInputError(t.errors.tooShort);
       }
@@ -704,44 +793,34 @@ export function AskClient({ statusSlot }: AskClientProps) {
   }
 
   function handlePickExample(example: StarterExample) {
-    const nextNat = example.nationality ?? "unknown";
-    const nextStage = example.stage ?? "";
-    setNationality(nextNat);
-    setStage(nextStage);
-    void runTurn(example.question, nextNat, nextStage, permitType, lang, null);
+    // The example's starter context becomes explicit `ui_edits` for the new thread.
+    const edits: Record<string, unknown> = {};
+    if (example.nationality && example.nationality !== "unknown") {
+      edits.nationality_iso = NATIONALITY_ISO[example.nationality] ?? null;
+    }
+    if (example.stage) edits.stage = example.stage;
+    setPendingUiEdits(edits);
+    void runTurn(example.question, lang, null, edits);
   }
 
   function handleFollowUp(followUpQuestion: string) {
     if (isBusy || !activeThread) return;
-    void runTurn(followUpQuestion, nationality, stage, permitType, lang, activeThread.id);
+    void runTurn(followUpQuestion, lang, activeThread.id, pendingUiEdits);
   }
 
   function handleRetry(turn: ThreadTurn) {
     if (isBusy || !activeThread) return;
-    void runTurn(
-      turn.question,
-      turn.nationality,
-      turn.stage,
-      turn.permitType ?? permitType,
-      turn.lang,
-      activeThread.id,
-      turn.id,
-      turn.location ?? location,
-    );
+    // Re-run with the same explicit UI edits the turn originally carried.
+    void runTurn(turn.question, turn.lang, activeThread.id, turn.uiEdits ?? {}, turn.id);
   }
 
   /** Structured context collection (backend `missing_context`): replaces the turn in place
-   *  by re-running the SAME question with the newly provided context — a clean re-run, not
-   *  an intake-question answer sent back as user text. */
+   *  by re-running the SAME question with the newly provided `ui_edits` — a clean re-run,
+   *  not an intake-question answer sent back as user text. */
   function handleRerunWithContext(turn: ThreadTurn, patch: ContextPatch) {
     if (isBusy || !activeThread) return;
-    const nat = patch.nationality;
-    const permit = patch.permitType;
-    const loc = patch.location;
-    setNationality(nat);
-    setPermitType(permit);
-    setLocation(loc);
-    void runTurn(turn.question, nat, turn.stage, permit, turn.lang, activeThread.id, turn.id, loc);
+    setPendingEdits(patch.uiEdits);
+    void runTurn(turn.question, turn.lang, activeThread.id, patch.uiEdits, turn.id);
   }
 
   /** Thumbs feedback on a turn's logged query (POST /feedback, optimistic — the first
@@ -781,22 +860,39 @@ export function AskClient({ statusSlot }: AskClientProps) {
     void createClient().auth.signOut();
   }
 
-  /** "Reset dossier": clears the active conversation's dossier so the next question
-   *  starts a new scenario (nothing is sent as `dossier` until the backend re-extracts). */
+  /** "Reset dossier": start a new scenario. Choice (documented per Phase 4): the
+   *  reset does NOT wipe `thread.state` locally — the backend response is the single
+   *  source of truth — it writes an explicit `null` for every profile/frame field
+   *  into `pendingUiEdits`. The next `/ask` turn clears them server-side, and the
+   *  dossier strip hides the pills immediately through the optimistic preview. */
   function handleResetDossier() {
     if (!activeThread) return;
-    setThreads((prev) =>
-      prev.map((th) => (th.id === activeThread.id ? { ...th, dossier: null } : th)),
-    );
+    const resetEdits: Record<string, unknown> = {
+      nationality_iso: null,
+      commune_code: null,
+      current_permit: null,
+      salary_gross: null,
+      salary_period: null,
+      salary_cadre: null,
+      occupation: null,
+      rome_code: null,
+      employer_query: null,
+      domain: null,
+      subject_permit: null,
+      stage: null,
+      intent_topic: null,
+      topic_summary_fr: null,
+    };
+    setPendingEdits(resetEdits);
+    setLocation(null);
   }
 
   async function handleLocationChange(commune: CommuneOption | null, targetTurnId?: string) {
     setLocation(commune);
+    // The wire value is the commune code in the pending ui_edits (null clears).
+    setPendingEdits({ commune_code: commune?.code ?? null });
     if (!activeThread) return;
     const threadId = activeThread.id;
-    setThreads((prev) =>
-      prev.map((th) => (th.id === threadId ? { ...th, location: commune } : th)),
-    );
     if (!commune) return;
 
     const targetTurn =
@@ -1019,7 +1115,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
                   {t.nationalityLabel}
                 </span>
                 <Select
-                  value={nationality}
+                  value={uiNationality}
                   size="sm"
                   className="w-full"
                   ariaLabel={t.nationalityLabel}
@@ -1028,16 +1124,10 @@ export function AskClient({ statusSlot }: AskClientProps) {
                     label: t.nationalityOptions[nat],
                   }))}
                   onChange={(next) => {
-                    setNationality(next as Nationality);
-                    if (activeThread) {
-                      setThreads((prev) =>
-                        prev.map((th) =>
-                          th.id === activeThread.id
-                            ? { ...th, nationality: next as Nationality }
-                            : th,
-                        ),
-                      );
-                    }
+                    const nat = next as Nationality;
+                    // "unknown"/"other" carry no ISO code: clearing the ISO lets the
+                    // backend re-derive the nationality label.
+                    setPendingEdits({ nationality_iso: NATIONALITY_ISO[nat] ?? null });
                   }}
                 />
               </div>
@@ -1048,7 +1138,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
                   {t.permitTypeLabel}
                 </span>
                 <Select
-                  value={permitType}
+                  value={uiPermitType}
                   size="sm"
                   className="w-full"
                   ariaLabel={t.permitTypeLabel}
@@ -1067,16 +1157,8 @@ export function AskClient({ statusSlot }: AskClientProps) {
                     ).map((p) => ({ value: p, label: t.permitTypeOptions[p] })),
                   ]}
                   onChange={(next) => {
-                    setPermitType(next as PermitType | "");
-                    if (activeThread) {
-                      setThreads((prev) =>
-                        prev.map((th) =>
-                          th.id === activeThread.id
-                            ? { ...th, permitType: next as PermitType | "" }
-                            : th,
-                        ),
-                      );
-                    }
+                    // Empty selection clears the field (explicit null in ui_edits).
+                    setPendingEdits({ current_permit: next || null });
                   }}
                 />
               </div>
@@ -1087,7 +1169,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
                   {t.stageLabel}
                 </span>
                 <Select
-                  value={stage}
+                  value={uiStage}
                   size="sm"
                   className="w-full"
                   ariaLabel={t.stageLabel}
@@ -1099,14 +1181,8 @@ export function AskClient({ statusSlot }: AskClientProps) {
                     })),
                   ]}
                   onChange={(next) => {
-                    setStage(next as JourneyStage | "");
-                    if (activeThread) {
-                      setThreads((prev) =>
-                        prev.map((th) =>
-                          th.id === activeThread.id ? { ...th, stage: next as JourneyStage | "" } : th,
-                        ),
-                      );
-                    }
+                    // The stage lives in the topic frame; empty clears it (null).
+                    setPendingEdits({ stage: next || null });
                   }}
                 />
               </div>
@@ -1170,7 +1246,10 @@ export function AskClient({ statusSlot }: AskClientProps) {
                     >
                       <span
                         className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                          isTreatyNationality(th.nationality)
+                          (th.derived?.nationality_label &&
+                            TREATY_LABELS.has(th.derived.nationality_label)) ||
+                          (th.state.profile.nationality_iso != null &&
+                            ["DZ", "TN", "MA"].includes(th.state.profile.nationality_iso))
                             ? "bg-emerald-500"
                             : isActive
                               ? "bg-[#1A56DB]"
@@ -1394,7 +1473,13 @@ export function AskClient({ statusSlot }: AskClientProps) {
           /* Active Multi-Turn Thread View */
           <>
             <main className="mx-auto flex w-full max-w-3xl min-h-0 flex-1 flex-col gap-8 overflow-y-auto px-4 pt-8 pb-6 sm:px-6">
-              <DossierStrip lang={lang} dossier={activeThread.dossier} onReset={handleResetDossier} />
+              <DossierStrip
+                lang={lang}
+                state={activeThread.state}
+                derived={activeThread.derived}
+                pendingUiEdits={activeThread.pendingUiEdits}
+                onReset={handleResetDossier}
+              />
               {activeThread.turns.map((turn, idx) => {
                 const currentKey = officeKey(turn.response?.local_office);
                 return (

@@ -16,6 +16,12 @@ A single calibrated `client.system_one(...)` call evaluates all routing question
 - `missing_field`         (Choice) — which single personal fact matters most when context is
                                      missing: `nationality`, `permit_type`, `salary_or_diploma`,
                                      `none`
+- `turn_relation`         (Choice) — how this turn relates to the conversation state:
+                                     `continue` | `pivot` | `correction`, compared against
+                                     the `active_topic` and `known_profile` state keys
+- `updates_profile`       (Noul)   — the question states/updates/clears a personal fact
+                                     (nationality, location, current permit, salary,
+                                     occupation, employer)
 
 `out_of_scope` is NOT asked here: `guardrails.scope.classify` remains the single source of
 truth for enabled topics and prompt injection. An `injection` Noul used to be requested in
@@ -104,6 +110,12 @@ the regex fallback — `topic` also drives `governing` for treaty regimes in
 `precedence.decide`, so a confident Jev topic keeps governing-source ranking correct even
 without the extractor (golden_v3 tuning on branch jev-golden-v3-tuning)."""
 
+JEV_FOLLOWUP_MIN_CONFIDENCE = 0.90
+"""Minimum Jev confidence on `subject_regime`, `stage` and `topic` required to skip the
+extractor LLM call on a follow-up turn already covered by the dossier (Priority 1): when Jev
+classified the turn confidently and the message carries no correction/new-entity signal, the
+dossier plus Jev already provide the core user facts, so the extract call is redundant."""
+
 # Post-retrieval reranker.
 RERANK_THRESHOLD = 1.2
 """Score threshold for `rerank_chunks`: chunks whose 4-level relevance `Score` (0..3) is
@@ -146,6 +158,13 @@ class JevRouting:
     missing_field: str = "none"
     """Choice: the single most important missing fact (`nationality`, `permit_type`,
     `salary_or_diploma`, `none`)."""
+    turn_relation: str = "continue"
+    """Choice: how this turn relates to the active topic / known profile:
+    `continue` (same topic/facts), `pivot` (new unrelated topic), `correction`
+    (user states a changed/negated fact)."""
+    updates_profile: float = 0.0
+    """Noul: the question states/updates/clears at least one personal fact (nationality,
+    location, current permit, salary, occupation, employer)."""
     confidences: dict[str, float] = field(default_factory=dict)
 
 
@@ -414,6 +433,47 @@ _QUESTIONS: dict[str, Choice | Noul] = {
             ),
         },
     ),
+    "turn_relation": Choice(
+        instructions=(
+            "How does the user's question relate to the conversation so far? Compare it "
+            "against the `active_topic` and `known_profile` in the state. When no active "
+            "topic or known profile is given, answer 'continue'."
+        ),
+        criteria={
+            "continue": (
+                "The question stays on the same topic and the same facts as the active topic "
+                "and known profile: a follow-up, refinement, or detail of the same matter "
+                "(e.g. 'et les délais ?' after a renewal question)."
+            ),
+            "pivot": (
+                "The question moves to a NEW, unrelated topic or domain (not a follow-up of "
+                "the active topic — e.g. from permit renewal to naturalisation or to taxes)."
+            ),
+            "correction": (
+                "The user states a CHANGED or NEGATED fact that contradicts the known profile "
+                "(e.g. 'en fait je suis marocain, pas algérien', 'j'ai perdu mon titre "
+                "salarié', 'je ne suis plus étudiant')."
+            ),
+        },
+    ),
+    "updates_profile": Noul(
+        instructions=(
+            "Does the user's question state, update or clear any personal fact about "
+            "themselves — nationality, location (city/department), current residence permit, "
+            "salary, occupation/job, or employer?"
+        ),
+        criteria={
+            "true": (
+                "The question explicitly states, changes or negates at least one personal "
+                "fact (e.g. 'je suis sénégalais', 'j'habite à Lyon', 'je gagne 3000 €', "
+                "'je ne suis plus salarié')."
+            ),
+            "false": (
+                "The question states no personal fact: it is a general rule question or a "
+                "pure follow-up that only refers to facts already known."
+            ),
+        },
+    ),
 }
 
 
@@ -421,12 +481,16 @@ async def classify_routing(
     question: str,
     previous_question: str | None = None,
     *,
+    known_profile: str | None = None,
+    active_topic: str | None = None,
     model: str | None = None,
     timeout_s: float = DEFAULT_TIMEOUT_S,
 ) -> JevRouting:
     """Classify a question through TypeSafe Jev System One.
 
     All routing questions are evaluated in a single parallel `client.system_one(...)` call.
+    `known_profile` / `active_topic` carry the conversation state (known user facts, current
+    topic) so `turn_relation` and `updates_profile` can be judged against it.
     Raises on missing API key, timeout, or API error — the caller must catch and fall back.
     """
     if not enabled():
@@ -436,6 +500,10 @@ async def classify_routing(
     state: dict[str, str] = {"question": question}
     if previous_question:
         state["previous_question"] = previous_question
+    if known_profile:
+        state["known_profile"] = known_profile
+    if active_topic:
+        state["active_topic"] = active_topic
 
     async def _call() -> JevRouting:
         async with AsyncTypeSafeClient(api_key=_api_key()) as client:
@@ -452,6 +520,8 @@ async def classify_routing(
         needs_slot = nouls["needs_slot_extraction"].noul
         missing_ctx = nouls["missing_critical_context"].noul
         missing_field = choices["missing_field"].choice
+        turn_relation = str(choices["turn_relation"].choice)
+        updates_profile = nouls["updates_profile"].noul
         return JevRouting(
             domain=choices["domain"].choice,  # type: ignore[arg-type]
             stage=choices["stage"].choice,  # type: ignore[arg-type]
@@ -463,6 +533,8 @@ async def classify_routing(
             needs_slot_extraction=needs_slot,
             missing_critical_context=missing_ctx,
             missing_field=str(missing_field),
+            turn_relation=turn_relation,
+            updates_profile=updates_profile,
             confidences={
                 "domain": choices["domain"].confidence,
                 "stage": choices["stage"].confidence,
@@ -473,6 +545,8 @@ async def classify_routing(
                 "needs_slot_extraction": needs_slot,
                 "missing_critical_context": missing_ctx,
                 "missing_field": choices["missing_field"].confidence,
+                "turn_relation": choices["turn_relation"].confidence,
+                "updates_profile": updates_profile,
             },
         )
 
@@ -501,6 +575,8 @@ def classify_routing_sync(
     question: str,
     previous_question: str | None = None,
     *,
+    known_profile: str | None = None,
+    active_topic: str | None = None,
     model: str | None = None,
     timeout_s: float = DEFAULT_TIMEOUT_S,
 ) -> JevRouting:
@@ -508,7 +584,16 @@ def classify_routing_sync(
     event loop (runs in a worker thread instead of `asyncio.run`)."""
     return cast(
         JevRouting,
-        _run_sync(classify_routing(question, previous_question, model=model, timeout_s=timeout_s)),
+        _run_sync(
+            classify_routing(
+                question,
+                previous_question,
+                known_profile=known_profile,
+                active_topic=active_topic,
+                model=model,
+                timeout_s=timeout_s,
+            )
+        ),
     )
 
 

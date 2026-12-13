@@ -26,6 +26,7 @@ from rag.answer import (
     to_draft,
 )
 from rag.citations import check
+from rag.dossier import Dossier
 from rag.faithfulness import citable_texts
 from rag.precedence import PrecedenceDecision
 from rag.retrieval import RetrievedChunk
@@ -744,3 +745,144 @@ def test_to_draft_parses_plan_and_strips_it_and_threads_role() -> None:
     # Roles thread through; claims keep their default.
     assert [s.role for s in draft.sentences] == ["claim", "gap", "clarify"]
     assert draft.sentences[0].chunk_ids == ("fact_sheet:F1:0",)
+
+
+# ---------------------------------------------------------------------------
+# Priority 1: prefix-cache-friendly prompt ordering, pack dedup, history trimming
+# ---------------------------------------------------------------------------
+
+PACK_CHUNK = RetrievedChunk(
+    "treaty:accord-franco-algerien-1968:article-7:0",
+    "treaty",
+    "accord-franco-algerien-1968:article-7",
+    "Article 7 fictif",
+    "https://example.test/article-7",
+    "Texte fictif de l'article 7.",
+    "algerian",
+    "official",
+    0.0,
+    None,
+    None,
+    fetched_at=datetime(2026, 1, 1, tzinfo=UTC),
+)
+
+DOSSIER = Dossier(nationality="algerian", regime_id="algerian_1968", permit="employee")
+
+
+def _block(user: str, name: str) -> str:
+    return user.split(f"<{name}>")[1].split(f"</{name}>")[0]
+
+
+def test_render_messages_orders_regime_pack_then_dynamic_blocks() -> None:
+    """Prefix-cache order: static system stays in the system message; the user prompt is
+    `<regime_pack>` -> `<dossier>` -> `<conversation_history>` -> `<user_question>` ->
+    `<retrieved_sources>`, with continuous S# labels (pack chunks first)."""
+    decision = PrecedenceDecision("agreement", "rights", regime_id="algerian_1968")
+    system, user = render_messages(
+        "Et les délais ?",
+        "fr",
+        [CHUNK, PACK_CHUNK],  # hybrid chunk first in the merged list
+        decision,
+        history=[("Question précédente ?", "Réponse précédente.")],
+        dossier=DOSSIER,
+        pack_chunk_ids=[PACK_CHUNK.id],
+    )
+    # Real blocks (newline after the tag) never appear in the system message; the template
+    # only mentions them backticked.
+    assert "<regime_pack>\n" not in system and "<dossier>\n" not in system
+    positions = [
+        user.index(f"<{name}>\n")
+        for name in (
+            "regime_pack",
+            "dossier",
+            "conversation_history",
+            "user_question",
+            "retrieved_sources",
+        )
+    ]
+    assert positions == sorted(positions)
+    # Pack chunk rendered as S1 inside <regime_pack>; hybrid chunk as S2 in sources.
+    assert "S1 Article 7 fictif" in _block(user, "regime_pack")
+    assert "S2 Titre" in _block(user, "retrieved_sources")
+    assert "Article 7 fictif" not in _block(user, "retrieved_sources")
+    # Dossier summary is deterministic key: value lines.
+    dossier_block = _block(user, "dossier")
+    assert "nationality: algerian" in dossier_block
+    assert "regime_id: algerian_1968" in dossier_block
+    assert "permit: employee" in dossier_block
+
+
+def test_render_messages_dedups_pack_chunks_by_id() -> None:
+    """A chunk id present in both the pack and hybrid retrieval is rendered exactly once
+    (in `<regime_pack>`), never twice in the prompt."""
+    decision = PrecedenceDecision("agreement", "rights", regime_id="algerian_1968")
+    _, user = render_messages(
+        "Q ?",
+        "fr",
+        [CHUNK, PACK_CHUNK, CHUNK],  # CHUNK duplicated in the merged list too
+        decision,
+        pack_chunk_ids=[PACK_CHUNK.id],
+    )
+    assert user.count("Article 7 fictif") == 1
+    assert user.count("Texte fictif.") == 1
+    assert "<dossier>\n" not in user  # no dossier -> no dossier block
+
+
+def test_render_messages_trims_history_to_three_turns_with_dossier() -> None:
+    history = [(f"Question {i} ?", f"Réponse {i}.") for i in range(1, 6)]
+    decision = PrecedenceDecision("general", None)
+    _, user_with = render_messages(
+        "Et ensuite ?", "fr", [CHUNK], decision, history=history, dossier=DOSSIER
+    )
+    _, user_without = render_messages("Et ensuite ?", "fr", [CHUNK], decision, history=history)
+    # Dossier populated: only the 3 most recent turns are rendered.
+    for i in (3, 4, 5):
+        assert f"Question {i} ?" in user_with
+    assert "Question 1 ?" not in user_with and "Question 2 ?" not in user_with
+    # No dossier: full behaviour (4 turns) is kept.
+    for i in (2, 3, 4, 5):
+        assert f"Question {i} ?" in user_without
+    assert "Question 1 ?" not in user_without
+
+
+def test_render_prompt_regime_prefix_is_byte_identical_across_requests() -> None:
+    """Two requests sharing the same regime/chunks/pack render a byte-identical prefix
+    (system + regime pack): only the dynamic tail differs, so the provider prefix cache hits."""
+    decision = PrecedenceDecision("agreement", "rights", regime_id="algerian_1968")
+    p1 = render_prompt(
+        "Quelle est la durée ?",
+        "fr",
+        [CHUNK, PACK_CHUNK],
+        decision,
+        history=[("Q1 ?", "A1.")],
+        dossier=DOSSIER,
+        pack_chunk_ids=[PACK_CHUNK.id],
+    )
+    p2 = render_prompt(
+        "Et les délais ?",
+        "fr",
+        [CHUNK, PACK_CHUNK],
+        decision,
+        history=[("Q1 ?", "A1."), ("Q2 ?", "A2.")],
+        dossier=DOSSIER,
+        pack_chunk_ids=[PACK_CHUNK.id],
+    )
+    # Split at the real block delimiter (the template only mentions `<dossier>` backticked).
+    prefix1 = p1.split("\n<dossier>\n")[0]
+    prefix2 = p2.split("\n<dossier>\n")[0]
+    assert prefix1 == prefix2
+    assert "<regime_pack>\n" in prefix1 and "Article 7 fictif" in prefix1
+    # The dynamic tails do differ.
+    assert p1 != p2
+
+
+def test_to_draft_maps_labels_in_pack_first_order() -> None:
+    """`to_draft` maps S# labels through the same pack-first order the prompt used."""
+    structured = StructuredAnswer.model_validate(
+        {
+            "declined": False,
+            "sentences": [{"text": "Une phrase.", "source_ids": ["S1", "S2"]}],
+        }
+    )
+    draft = to_draft(structured, None, [CHUNK, PACK_CHUNK], pack_chunk_ids=[PACK_CHUNK.id])
+    assert draft.sentences[0].chunk_ids == (PACK_CHUNK.id, CHUNK.id)

@@ -49,7 +49,7 @@ Supabase Auth ◀── JWKS JWT verification on the backend; @supabase/ssr on t
   a quarantined tool fact. Low confidence or missing sources → abstain, never fabricate.
 - **Regimes:** precedence is data-driven from `sources/regimes.yaml` (DZ complete exclusivity;
   TN/MA partial; EU free movement), never hardcoded.
-- **Privacy (GDPR/CNIL):** no raw IPs (daily-salted HMAC counters); `query_logs` keep prompts,
+- **Data hygiene:** no raw IPs (daily-salted HMAC counters); `query_logs` keep prompts,
   retrieval diagnostics and thumbs feedback on a 30-day rolling retention; analytics are
   aggregate-only; eval sets are anonymized questions only. Secrets live only in `.env`.
 - **Observability:** Langfuse tracing (`TRACING_MODE=off|full|metadata`; production exports

@@ -100,3 +100,234 @@ export function dossierValueLabel(
   const raw = String(value);
   return labels?.[field]?.[raw] ?? raw;
 }
+
+// ---------------------------------------------------------------------------
+// Phase 4: single-source-of-truth multi-turn state (backend `rag.turn_state`).
+// ---------------------------------------------------------------------------
+
+/** Mirrors backend `rag.turn_state.NationalityLabel`. */
+export type NationalityLabel =
+  | "algerian"
+  | "tunisian"
+  | "moroccan"
+  | "eu_eea"
+  | "other"
+  | "unknown";
+
+/** Mirrors backend `rag.turn_state.SalaryPeriod`. */
+export type SalaryPeriod = "monthly" | "annual";
+
+/** Mirrors backend `rag.turn_state.Domain`. */
+export type FrameDomain = "immigration" | "labor" | "civil_status" | "other";
+
+/** Mirrors backend `rag.turn_state.IntentTopic`. */
+export type IntentTopic = "rights" | "procedure";
+
+/** Durable ground-truth case facts (backend `CaseProfile`). Field names match the
+ *  JSON keys on the wire exactly. Permit/stage values are the backend literals
+ *  (`AllowedPermitType` / `JourneyStage`) but typed as plain strings here to keep
+ *  this lib free of app-layer imports (i18n imports this module). */
+export interface CaseProfile {
+  nationality_iso?: string | null;
+  commune_code?: string | null;
+  current_permit?: string | null;
+  salary_gross?: number | null;
+  salary_period?: SalaryPeriod | null;
+  salary_cadre?: boolean | null;
+  occupation?: string | null;
+  rome_code?: string | null;
+  employer_query?: string | null;
+}
+
+/** Ephemeral per-topic intent (backend `TopicFrame`); zero carryover on pivot. */
+export interface TopicFrame {
+  domain?: FrameDomain | null;
+  subject_permit?: string | null;
+  stage?: string | null;
+  intent_topic?: IntentTopic | null;
+  topic_summary_fr?: string | null;
+}
+
+/** The authoritative multi-turn conversation state (backend `ConversationState`):
+ *  sent as `AskRequest.state`, returned as `AskResponse.state`. */
+export interface ConversationState {
+  profile: CaseProfile;
+  frame: TopicFrame | null;
+}
+
+/** Server-computed derived values (backend `DerivedProfile`) — never accepted as
+ *  input, returned as `AskResponse.derived`. */
+export interface DerivedProfile {
+  nationality_label: NationalityLabel;
+  profile_regime_id: string;
+  effective_regime_id: string;
+  commune_name?: string | null;
+  department_code?: string | null;
+  region_code?: string | null;
+}
+
+/** `CaseProfile` keys settable through `ui_edits` (backend `_PROFILE_FIELDS`). */
+export const PROFILE_FIELDS = [
+  "nationality_iso",
+  "commune_code",
+  "current_permit",
+  "salary_gross",
+  "salary_period",
+  "salary_cadre",
+  "occupation",
+  "rome_code",
+  "employer_query",
+] as const;
+
+/** `TopicFrame` keys settable through `ui_edits` (backend `_FRAME_FIELDS`). */
+export const FRAME_FIELDS = [
+  "domain",
+  "subject_permit",
+  "stage",
+  "intent_topic",
+  "topic_summary_fr",
+] as const;
+
+/** Treaty nationality label -> ISO-3166 alpha-2 code (backend `_iso_for_nationality_label`
+ *  inverse, restricted to the labelled regimes). */
+export const NATIONALITY_LABEL_TO_ISO: Record<string, string> = {
+  algerian: "DZ",
+  tunisian: "TN",
+  moroccan: "MA",
+};
+
+function isEmptyStateValue(value: unknown): value is null | undefined | "" {
+  return value === null || value === undefined || value === "";
+}
+
+/** A blank conversation state: nothing known, no active topic frame. */
+export function emptyState(): ConversationState {
+  return { profile: {}, frame: null };
+}
+
+/** True when the state carries no known fact and no frame. */
+export function isEmptyState(state: ConversationState | null | undefined): boolean {
+  if (!state) return true;
+  const profileEmpty = PROFILE_FIELDS.every((field) =>
+    isEmptyStateValue((state.profile ?? {})[field as keyof CaseProfile]),
+  );
+  const frameEmpty =
+    !state.frame || FRAME_FIELDS.every((f) => isEmptyStateValue(state.frame?.[f as keyof TopicFrame]));
+  return profileEmpty && frameEmpty;
+}
+
+/** Optimistic local merge of `ui_edits` onto a state, mirroring the backend
+ *  (`_apply_profile_patch` with `none_clears=True` + frame edits): an explicit
+ *  `null` (or `""`) CLEARS the field; any other value overwrites it. Unknown keys
+ *  (`location_query`, `job_query`, ...) are raw text for the extractor and are not
+ *  previewed. Used to render sidebar controls and the dossier strip while a turn is
+ *  in flight; the authoritative result is always the next `AskResponse.state`. */
+export function applyUiEditsPreview(
+  state: ConversationState | null | undefined,
+  pending: Record<string, unknown> | null | undefined,
+): ConversationState {
+  const profile: CaseProfile = { ...(state?.profile ?? {}) };
+  let frame: TopicFrame | null = state?.frame ? { ...state.frame } : null;
+  for (const [key, value] of Object.entries(pending ?? {})) {
+    if ((PROFILE_FIELDS as readonly string[]).includes(key)) {
+      const target = profile as Record<string, unknown>;
+      target[key] = isEmptyStateValue(value) ? null : value;
+    } else if ((FRAME_FIELDS as readonly string[]).includes(key)) {
+      if (isEmptyStateValue(value)) {
+        if (frame) (frame as Record<string, unknown>)[key] = null;
+      } else {
+        if (!frame) frame = {};
+        (frame as Record<string, unknown>)[key] = value;
+      }
+    }
+  }
+  return { profile, frame };
+}
+
+/** Migrate a legacy flat `Dossier` (v1 sessions / older backends' `AskResponse.dossier`)
+ *  into a `ConversationState` (backend `_LEGACY_DOSSIER_PROFILE_KEYS` mapping:
+ *  permit->current_permit, city->commune_code, occupation, salary_eur->salary_gross;
+ *  journey_stage->frame.stage; the treaty nationality label->ISO; regime_id and
+ *  department are derived server-side and therefore dropped). */
+export function stateFromLegacyDossier(dossier: Dossier | null | undefined): ConversationState {
+  const profile: CaseProfile = {};
+  let frame: TopicFrame | null = null;
+  if (dossier) {
+    const iso = dossier.nationality ? (NATIONALITY_LABEL_TO_ISO[dossier.nationality] ?? null) : null;
+    if (iso) profile.nationality_iso = iso;
+    if (!isEmptyValue(dossier.permit)) profile.current_permit = dossier.permit;
+    if (!isEmptyValue(dossier.city)) profile.commune_code = dossier.city;
+    if (!isEmptyValue(dossier.occupation)) profile.occupation = dossier.occupation;
+    if (!isEmptyValue(dossier.salary_eur)) profile.salary_gross = dossier.salary_eur;
+    if (!isEmptyValue(dossier.journey_stage)) frame = { stage: dossier.journey_stage };
+  }
+  return { profile, frame };
+}
+
+/** Shape of a v1 persisted thread (flat context fields + legacy dossier). */
+export interface LegacyThreadSnapshot {
+  nationality?: string | null;
+  stage?: string | null;
+  permitType?: string | null;
+  location?: { code: string } | null;
+  dossier?: Dossier | null;
+}
+
+/** Migrate a v1 persisted thread into the new `ConversationState` shape: the legacy
+ *  dossier becomes the base state, then the flat UI selections are applied on top as
+ *  ui_edits (explicit wins over extracted). `derived` is left null — it is recomputed
+ *  by the backend on the next turn. */
+export function stateFromLegacyThread(legacy: LegacyThreadSnapshot): ConversationState {
+  const edits: Record<string, unknown> = {};
+  if (legacy.nationality && legacy.nationality !== "unknown") {
+    // "other" has no ISO code: clearing the ISO lets the backend re-derive the label.
+    edits.nationality_iso = NATIONALITY_LABEL_TO_ISO[legacy.nationality] ?? null;
+  }
+  if (legacy.permitType) edits.current_permit = legacy.permitType;
+  if (legacy.stage) edits.stage = legacy.stage;
+  if (legacy.location?.code) edits.commune_code = legacy.location.code;
+  return applyUiEditsPreview(stateFromLegacyDossier(legacy.dossier), edits);
+}
+
+/** One summary pill of the conversation state (dossier strip). Values stay raw
+ *  (enum ids / codes); localization happens in the component via i18n labels. */
+export interface StatePill {
+  key: "nationality" | "regime" | "permit" | "stage" | "city" | "salary";
+  value: string | number;
+}
+
+/** Non-empty pills of a (possibly preview-merged) state, in stable display order.
+ *  The nationality label is recomputed from `nationality_iso` when set (so pending
+ *  edits preview correctly) and falls back to the server-derived label. */
+export function buildStatePills(
+  state: ConversationState | null | undefined,
+  derived: DerivedProfile | null | undefined,
+): StatePill[] {
+  const pills: StatePill[] = [];
+  if (!state) return pills;
+  const iso = state.profile?.nationality_iso ?? null;
+  const label: NationalityLabel = iso
+    ? ((Object.keys(NATIONALITY_LABEL_TO_ISO).find((l) => NATIONALITY_LABEL_TO_ISO[l] === iso) as
+        | NationalityLabel
+        | undefined) ?? "other")
+    : (derived?.nationality_label ?? "unknown");
+  if (label !== "unknown") pills.push({ key: "nationality", value: label });
+  const regime = derived?.effective_regime_id || derived?.profile_regime_id || null;
+  if (regime && regime !== "general") pills.push({ key: "regime", value: regime });
+  if (state.profile?.current_permit) {
+    pills.push({ key: "permit", value: state.profile.current_permit });
+  }
+  if (state.frame?.stage) pills.push({ key: "stage", value: state.frame.stage });
+  const communeCode = state.profile?.commune_code ?? null;
+  if (communeCode) {
+    const name = derived?.commune_name;
+    const dept = derived?.department_code;
+    const region = derived?.region_code;
+    const place = [name ?? communeCode, dept, region].filter(Boolean).join(" · ");
+    pills.push({ key: "city", value: place });
+  }
+  if (typeof state.profile?.salary_gross === "number") {
+    pills.push({ key: "salary", value: state.profile.salary_gross });
+  }
+  return pills;
+}

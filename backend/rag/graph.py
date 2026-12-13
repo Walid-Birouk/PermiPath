@@ -3,16 +3,28 @@
     route ──out of scope──▶ refuse
       │  ──handoff───────▶ handoff
       ▼
-    clarify ──vague renewal, permit type unknown──▶ orient
-      │
-      ▼
-    eligibility ─▶ retrieve ──nothing found──▶ abstain
-                  │
-                  ▼
-                answer ─▶ check_citations ──no supported sentence──▶ abstain
-                                 │
-                                 ▼
-                              respond
+    extract ─▶ clarify ──vague renewal, permit type unknown──▶ orient
+                │
+                ▼
+            eligibility ─▶ retrieve ──nothing found──▶ abstain
+                          │
+                          ▼
+                        answer ─▶ check_citations ──no supported sentence──▶ abstain
+                                     │
+                                     ▼
+                                  respond
+
+Phase 3 wiring: the per-turn state machine lives in `rag.turn_state`. `route`
+normalises the request with `ingest_request` (full `ConversationState` or legacy flat
+`/ask` fields), scrubs PII, classifies scope (with history-injection screening) and runs
+the state-aware Jev router (`known_profile` / `active_topic` built from the prior state).
+`extract` calls the injected `IntentExtractor` for a `TurnDelta` — skipped automatically on
+a French `continue` turn already covered by the prior frame when Jev is confident and no
+slot/profile update or unparsed ui_edit is present. `clarify` reduces the turn
+(`reduce_turn_state` + `derive_profile` + `compile_turn_plan`) and `eligibility` /
+`retrieve` / regime pack / tools consume the `TurnPlan` exclusively. The legacy
+per-request `AskState` keys stay populated for compatibility and evals; the structured
+`conv_state` / `derived` / `plan` / `turn_delta` keys are the new authoritative state.
 
 Decision logic lives in project modules (`guardrails.scope`, `guardrails.nationality`,
 `rag.search`, `rag.rules`, `rag.citations`, `rag.abstain`); the nodes only wire them. The
@@ -38,16 +50,16 @@ from app.locations import (
     resolve_location_text,
 )
 from guardrails import texts
-from guardrails.nationality import detect_nationality, detect_regime, detect_unindexed_iso
+from guardrails.nationality import detect_regime, detect_unindexed_iso
 from guardrails.pii import scrub_pii
 from guardrails.scope import ScopeDecision, classify, detect_history_injection
 from ingestion.annuaire.client import LocalOffice
 from rag.abstain import abstain_reason
 from rag.answer import MISSING_CONTEXT_KEYS, Answerer, DraftAnswer
 from rag.citations import AnswerSentence, CheckedAnswer, DroppedSentence, check
-from rag.dossier import Dossier, merge_dossier
+from rag.dossier import Dossier
 from rag.entailment import TwoTierEntailmentGate
-from rag.extract import IntentExtractor
+from rag.extract import ExtractedIntent, IntentExtractor
 from rag.faithfulness import citable_texts
 from rag.jev_router import (
     EXTRACT_SKIP_THRESHOLD,
@@ -56,19 +68,34 @@ from rag.jev_router import (
     RERANK_THRESHOLD,
     JevRouting,
     classify_routing_sync,
-    dual_regimes,
     handoff_override_allowed,
     rerank_chunks_sync,
 )
 from rag.jev_router import enabled as jev_enabled
 from rag.jev_router import rerank_opted_in as jev_rerank_opted_in
 from rag.local_office import LocalOfficeLookup, office_to_dict
-from rag.precedence import Topic, get_regime, order, regime_for_iso, regime_governs_domain
-from rag.regime_pack import REGIME_PACKS, RegimePackSource, merge_pack, pack_context
+from rag.precedence import Topic, get_regime, order, regime_governs_domain
+from rag.regime_pack import RegimePackSource, merge_pack
 from rag.retrieval import RetrievedChunk
 from rag.rules import RuleRow, RulesLookup, scoped_lookup
 from rag.search import Retriever, SearchResult, search
 from rag.tracing import NOOP, Tracer, text
+from rag.turn_state import (
+    CaseProfile,
+    ConversationState,
+    DerivedProfile,
+    NationalityLabel,
+    TopicFrame,
+    TurnDelta,
+    TurnPlan,
+    TurnRelation,
+    compile_turn_plan,
+    derive_profile,
+    ingest_request,
+    reduce_turn_state,
+    to_legacy_dossier,
+    unparsed_ui_edit_keys,
+)
 from tools.employer import EmployerLookupInput
 from tools.runtime import ToolFact, ToolOutput
 from tools.salary import SalaryThresholdInput
@@ -84,14 +111,14 @@ log = logging.getLogger(__name__)
 # then nationality, then city).
 _MISSING_CONTEXT_ORDER: tuple[MissingContext, ...] = ("permit_type", "nationality", "city")
 
-_NATIONALITY_REGIME: dict[Nationality, str] = {
-    "algerian": "algerian_1968",
-    "tunisian": "tunisian_1988",
-    "moroccan": "moroccan_1987",
-}
-"""Explicit `nationality` request field -> regime id from `sources/regimes.yaml`."""
-
-_REGIME_NATIONALITY: dict[str, Nationality] = {v: k for k, v in _NATIONALITY_REGIME.items()}
+# Extractor-skip gate (Phase 3): on a French `continue` turn already covered by a prior
+# frame, the extract LLM call is skipped only when Jev is confident the turn neither updates
+# the profile nor needs slot extraction, no ui_edit carries unparsed location/text, and
+# the question is not a vague renewal (whose permit type the orient gate depends on).
+_TURN_RELATION_SKIP_CONFIDENCE = 0.85
+"""Minimum Jev `turn_relation` confidence for the extractor skip to fire."""
+_UPDATES_PROFILE_SKIP_THRESHOLD = 0.30
+"""Jev `updates_profile` Noul below this means the turn states no personal fact."""
 
 # Deterministic guard: job/tension intent is only merged when the CURRENT question is
 # job-related. Prevents a job mention in the conversation history (previous turn) from
@@ -102,16 +129,6 @@ _JOB_INTENT_HINT_RE = re.compile(
 )
 _LIST_INTENT_RE = re.compile(
     r"liste|tous les|quels sont les|quel sont les|recense|lister|\ball (jobs|occupations)\b",
-    re.IGNORECASE,
-)
-
-# A salary/SMIC question without a stated amount still fires the salary tool in reference
-# mode (live SMIC + applicable sourced thresholds), e.g. « quel est le SMIC ? » or a turn-2
-# « et le salaire minimum ? ».
-_SALARY_REFERENCE_HINT_RE = re.compile(
-    r"smic|salaire (minimum|minimal|brut minimum)|r[ée]mun[ée]ration minimale|"
-    r"seuil de salaire|combien (faut-il|dois-je) gagner|minimum (salary|wage)|"
-    r"salary threshold",
     re.IGNORECASE,
 )
 
@@ -307,8 +324,8 @@ class AskState(TypedDict, total=False):
     regime_id: str
     domains: tuple[str, ...] | None
     domain: str | None
-    """Content domain of the question (LLM-extracted, with a civil_status regex fallback);
-    gates treaty regimes via `regime.governed_domains` in `precedence.decide`."""
+    """Content domain of the question (from the topic frame, with a civil_status regex
+    fallback); gates treaty regimes via `regime.governed_domains` in `precedence.decide`."""
     commune_code: str | None
     salary_gross: float | None
     salary_period: Literal["monthly", "annual"]
@@ -319,21 +336,32 @@ class AskState(TypedDict, total=False):
     job_query: str | None
     tension_mode: Literal["exact_rome", "search_job", "list_region"] | None
     permit_type: str | None
-    """Residence permit type stated by the user (question or history); drives the orient branch."""
+    """Residence permit type of the current topic frame; drives the orient branch."""
     on: date
     history: list[tuple[str, str]]
     stage: str | None
-    """Journey stage from the request (`AskRequest.stage`): softly boosts matching chunks."""
+    """Journey stage of the current topic frame; softly boosts matching chunks."""
     search_query_fr: str | None
-    """Standalone French retrieval query from the extractor; overrides the question text sent
-    to the retriever, never the question `precedence.decide` runs on."""
+    """Standalone French retrieval query from the extractor (the plan's `lexical_query`)."""
     intent_topic: str | None
-    """LLM-extracted question topic ("rights" / "procedure"); replaces the regex topic
+    """Explicitly determined question topic ("rights" / "procedure"); replaces the regex topic
     fallback in `precedence.decide` via `search(topic_override=...)`."""
+    state: dict[str, Any] | None
+    """Optional full `ConversationState` JSON carried by a multi-turn request."""
+    ui_edits: dict[str, Any]
+    """Explicit UI edits for this turn (from `"ui_edits"` or legacy flat request fields)."""
     # Filled by the nodes
     scope: ScopeDecision
     jev: JevRouting | None
     """Jev routing signals; None when the router is disabled or fell back."""
+    conv_state: ConversationState | None
+    """The reduced `ConversationState` for this turn (Phase 1 `rag.turn_state`)."""
+    derived: DerivedProfile | None
+    """Derived runtime profile (regime, geo codes) — never accepted as input."""
+    turn_delta: TurnDelta | None
+    """The extractor's `TurnDelta` for this turn (empty when the extractor was skipped)."""
+    plan: TurnPlan | None
+    """The compiled `TurnPlan` consumed exclusively by eligibility/retrieve/regime pack/tools."""
     rules: list[RuleRow]
     search: SearchResult
     local_office: LocalOffice | None
@@ -344,7 +372,7 @@ class AskState(TypedDict, total=False):
     abstain_reason: str
     response: dict[str, Any]
     dual_regime_ids: list[str]
-    """Regimes retrieved in parallel when the Jev regime distribution is ambiguous (D-040)."""
+    """Mirror of `plan.retrieval_regimes` (the regimes retrieved for this turn)."""
     retrieval_retried: bool
     """True when the bounded 1-retry evidence gate fired with widened filters (D-040)."""
     reranker_kept_count: int
@@ -352,51 +380,15 @@ class AskState(TypedDict, total=False):
     `JEV_RERANK_ENABLED`). Equals the full chunk count when the reranker is off (default,
     D-040 addendum)."""
     extract_skipped: bool
-    """True when the `extract` LLM call was skipped because Jev's `needs_slot_extraction`
-    was below `EXTRACT_SKIP_THRESHOLD` (D-040)."""
+    """True when the `extract` LLM call was skipped by the Phase-3 state-aware gate."""
     jev_missing_fields: list[str]
     """Missing-context keys flagged by Jev's lazy-prompt triage (D-040), merged into the
     response's `missing_context` chips."""
     dossier: Dossier | None
-    """Persistent structured profile (nationality, regime, permit, stage, city, occupation,
-    salary) carried across turns by the client; merged deterministically in `route`/`clarify`
-    without clobbering known facts. Legacy per-request fields stay authoritative."""
+    """Legacy projection of `conv_state`/`derived` (`turn_state.to_legacy_dossier`), kept for
+    backward compatibility; new logic uses `conv_state`/`plan`."""
     regime_pack_chunk_ids: list[str]
     """Ids of Regime Pack (CAG) chunks merged into `search` beyond hybrid retrieval."""
-    explicit_regime_set: bool
-    """True when the request explicitly set `nationality` or `regime_id` (captured in `route`
-    before `clarify` overwrites them from inferred signals). Drives the soft-union rule:
-    explicit = hard filter, inferred = union with `general`."""
-
-
-def _retrieval_query(question: str, history: Sequence[tuple[str, str]]) -> str:
-    """Enrich short follow-up questions with the previous turn's question for retrieval."""
-    if not history or len(question) >= 120:
-        return question
-    prev_q = history[-1][0].strip()
-    return f"{prev_q} {question}" if prev_q else question
-
-
-def _route_dossier(state: AskState) -> tuple[Dossier, dict[str, Any]]:
-    """Merge the incoming client dossier with this request's explicit fields.
-
-    Returns the merged `Dossier` plus legacy `AskState` back-fills: a fact known in the
-    dossier but omitted from this turn's request fields is restored into the legacy keys
-    (`nationality`, `regime_id`, ...) so downstream nodes see it. Explicit request fields
-    always win over the dossier.
-    """
-    dossier = merge_dossier(state.get("dossier"), Dossier.from_state(state))
-    backfill: dict[str, Any] = {}
-    for key, value in dossier.to_state_updates().items():
-        # `regime_id` is derived, not a stored leaf: it is always re-resolved in `clarify`
-        # from the (possibly dossier-restored) nationality, so never back-fill it here —
-        # otherwise a stale dossier regime would override an explicit new nationality.
-        if key == "regime_id":
-            continue
-        current = state.get(key)
-        if current is None or current == "" or current == "unknown":
-            backfill[key] = value
-    return dossier, backfill
 
 
 def _missing_context(
@@ -511,18 +503,35 @@ class JevLookup(Protocol):
     """Sync Jev routing call; returns None on any error (fallback)."""
 
     def classify(
-        self, question: str, previous_question: str | None = None
+        self,
+        question: str,
+        previous_question: str | None = None,
+        *,
+        known_profile: str = "",
+        active_topic: str = "",
     ) -> JevRouting | None: ...
 
 
 class _DefaultJevLookup:
     """Production Jev lookup: calls TypeSafe when enabled, returns None on any failure."""
 
-    def classify(self, question: str, previous_question: str | None = None) -> JevRouting | None:
+    def classify(
+        self,
+        question: str,
+        previous_question: str | None = None,
+        *,
+        known_profile: str = "",
+        active_topic: str = "",
+    ) -> JevRouting | None:
         if not jev_enabled():
             return None
         try:
-            return classify_routing_sync(question, previous_question)
+            return classify_routing_sync(
+                question,
+                previous_question,
+                known_profile=known_profile,
+                active_topic=active_topic,
+            )
         except Exception:
             return None
 
@@ -545,7 +554,7 @@ class Deps:
     employer_tool: EmployerToolProto | None = None
     tension_tool: TensionToolProto | None = None
     extractor: IntentExtractor | None = None
-    """Optional silent intent extractor; None disables conversational entity extraction."""
+    """Optional silent intent extractor (returns a `TurnDelta`); None disables extraction."""
 
     location_searcher: LocationSearcher | None = None
     """Optional API Géo searcher used to resolve extracted location mentions deterministically."""
@@ -687,7 +696,12 @@ def _invoke_answerer(
 ) -> DraftAnswer:
     # `question` defaults to the raw user question; the `answer` node passes the
     # permit-type-enriched text so the selected permit is visible in the prompt context.
+    # `dossier` and `pack_chunk_ids` drive the prefix-cache-friendly prompt layout in the
+    # answerer: regime-pack block right after the static system block, dossier summary and
+    # trimmed history after it.
     q = question if question is not None else state["question"]
+    dossier = state.get("dossier")
+    pack_chunk_ids = state.get("regime_pack_chunk_ids") or ()
     if tool_facts:
         return answerer.answer(
             q,
@@ -697,6 +711,8 @@ def _invoke_answerer(
             state.get("rules", []),
             history,
             tool_facts,
+            dossier=dossier,
+            pack_chunk_ids=pack_chunk_ids,
         )
     if history:
         return answerer.answer(
@@ -706,6 +722,8 @@ def _invoke_answerer(
             found.decision,
             state.get("rules", []),
             history,
+            dossier=dossier,
+            pack_chunk_ids=pack_chunk_ids,
         )
     return answerer.answer(
         q,
@@ -713,7 +731,95 @@ def _invoke_answerer(
         found.chunks,
         found.decision,
         state.get("rules", []),
+        dossier=dossier,
+        pack_chunk_ids=pack_chunk_ids,
     )
+
+
+# ---------------------------------------------------------------------------
+# Phase 3 turn-state helpers
+# ---------------------------------------------------------------------------
+
+
+def _known_profile_text(profile: CaseProfile) -> str:
+    """Plain-text summary of the known profile facts, fed to the state-aware Jev router
+    and the extractor (`known_profile`)."""
+    values = profile.model_dump(exclude_none=True)
+    parts = [
+        f"{key}={value}"
+        for key, value in values.items()
+        if value is not None and value is not False and value != ""
+    ]
+    return ", ".join(parts) if parts else "none"
+
+
+def _active_topic_text(frame: TopicFrame | None) -> str:
+    """Plain-text summary of the active topic frame, fed to the state-aware Jev router and
+    the extractor (`active_topic`)."""
+    if frame is None:
+        return "none"
+    values = frame.model_dump(exclude_none=True)
+    parts = [f"{key}={value}" for key, value in values.items() if value is not None and value != ""]
+    return ", ".join(parts) if parts else "none"
+
+
+def _state_summaries(state: ConversationState) -> tuple[str, str]:
+    """`(known_profile, active_topic)` text summaries of the prior conversation state."""
+    return _known_profile_text(state.profile), _active_topic_text(state.frame)
+
+
+def _to_turn_delta(raw: Any) -> TurnDelta:
+    """Normalise the extractor output to a `TurnDelta`.
+
+    The Phase-2 `IntentExtractor` protocol returns a `TurnDelta`; the legacy
+    `MistralIntentExtractor` (still wired as the no-DeepSeek-key fallback and in tests)
+    returns an `ExtractedIntent`, which is mapped field-by-field here. Anything else
+    (failure, unexpected shape) fails open to an empty delta."""
+    if isinstance(raw, TurnDelta):
+        return raw
+    if isinstance(raw, ExtractedIntent):
+        patch: dict[str, Any] = {}
+        if raw.nationality_iso:
+            patch["nationality_iso"] = raw.nationality_iso.upper()
+        if raw.location_query:
+            patch["location_query"] = raw.location_query
+        if raw.salary_gross is not None:
+            patch["salary_gross"] = raw.salary_gross
+            patch["salary_period"] = raw.salary_period or "annual"
+            if raw.salary_cadre is not None:
+                patch["salary_cadre"] = raw.salary_cadre
+        if raw.employer_query:
+            patch["employer_query"] = raw.employer_query
+        if raw.job_query:
+            patch["occupation"] = raw.job_query
+        return TurnDelta(
+            profile_patch=patch,
+            domain=raw.domain,
+            subject_permit=raw.permit_type,
+            stage=raw.journey_stage,
+            intent_topic=raw.intent_topic,
+            search_query_fr=raw.search_query_fr.strip() if raw.search_query_fr else None,
+            tension_mode=raw.tension_mode,
+        )
+    return TurnDelta()
+
+
+def _jev_frame_map(jev: JevRouting | None) -> dict[str, Any] | None:
+    """Project a `JevRouting` onto the `{"topic": {...}}` mapping `reduce_turn_state` reads:
+    domain/stage/intent_topic changes, gated on the minimum of their confidences."""
+    if jev is None:
+        return None
+    confidence = min(
+        jev.confidences.get("domain", 0.0),
+        jev.confidences.get("stage", 0.0),
+        jev.confidences.get("topic", 0.0),
+    )
+    topic: dict[str, Any] = {"confidence": confidence, "intent_topic": jev.topic}
+    if jev.domain != "other":
+        topic["domain"] = jev.domain
+    if jev.stage != "none":
+        topic["stage"] = jev.stage
+    return {"topic": topic}
 
 
 def build_graph(deps: Deps) -> Any:
@@ -721,10 +827,10 @@ def build_graph(deps: Deps) -> Any:
     jev_lookup = deps.jev if deps.jev is not None else _DefaultJevLookup()
 
     def route(state: AskState) -> dict[str, Any]:
-        # Returns a plain dict: besides the typed `AskState` keys it may carry the
-        # dossier back-fill of legacy keys, which is not expressible as a TypedDict
-        # literal with ** expansion.
-        dossier, dossier_backfill = _route_dossier(state)
+        # Normalise the request into (prior ConversationState, ui_edits): a multi-turn chat
+        # carries a full "state", a legacy single-turn /ask payload is rebuilt from the
+        # dossier + non-default flat fields.
+        prior, ui_edits = ingest_request(state)
         scrubbed = scrub_pii(state["question"])
         raw_history = state.get("history") or []
         clean_history = [(scrub_pii(q).text, scrub_pii(a).text) for q, a in raw_history[-6:]]
@@ -738,14 +844,21 @@ def build_graph(deps: Deps) -> Any:
             history_injection = detect_history_injection(clean_history)
             if history_injection is not None:
                 scope = ScopeDecision("out_of_scope", "prompt_injection", scope.personal)
-            # Jev routing: refine handoff only when scope.py already flagged it as handoff
-            # via refusal_appeal (regex) and Jev disagrees, or when Jev detects an active
-            # personal refusal that regex missed. scope.py remains the source of truth for
-            # out_of_scope and injection.
+            # State-aware Jev routing: refine handoff only when scope.py already flagged it as
+            # handoff via refusal_appeal (regex) and Jev disagrees, or when Jev detects an
+            # active personal refusal that regex missed. scope.py remains the source of truth
+            # for out_of_scope and injection. `known_profile`/`active_topic` carry the prior
+            # conversation state so `turn_relation`/`updates_profile` are judged against it.
             jev: JevRouting | None = None
             try:
                 prev_q = clean_history[-1][0] if clean_history else None
-                jev = jev_lookup.classify(scrubbed.text, prev_q)
+                known_profile, active_topic = _state_summaries(prior)
+                jev = jev_lookup.classify(
+                    scrubbed.text,
+                    prev_q,
+                    known_profile=known_profile,
+                    active_topic=active_topic,
+                )
             except Exception:
                 jev = None
             if jev is not None and jev.handoff and scope.route == "in_scope":
@@ -786,6 +899,7 @@ def build_graph(deps: Deps) -> Any:
                     "jev_regime": jev.regime if jev else None,
                     "jev_topic": jev.topic if jev else None,
                     "jev_stage": jev.stage if jev else None,
+                    "jev_turn_relation": jev.turn_relation if jev else None,
                     "jev_handoff_noul": jev.confidences.get("handoff") if jev else None,
                     "jev_needs_slot_extraction": (jev.needs_slot_extraction if jev else None),
                     "jev_missing_critical_context": (jev.missing_critical_context if jev else None),
@@ -800,148 +914,195 @@ def build_graph(deps: Deps) -> Any:
             "lang": lang,
             "lang_detected": lang_detected,
             "jev": jev,
-            # Persistent dossier: incoming client dossier merged with explicit request
-            # fields; `clarify` later merges the inferred/extracted values on top.
-            "dossier": dossier,
-            **dossier_backfill,
-            # Captured before `clarify` overwrites nationality/regime_id from inferred
-            # signals: explicit request fields are hard filters, inferred ones soft-union.
-            "explicit_regime_set": bool(state.get("regime_id"))
-            or state.get("nationality", "unknown") != "unknown",
+            # Phase 3 turn state: prior conversation state + this turn's ui_edits.
+            "conv_state": prior,
+            "ui_edits": ui_edits,
+            # Legacy dossier projection of the prior state, kept for backward compat.
+            "dossier": to_legacy_dossier(prior, derive_profile(prior)),
         }
 
     def after_route(state: AskState) -> str:
         return {"out_of_scope": "refuse", "handoff": "handoff"}.get(state["scope"].route, "extract")
 
-    def extract_entities(state: AskState) -> AskState:
-        """Silent extraction of explicitly stated facts; explicit `AskRequest` fields always win.
+    def extract_entities(state: AskState) -> dict[str, Any]:
+        """Silent extraction of the turn's `TurnDelta` via the injected extractor.
 
-        When Jev is active and its `needs_slot_extraction` Noul is below `EXTRACT_SKIP_THRESHOLD`
-        and no explicit tool-triggering request fields are set, the `mistral-small-2506` extract
-        LLM call is skipped entirely to cut p50 latency and token spend (D-040). The skip never
-        fires for English questions or multi-turn follow-ups: `search_query_fr` (the standalone
-        French retrieval query) must always be generated then, because the raw question text does
-        not lexically match the French sources in those cases.
+        The extractor is skipped automatically when ALL of: the question is French, a prior
+        topic frame exists, Jev classified the turn as `continue` with confidence >= 0.85,
+        `updates_profile` < 0.30, `needs_slot_extraction` < `EXTRACT_SKIP_THRESHOLD`, no
+        ui_edit carries unparsed location/text, and the question is not a vague renewal (whose
+        permit type the orient gate depends on). On any failure the delta fails open empty.
         """
-        if deps.extractor is None:
-            return {}
+        prior = state.get("conv_state") or ConversationState()
+        ui_edits = state.get("ui_edits") or {}
         jev = state.get("jev")
-        explicit_tool_fields = any(
-            state.get(k) is not None
-            for k in ("salary_gross", "employer_query", "commune_code", "job_query", "rome_code")
-        )
-        # A renewal question whose permit type cannot be detected deterministically must
-        # still run the extractor: without any `permit_type` the orient gate (`after_clarify`)
-        # would misroute a specific question like "renouveler la RECE une deuxième fois ?"
-        # to the generic orientation answer (golden v2_009 regression in the triage-only
-        # ablation). The extractor naming any permit type keeps the answer-first path.
-        renewal_without_permit = bool(
-            _RENEWAL_INTENT_RE.search(state["question"])
-            and _detect_permit_type(state["question"]) is None
-        )
-        if (
-            jev is not None
-            and jev.needs_slot_extraction < EXTRACT_SKIP_THRESHOLD
-            and not explicit_tool_fields
-            and not renewal_without_permit
-            and state.get("lang", "fr") == "fr"
-            and not state.get("history")
-        ):
-            return {"extract_skipped": True}
-        with tracer.observe("extract-intent", "tool", input=text(tracer, state["question"])) as obs:
-            try:
-                intent = deps.extractor.extract(state["question"], state.get("history") or ())
-            except Exception:
-                intent = None
-            obs.update(
-                metadata={"hit": intent is not None and bool(intent.model_dump(exclude_none=True))}
+        lang = state.get("lang", "fr")
+        question = state["question"]
+        history = state.get("history") or ()
+        frame = prior.frame
+        vague_renewal = bool(
+            _RENEWAL_INTENT_RE.search(question)
+            and _detect_permit_type(question) is None
+            and (
+                frame is None
+                or (frame.subject_permit is None and prior.profile.current_permit is None)
             )
-        if intent is None:
-            return {}
-        updates: AskState = {}
-        if state.get("nationality", "unknown") == "unknown" and intent.nationality_iso:
-            iso = intent.nationality_iso.upper()
-            updates["nationality_code"] = iso
-            regime = regime_for_iso(iso)
-            if regime is not None:
-                if not state.get("regime_id"):
-                    updates["regime_id"] = regime.id
-                nat_label = _REGIME_NATIONALITY.get(regime.id)
-                if nat_label is not None:
-                    updates["nationality"] = nat_label
-                else:
-                    # EU/EEA/Swiss: the free-movement regime resolves but has no treaty
-                    # nationality label; the nationality is known, so the Algerian
-                    # disclaimer must not fire.
-                    updates["nationality"] = "other"
-            else:
-                # Known nationality outside the three treaty regimes: not "unknown" anymore,
-                # so the Algerian disclaimer must not fire.
-                updates["nationality"] = "other"
-        # Merge order per field: explicit AskRequest > LLM extraction > deterministic region
-        # fallback (pure lookup, only fills what the LLM left null).
-        # The fallback also applies when the LLM-extracted location fails to resolve (e.g. the
-        # LLM heard "ma région" while the question text names "Île-de-France").
-        resolved: ResolvedLocation | None = None
-        if "commune_code" not in state and "region_code" not in state:
-            if intent.location_query and deps.location_searcher is not None:
-                resolved = resolve_location_text(intent.location_query, deps.location_searcher)
-            if resolved is None:
-                history = state.get("history") or ()
-                prev_q = history[-1][0] if history else ""
-                region_fallback = match_region_in_text(f"{state['question']} {prev_q}")
-                if region_fallback is not None:
-                    if deps.location_searcher is not None:
-                        resolved = resolve_location_text(region_fallback[1], deps.location_searcher)
-                    else:
-                        resolved = ResolvedLocation(
-                            commune_code=None,
-                            department=None,
-                            region_code=region_fallback[0],
-                            region_name=region_fallback[1],
-                        )
-            if resolved is not None:
-                if resolved.commune_code:
-                    updates["commune_code"] = resolved.commune_code
-                if resolved.region_code:
-                    updates["region_code"] = resolved.region_code
-        if state.get("salary_gross") is None and intent.salary_gross is not None:
-            updates["salary_gross"] = intent.salary_gross
-            updates["salary_period"] = intent.salary_period or "annual"
-            if intent.salary_cadre is not None:
-                updates["salary_cadre"] = intent.salary_cadre
-        if not state.get("employer_query") and intent.employer_query:
-            updates["employer_query"] = intent.employer_query
-        if not state.get("permit_type") and intent.permit_type:
-            updates["permit_type"] = intent.permit_type
-        if intent.search_query_fr:
-            updates["search_query_fr"] = intent.search_query_fr.strip()
-        if intent.intent_topic is not None:
-            updates["intent_topic"] = intent.intent_topic
-        if not state.get("domain") and intent.domain:
-            updates["domain"] = intent.domain
-        if not state.get("stage") and intent.journey_stage:
-            updates["stage"] = intent.journey_stage
-        question_norm = _normalize_label(state["question"])
-        job_in_question = bool(
-            _JOB_INTENT_HINT_RE.search(state["question"])
-            or (intent.job_query and _normalize_label(intent.job_query) in question_norm)
         )
-        if not state.get("rome_code") and job_in_question:
-            if intent.job_query:
-                updates["job_query"] = intent.job_query
-                updates["tension_mode"] = "search_job"
-            elif intent.tension_mode == "list_region" and _LIST_INTENT_RE.search(state["question"]):
-                # list_region only when the question actually asks for the list of jobs;
-                # a single-job question ("X est-il en tension ?") must not list the region.
-                updates["tension_mode"] = "list_region"
+        mentions_nationality = (
+            detect_regime(question, None) != "general" or detect_unindexed_iso(question) is not None
+        )
+        skip = (
+            deps.extractor is not None
+            and lang == "fr"
+            and frame is not None
+            and jev is not None
+            and jev.turn_relation == "continue"
+            and jev.confidences.get("turn_relation", 0.0) >= _TURN_RELATION_SKIP_CONFIDENCE
+            and jev.updates_profile < _UPDATES_PROFILE_SKIP_THRESHOLD
+            and jev.needs_slot_extraction < EXTRACT_SKIP_THRESHOLD
+            and not unparsed_ui_edit_keys(ui_edits)
+            and not vague_renewal
+            and not mentions_nationality
+        )
+        if deps.extractor is None:
+            return {"turn_delta": TurnDelta()}
+        if skip:
+            return {"turn_delta": TurnDelta(), "extract_skipped": True}
+        known_profile, active_topic = _state_summaries(prior)
+        with tracer.observe("extract-intent", "tool", input=text(tracer, question)) as obs:
+            try:
+                raw = deps.extractor.extract(question, history, known_profile, active_topic)
+            except Exception:
+                raw = None
+            delta_probe = _to_turn_delta(raw)
+            obs.update(
+                metadata={
+                    "hit": bool(delta_probe.model_dump(exclude_none=True, exclude_defaults=True))
+                }
+            )
+        delta = _to_turn_delta(raw)
+        # Resolve an extracted location mention deterministically (API Géo); the
+        # deterministic region fallback fills what the extractor missed.
+        updates: dict[str, Any] = {"turn_delta": delta}
+        patch = dict(delta.profile_patch)
+        location_query = patch.pop("location_query", None)
+        resolved: ResolvedLocation | None = None
+        if location_query and deps.location_searcher is not None:
+            resolved = resolve_location_text(str(location_query), deps.location_searcher)
+        if resolved is None:
+            prev_q = history[-1][0] if history else ""
+            region_fallback = match_region_in_text(f"{question} {prev_q}")
+            if region_fallback is not None:
+                if deps.location_searcher is not None:
+                    resolved = resolve_location_text(region_fallback[1], deps.location_searcher)
+                else:
+                    resolved = ResolvedLocation(
+                        commune_code=None,
+                        department=None,
+                        region_code=region_fallback[0],
+                        region_name=region_fallback[1],
+                    )
+        if resolved is not None:
+            if resolved.commune_code:
+                patch["commune_code"] = resolved.commune_code
+            if resolved.region_code and not resolved.commune_code:
+                # Region-only resolution: keep the legacy key (the new profile derives the
+                # region from the commune code in `derive_profile`).
+                updates["region_code"] = resolved.region_code
+        if patch != delta.profile_patch:
+            delta = delta.model_copy(update={"profile_patch": patch})
+            updates["turn_delta"] = delta
         return updates
 
     def clarify(state: AskState) -> AskState:
-        given = state.get("nationality", "unknown")
+        """Reduce the turn into the new `ConversationState`, derive the profile and compile
+        the `TurnPlan`; legacy per-request `AskState` keys are synced from the plan for
+        compatibility (evals, `_missing_context`, the answerer's dossier prompt)."""
+        prior = state.get("conv_state") or ConversationState()
+        ui_edits = state.get("ui_edits") or {}
+        delta = state.get("turn_delta") or TurnDelta()
         jev = state.get("jev")
-        regime_id = state.get("regime_id")
-        nationality_code = state.get("nationality_code")
+        question = state["question"]
+        lang = state.get("lang", "fr")
+        history = state.get("history") or ()
+        prev_q = history[-1][0] if history else ""
+        raw_relation = jev.turn_relation if jev is not None else "continue"
+        turn_relation = (
+            cast(TurnRelation, raw_relation)
+            if raw_relation in ("continue", "pivot", "correction")
+            else "continue"
+        )
+        if prior.frame is None:
+            # First turn of the conversation: always a pivot (zero frame carryover), even
+            # when Jev was unavailable and defaulted to "continue".
+            turn_relation = "pivot"
+        # Deterministic frame fallbacks (only fill what the extractor/Jev/ui left null).
+        fallbacks: dict[str, Any] = {}
+        stage_fallback = _detect_stage(question, prev_q)
+        if stage_fallback is not None:
+            fallbacks["stage"] = stage_fallback
+        permit_fallback = _detect_permit_type(question, prev_q)
+        if permit_fallback is None:
+            # An explicit request `permit_type` (a legacy ui_edit on `current_permit`) or a
+            # permit carried in the prior profile still drives the frame's subject_permit
+            # (and the orient gate), exactly like the legacy `permit_type` state key.
+            permit_fallback = ui_edits.get("current_permit") or prior.profile.current_permit
+        if permit_fallback is not None:
+            fallbacks["subject_permit"] = permit_fallback
+        domain_fallback = _detect_domain(question, prev_q)
+        if domain_fallback is not None:
+            fallbacks["domain"] = domain_fallback
+        if prior.frame is None or turn_relation == "pivot":
+            summary = (delta.search_query_fr or question).strip()
+            if summary:
+                fallbacks["topic_summary_fr"] = summary[:160]
+        conv_state = reduce_turn_state(
+            prior, ui_edits, delta, _jev_frame_map(jev), turn_relation, fallbacks
+        )
+        # Free-text nationality detection on THIS turn's question: when neither the
+        # extractor nor explicit ui_edits set `nationality_iso` this turn, an explicit
+        # nationality/regime mention in `question` (e.g. "un marocain ?" after an Algerian
+        # turn) overrides any stale prior `nationality_iso`.
+        explicit_nat_this_turn = (
+            "nationality_iso" in delta.profile_patch or "nationality_iso" in ui_edits
+        )
+        if not explicit_nat_this_turn:
+            iso = detect_unindexed_iso(question)
+            if iso is None:
+                detected = detect_regime(question, None)
+                if detected != "general":
+                    spec = get_regime(detected)
+                    if spec.iso_codes:
+                        iso = spec.iso_codes[0]
+            if iso is not None and iso != conv_state.profile.nationality_iso:
+                conv_state = conv_state.model_copy(
+                    update={
+                        "profile": conv_state.profile.model_copy(update={"nationality_iso": iso})
+                    }
+                )
+        # Regime precedence: stated nationality ISO > explicit panel label > non-general Jev
+        # regime > regex detection; an explicit request `regime_id` always wins (below).
+        jev_regime = jev.regime if (jev is not None and jev.regime != "general") else None
+        explicit_nat = state.get("nationality", "unknown")
+        if explicit_nat not in ("unknown", "") and conv_state.profile.nationality_iso is None:
+            # Explicit non-treaty panel label ("other", ...): beats Jev's regime guess.
+            jev_regime = None
+        regex_regime = detect_regime(question, conv_state.profile.nationality_iso)
+        derived = derive_profile(conv_state, jev_regime=jev_regime, regex_regime=regex_regime)
+        request_regime = state.get("regime_id")
+        if request_regime and request_regime != derived.profile_regime_id:
+            domain = conv_state.frame.domain if conv_state.frame is not None else None
+            effective = (
+                request_regime
+                if regime_governs_domain(get_regime(request_regime), domain)
+                else "general"
+            )
+            derived = derived.model_copy(
+                update={"profile_regime_id": request_regime, "effective_regime_id": effective}
+            )
+        plan = compile_turn_plan(
+            conv_state, derived, question, lang, turn_relation, delta, ui_edits
+        )
         # Lazy-prompt triage (D-040): when Jev says the question is underspecified, surface
         # the most important missing field as a clarification chip.
         jev_missing: list[str] = []
@@ -954,81 +1115,67 @@ def build_graph(deps: Deps) -> Any:
             mapped = field_map.get(jev.missing_field)
             if mapped:
                 jev_missing.append(mapped)
-        # Precedence: explicit panel > Jev regime (non-general) > regex nationality detection.
-        # A Jev "general" never erases a deterministic treaty hit: when the classifier
-        # falls back to its default label, detect_regime runs on the question text and
-        # its verdict wins before the generic fallback applies.
-        if not regime_id and given == "unknown" and jev is not None and jev.regime != "general":
-            regime_id = jev.regime
-        if not regime_id:
-            regime_id = _NATIONALITY_REGIME.get(given) or detect_regime(
-                state["question"], nationality_code
+        profile = conv_state.profile
+        frame = conv_state.frame
+        label: NationalityLabel = derived.nationality_label
+        if label == "unknown":
+            # No stated ISO code: fall back to the detected regime / explicit request label
+            # so a known nationality never shows as "unknown" (nor fires the disclaimer).
+            regime_label = cast(
+                "NationalityLabel | None",
+                {
+                    "algerian_1968": "algerian",
+                    "tunisian_1988": "tunisian",
+                    "moroccan_1987": "moroccan",
+                    "eu_eea_swiss": "other",
+                }.get(derived.profile_regime_id),
             )
-        # Dossier fallback: a follow-up that names no nationality (e.g. "changer de
-        # statut vers salarié") would otherwise resolve to "general" and pull the
-        # common-law work pack + tension list; the regime established on an earlier
-        # turn (persisted in the dossier) still governs. An explicit nationality or
-        # regime in this request always wins (resolved above / captured in route).
-        dossier_regime = getattr(state.get("dossier"), "regime_id", None)
-        if (
-            regime_id in (None, "general")
-            and given == "unknown"
-            and not state.get("explicit_regime_set")
-            and dossier_regime
-        ):
-            regime_id = dossier_regime
-        if (
-            regime_id == "general"
-            and not nationality_code
-            and (detected_iso := detect_unindexed_iso(state["question"]))
-        ):
-            nationality_code = detected_iso
-        if given == "unknown":
-            if regime_id in _REGIME_NATIONALITY:
-                given = _REGIME_NATIONALITY[regime_id]
-            elif regime_id == "eu_eea_swiss":
-                # Text-detected EU/EEA/Swiss citizen: nationality known, free-movement
-                # regime — not "unknown", so no Algerian disclaimer or intake flag.
-                given = "other"
-            elif detect_nationality(state["question"]) == "algerian":
-                given = "algerian"
-            elif nationality_code:
-                given = "other"
-        updates: AskState = {"nationality": given, "regime_id": regime_id}
+            request_nat = state.get("nationality", "unknown")
+            if regime_label is not None:
+                label = regime_label
+            elif request_nat not in ("unknown", "") and request_nat in (
+                "algerian",
+                "tunisian",
+                "moroccan",
+                "other",
+            ):
+                label = cast(NationalityLabel, request_nat)
+        legacy_nationality: Nationality = "other" if label == "eu_eea" else label
+        explicit_topic = delta.intent_topic or ui_edits.get("intent_topic") or None
+        updates: AskState = {
+            "conv_state": conv_state,
+            "derived": derived,
+            "turn_delta": delta,
+            "plan": plan,
+            # Legacy keys synced from the plan (compatibility for evals and downstream nodes).
+            "nationality": legacy_nationality,
+            "regime_id": derived.profile_regime_id,
+            "nationality_code": profile.nationality_iso,
+            "permit_type": frame.subject_permit if frame is not None else None,
+            "stage": frame.stage if frame is not None else None,
+            "domain": frame.domain if frame is not None else None,
+            "commune_code": profile.commune_code,
+            "region_code": derived.region_code or state.get("region_code"),
+            "salary_gross": profile.salary_gross,
+            "salary_period": profile.salary_period,
+            "salary_cadre": profile.salary_cadre,
+            "employer_query": profile.employer_query,
+            "rome_code": profile.rome_code,
+            "job_query": profile.occupation,
+            "search_query_fr": delta.search_query_fr,
+            "intent_topic": explicit_topic,
+            "tension_mode": delta.tension_mode,
+            "dossier": to_legacy_dossier(conv_state, derived),
+        }
         if jev_missing:
             updates["jev_missing_fields"] = jev_missing
-        if nationality_code and not state.get("nationality_code"):
-            updates["nationality_code"] = nationality_code
-        if not state.get("permit_type"):
-            history = state.get("history") or ()
-            prev_q = history[-1][0] if history else ""
-            fallback = _detect_permit_type(state["question"], prev_q)
-            if fallback is not None:
-                updates["permit_type"] = fallback
-        if not state.get("stage"):
-            # Deterministic fallback for the inferred journey stage: an explicit
-            # `AskRequest.stage` and the LLM extraction always win over this.
-            history = state.get("history") or ()
-            prev_q = history[-1][0] if history else ""
-            stage_fallback = _detect_stage(state["question"], prev_q)
-            if stage_fallback is not None:
-                updates["stage"] = stage_fallback
-        if not state.get("domain"):
-            history = state.get("history") or ()
-            prev_q = history[-1][0] if history else ""
-            domain_fallback = _detect_domain(state["question"], prev_q)
-            if domain_fallback is not None:
-                updates["domain"] = domain_fallback
-        # Persist the resolved profile into the dossier: extracted + inferred + explicit
-        # facts merge on top of the incoming dossier; a follow-up that omits a field never
-        # clobbers the fact established on an earlier turn.
-        merged_view = {**state, **updates}
-        updates["dossier"] = merge_dossier(state.get("dossier"), Dossier.from_state(merged_view))
         return updates
 
     def after_clarify(state: AskState) -> str:
         """Vague renewal question with no known permit type: orient instead of dumping all types."""
-        if state.get("permit_type"):
+        plan = state.get("plan")
+        frame = plan.effective_state.frame if plan is not None else None
+        if frame is not None and frame.subject_permit:
             return "eligibility"
         jev = state.get("jev")
         if (
@@ -1055,16 +1202,17 @@ def build_graph(deps: Deps) -> Any:
         fixed, figure-free templates (rule 6), so no generation or citation check is needed.
         """
         lang = state["lang"]
+        plan = cast(TurnPlan, state["plan"])
         with tracer.observe(
             "orient-permit-type", "guardrail", input=text(tracer, state["question"])
         ) as obs:
             found = search(
                 deps.retriever,
                 _ORIENT_QUERY[lang],
-                state["nationality"] == "algerian",
+                plan.derived.nationality_label == "algerian",
                 state["on"],
                 depth=2,
-                regime_id=state.get("regime_id"),
+                retrieval_regimes=plan.retrieval_regimes,
                 domains=state.get("domains"),
             )
             obs.update(
@@ -1108,25 +1256,19 @@ def build_graph(deps: Deps) -> Any:
     def eligibility(state: AskState) -> AskState:
         if deps.rules is None:
             return {"rules": []}
-        query = _retrieval_query(state["question"], state.get("history") or ())
+        plan = cast(TurnPlan, state["plan"])
+        query = plan.retrieval_query
         # Regime-aware scoping (D-032): the rules table holds tunisian / moroccan / eu_eea
-        # rows alongside the algerian and general ones. `scoped_lookup` falls back to the
-        # legacy two-argument call for a tool (or test fake) that ignores the scope.
-        regime = get_regime(state.get("regime_id") or "general")
-        if not regime_governs_domain(regime, state.get("domain")):
-            # The question's domain is outside the regime's governed_domains (e.g.
-            # civil_status under a bilateral residence agreement): the rules table is
-            # scoped as under the general regime.
-            regime = get_regime("general")
+        # rows alongside the algerian and general ones. The effective regime already fell
+        # back to "general" when it does not govern the frame's domain. `scoped_lookup` falls
+        # back to the legacy two-argument call for a tool (or test fake) that ignores the scope.
+        regime = get_regime(plan.derived.effective_regime_id)
         scope = regime.nationality_scope
+        frame = plan.effective_state.frame
+        stage = frame.stage if frame is not None else None
+        algerian = plan.derived.nationality_label == "algerian"
         with tracer.observe("lookup-rules", "tool", input=text(tracer, query)) as obs:
-            rows = scoped_lookup(
-                deps.rules,
-                query,
-                state["nationality"] == "algerian",
-                scope,
-                stage=state.get("stage"),
-            )
+            rows = scoped_lookup(deps.rules, query, algerian, scope, stage=stage)
             obs.update(
                 output=text(tracer, [{"id": r.id, "value": r.value} for r in rows]),
                 metadata={"rule_ids": [r.id for r in rows], "nationality_scope": scope},
@@ -1162,47 +1304,64 @@ def build_graph(deps: Deps) -> Any:
         return out
 
     def _planned_tools(state: AskState) -> list[tuple[str, Any]]:
+        """Tools planned for this turn, consumed from the `TurnPlan` exclusively: a tool runs
+        only when its name is in `plan.active_tools`; its arguments come from
+        `plan.effective_state.profile` (and `plan.derived` for regime/geo)."""
+        plan = cast(TurnPlan, state.get("plan"))
+        if plan is None:
+            return []
+        profile = plan.effective_state.profile
+        active = set(plan.active_tools)
+        regime_id = plan.derived.effective_regime_id
         tasks: list[tuple[str, Any]] = []
-        salary_gross = state.get("salary_gross")
-        if deps.salary_tool is not None and (
-            salary_gross is not None or _SALARY_REFERENCE_HINT_RE.search(state["question"])
-        ):
+        if "salary" in active and deps.salary_tool is not None:
             salary_params = SalaryThresholdInput(
                 # No stated amount but a salary/SMIC question: reference mode (gross None).
-                gross_amount=float(salary_gross) if salary_gross is not None else None,
-                period=state.get("salary_period", "annual"),
-                cadre=bool(state.get("salary_cadre", False)),
-                regime_id=state.get("regime_id") or "general",
+                gross_amount=profile.salary_gross,
+                period=profile.salary_period,
+                cadre=profile.salary_cadre,
+                regime_id=regime_id,
             )
             salary_tool = deps.salary_tool
             tasks.append(("compute_salary_thresholds", lambda: salary_tool.execute(salary_params)))
-        if deps.employer_tool is not None and state.get("employer_query"):
-            clean_emp = scrub_pii(str(state["employer_query"])).text
+        if "employer" in active and deps.employer_tool is not None and profile.employer_query:
+            clean_emp = scrub_pii(str(profile.employer_query)).text
             if len(clean_emp) >= 2:
                 emp_params = EmployerLookupInput(query=clean_emp[:120])
                 employer_tool = deps.employer_tool
                 tasks.append(("lookup_employer", lambda: employer_tool.execute(emp_params)))
-        if deps.tension_tool is not None:
-            rome_code = state.get("rome_code")
-            job_query = state.get("job_query")
+        if "tension" in active and deps.tension_tool is not None:
+            rome_code = profile.rome_code
+            job_query = profile.occupation
             tension_mode = state.get("tension_mode")
-            region_code = state.get("region_code")
-            tension_regime_id = state.get("regime_id") or "general"
+            region_code = plan.derived.region_code or state.get("region_code")
+            # Job/tension intent only fires when the CURRENT question is job-related (a job
+            # mention in the history must not re-fire the tool on an unrelated follow-up), and
+            # list_region only when the question actually asks for the list of jobs.
+            question_norm = _normalize_label(state["question"])
+            job_in_question = bool(
+                _JOB_INTENT_HINT_RE.search(state["question"])
+                or (job_query and _normalize_label(str(job_query)) in question_norm)
+            )
             tension_params: JobTensionInput | None = None
             if rome_code:
                 tension_params = JobTensionInput(
-                    rome_code=str(rome_code), region_code=region_code, regime_id=tension_regime_id
+                    rome_code=str(rome_code), region_code=region_code, regime_id=regime_id
                 )
-            elif tension_mode == "list_region" and region_code:
+            elif (
+                tension_mode == "list_region"
+                and region_code
+                and _LIST_INTENT_RE.search(state["question"])
+            ):
                 tension_params = JobTensionInput(
-                    mode="list_region", region_code=region_code, regime_id=tension_regime_id
+                    mode="list_region", region_code=region_code, regime_id=regime_id
                 )
-            elif job_query:
+            elif job_query and job_in_question:
                 tension_params = JobTensionInput(
                     mode="search_job",
                     job_query=str(job_query)[:80],
                     region_code=region_code,
-                    regime_id=tension_regime_id,
+                    regime_id=regime_id,
                 )
             if tension_params is not None:
                 tension_tool = deps.tension_tool
@@ -1210,105 +1369,70 @@ def build_graph(deps: Deps) -> Any:
         return tasks
 
     def retrieve(state: AskState) -> AskState:
-        query = _enrich_query_with_permit_type(
-            _retrieval_query(state["question"], state.get("history") or ()),
-            state["question"],
-            state.get("permit_type"),
-            state["lang"],
+        plan = cast(TurnPlan, state["plan"])
+        profile = plan.effective_state.profile
+        frame = plan.effective_state.frame
+        lang = state["lang"]
+        algerian = plan.derived.nationality_label == "algerian"
+        history = state.get("history") or ()
+        # The retriever always runs `precedence.decide` and the vector ranking on the raw
+        # question text; the plan's `retrieval_query` only replaces it on short anaphoric
+        # follow-ups, where it carries the resolved topic context. The plan's `lexical_query`
+        # (the extractor's French query) goes to the lexical side only.
+        base_query = (
+            plan.retrieval_query
+            if (history and plan.retrieval_query != state["question"])
+            else state["question"]
         )
-        commune_code = state.get("commune_code")
+        query = _enrich_query_with_permit_type(
+            base_query,
+            state["question"],
+            frame.subject_permit if frame is not None else None,
+            lang,
+        )
         tool_tasks = _planned_tools(state)
+        commune_code = profile.commune_code
+        want_office = (
+            "local_office" in plan.active_tools
+            and bool(commune_code)
+            and deps.local_office is not None
+        )
         # A standalone French question already lexically matches the French sources; the
-        # extractor's French query is only forwarded for English questions or follow-ups
-        # whose resolved context the raw question text does not carry.
-        search_query_fr = state.get("search_query_fr")
-        retrieval_query = (
-            search_query_fr
-            if search_query_fr and (state["lang"] != "fr" or bool(state.get("history")))
-            else None
+        # plan's lexical query (the extractor's French query) is only forwarded for English
+        # questions or follow-ups whose resolved context the raw question text does not carry.
+        lexical_query = (
+            plan.lexical_query if (plan.lexical_query and (lang != "fr" or history)) else None
         )
         # Validate `AskState.intent_topic` against the two literals; else fall back to regex.
         # When the extract call was skipped, a confident Jev `topic` stands in for it —
         # `topic` also drives `governing` for treaty regimes in `precedence.decide`, so this
         # keeps governing-source ranking right without the extractor (JEV_TOPIC_MIN_CONFIDENCE).
-        jev_state = state.get("jev")
+        jev = state.get("jev")
         raw_topic = cast(Topic | None, state.get("intent_topic"))
         if (
             raw_topic is None
-            and jev_state is not None
-            and jev_state.confidences.get("topic", 0.0) >= JEV_TOPIC_MIN_CONFIDENCE
+            and jev is not None
+            and jev.confidences.get("topic", 0.0) >= JEV_TOPIC_MIN_CONFIDENCE
         ):
-            raw_topic = jev_state.topic
+            raw_topic = jev.topic
         topic_override: Topic | None = None
         if raw_topic == "rights" or raw_topic == "procedure":
             topic_override = raw_topic
 
-        # Soft-routing rule (D-040 update): explicit request fields (nationality, regime_id)
-        # are HARD filters — only that regime is searched. An INFERRED regime (Jev or regex
-        # fallback) is a SOFT label: it unions with "general" so no inferred classifier
-        # label can erase valid general CESEDA evidence before reranking, but the fan-out
-        # is capped at 2 non-general regimes + "general" (never 4 parallel searches):
-        # the deterministic detect_regime() hit is prioritised FIRST, then Jev's top
-        # non-general regimes in probability order. `precedence.py` still enforces treaty
-        # superiority / governing_source_cited_first on the merged pool; the Jev Score
-        # reranker is OFF by default (D-040 addendum, `JEV_RERANK_ENABLED` opt-in) and,
-        # when on, prunes irrelevant chunks on top of that order.
-        jev = state.get("jev")
-        explicit_regime = bool(state.get("explicit_regime_set"))
-        primary_regime = state.get("regime_id") or "general"
-        regime_ids_to_try: list[str] = []
-        if explicit_regime:
-            regime_ids_to_try = [primary_regime]
-        else:
-            non_general: list[str] = []
-            # Deterministic detect_regime joins the soft union first: a treaty regime
-            # detected in the question text is never erased by a Jev "general" label —
-            # its bucket stays in the retrieval pool ahead of the Jev picks.
-            detected = detect_regime(state["question"], state.get("nationality_code"))
-            if detected != "general":
-                non_general.append(detected)
-            # Jev-driven fan-out only when Jev's ARGMAX regime is non-general: when the
-            # argmax is "general", a secondary regime sitting at the 0.25 threshold (e.g.
-            # eu_eea_swiss on a Blue-Card question, golden v2_022) pollutes the merged pool
-            # with a wrong-regime bucket and costs governing-first / figure recall.
-            jev_dual = (
-                dual_regimes(jev)
-                if jev is not None and jev.regime != "general" and jev.regime_probabilities
-                else []
-            )
-            for r in jev_dual:
-                if r != "general" and r not in non_general and len(non_general) < 2:
-                    non_general.append(r)
-            if (
-                primary_regime != "general"
-                and primary_regime not in non_general
-                and len(non_general) < 2
-            ):
-                non_general.append(primary_regime)
-            # Soft union: inferred non-general regimes always include "general", last.
-            regime_ids_to_try = [*non_general[:2], "general"]
-        # Deduplicate while preserving order.
-        seen: set[str] = set()
-        dual_regime_ids: list[str] = []
-        for r in regime_ids_to_try:
-            if r not in seen:
-                seen.add(r)
-                dual_regime_ids.append(r)
-
-        def _do_search(regime_id: str | None = None, drop_domain: bool = False) -> SearchResult:
+        def _do_search(retrieval_regimes: Sequence[str], drop_domain: bool = False) -> SearchResult:
             with tracer.observe("retrieve-sources", "retriever", input=text(tracer, query)) as obs:
                 found = search(
                     deps.retriever,
                     query,
-                    state["nationality"] == "algerian",
+                    algerian,
                     state["on"],
-                    regime_id=regime_id,
+                    retrieval_regimes=list(retrieval_regimes),
                     domains=None if drop_domain else state.get("domains"),
-                    nationality_iso=state.get("nationality_code"),
-                    stage=state.get("stage"),
-                    retrieval_query=retrieval_query,
+                    nationality_iso=profile.nationality_iso,
+                    stage=frame.stage if frame is not None else None,
+                    retrieval_query=lexical_query,
                     topic_override=topic_override,
-                    domain=None if drop_domain else state.get("domain"),
+                    domain=None if drop_domain else (frame.domain if frame is not None else None),
                 )
                 obs.update(
                     output=text(
@@ -1330,43 +1454,11 @@ def build_graph(deps: Deps) -> Any:
                         "topic": found.decision.topic,
                         "unindexed_agreement": found.decision.unindexed_agreement is not None,
                         "embedding_tokens": found.embedding_tokens,
-                        "search_regime": regime_id,
+                        "retrieval_regimes": list(retrieval_regimes),
                         "drop_domain": drop_domain,
                     },
                 )
             return found
-
-        def _merge_searches(results: list[SearchResult]) -> SearchResult:
-            """Merge multiple SearchResults: combine chunks, keep the first decision."""
-            if len(results) == 1:
-                return results[0]
-            all_chunks: list[RetrievedChunk] = []
-            seen_ids: set[str] = set()
-            for r in results:
-                for c in r.chunks:
-                    if c.id not in seen_ids:
-                        seen_ids.add(c.id)
-                        all_chunks.append(c)
-            # Sort by score descending for a stable merged order, then re-apply the
-            # deterministic precedence order so governing treaty chunks always rank
-            # ahead of general CESEDA chunks in the merged pool.
-            all_chunks.sort(key=lambda c: -c.score)
-            ordered = order(all_chunks, results[0].decision)
-            tokens = sum(r.embedding_tokens for r in results)
-            return SearchResult(
-                chunks=ordered,
-                decision=results[0].decision,
-                embedding_tokens=tokens,
-                pool_chunks=tuple(all_chunks),
-            )
-
-        def _do_all_searches() -> SearchResult:
-            """Run search for each dual regime in parallel threads and merge."""
-            if len(dual_regime_ids) <= 1:
-                return _do_search(dual_regime_ids[0] if dual_regime_ids else primary_regime)
-            with ThreadPoolExecutor(max_workers=len(dual_regime_ids)) as pool:
-                futs = [pool.submit(_do_search, rid) for rid in dual_regime_ids]
-                return _merge_searches([f.result() for f in futs])
 
         def _apply_reranker(found: SearchResult) -> tuple[SearchResult, int]:
             """Post-retrieval Jev Score reranker (D-040, OPT-IN via `JEV_RERANK_ENABLED`,
@@ -1395,22 +1487,21 @@ def build_graph(deps: Deps) -> Any:
             return found, 0
 
         def _do_search_with_rerank() -> tuple[SearchResult, int, bool]:
-            """Full retrieval pipeline: search → optional rerank (off by default,
+            """Full retrieval pipeline: plan-driven search → optional rerank (off by default,
             `JEV_RERANK_ENABLED`) → optional 1-retry with widened filters if the reranker
             is on and zero chunks pass its threshold."""
-            found = _do_all_searches()
+            found = _do_search(plan.retrieval_regimes)
             reranked, kept = _apply_reranker(found)
             retried = False
             if kept == 0 and jev is not None and jev_rerank_opted_in():
                 # Bounded 1-retry: widen filters (drop domain, broaden regime to general).
-                widened = _do_search(regime_id="general", drop_domain=True)
+                widened = _do_search(["general"], drop_domain=True)
                 reranked2, kept2 = _apply_reranker(widened)
                 retried = True  # the retry fired, regardless of its outcome
                 if kept2 > 0:
                     reranked, kept = reranked2, kept2
             return reranked, kept, retried
 
-        want_office = bool(commune_code and deps.local_office is not None)
         if want_office or tool_tasks:
             with ThreadPoolExecutor(max_workers=4) as pool:
                 search_fut = pool.submit(_do_search_with_rerank)
@@ -1436,22 +1527,22 @@ def build_graph(deps: Deps) -> Any:
         # Regime Pack (CAG layer): deterministically merge the active regime's high-priority
         # grounded chunks into the hybrid result, deduplicated by chunk id, so governing
         # sources (treaty article 7, F2733, F2215, R. 5221-20, arrete 2021-04-01) survive
-        # even when hybrid top-k retrieval misses them. Off when `deps.pack_source` is None.
+        # even when hybrid top-k retrieval misses them. The pack key comes from the plan
+        # (`plan.regime_pack_key`), which never selects the "work" pack for a student who is
+        # still arriving. Off when `deps.pack_source` is None.
         pack_ids: list[str] = []
-        if deps.pack_source is not None:
-            pack_regime = state.get("regime_id") or "general"
-            if pack_regime in REGIME_PACKS:
-                context = pack_context(state.get("stage"), state.get("domain"))
-                pack = deps.pack_source.pack_chunks(pack_regime, context, state["on"])
-                if pack:
-                    found, pack_ids = merge_pack(found, pack)
+        if deps.pack_source is not None and plan.regime_pack_key is not None:
+            pack_regime, pack_context_key = plan.regime_pack_key
+            pack = deps.pack_source.pack_chunks(pack_regime, pack_context_key, state["on"])
+            if pack:
+                found, pack_ids = merge_pack(found, pack)
         invoked = [o.tool_name for o in tool_outputs]
         return {
             "search": found,
             "local_office": office,
             "tool_outputs": tool_outputs,
             "tools_invoked": invoked,
-            "dual_regime_ids": dual_regime_ids,
+            "dual_regime_ids": list(plan.retrieval_regimes),
             "retrieval_retried": retried,
             "reranker_kept_count": reranker_kept,
             "regime_pack_chunk_ids": pack_ids,

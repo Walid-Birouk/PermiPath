@@ -41,8 +41,8 @@ log = logging.getLogger(__name__)
 router = APIRouter()
 
 AllowedModel = Literal["deepseek", "zai-glm-5-3", "deepseek-v4-1-flash-1017"]
-"""Allowlisted answer models: `deepseek` (direct DeepSeek API, China-hosted, default when
-`DEEPSEEK_API_KEY` is set) and the two Mistral-API-hosted EU models (see `app.models`)."""
+"""Allowlisted answer models: `deepseek` (direct DeepSeek API, default when
+`DEEPSEEK_API_KEY` is set) and optional Mistral-hosted models (see `app.models`)."""
 AllowedPermitType = Literal[
     "student", "employee", "pluriannual", "visitor", "private_family", "receipt", "other"
 ]
@@ -128,7 +128,14 @@ class AskRequest(BaseModel):
     dossier: dict[str, Any] | None = None
     """Optional persistent dossier from the client (previous `/ask` response's `dossier`):
     known facts (nationality, regime_id, permit, journey_stage, city, department, occupation,
-    salary_eur) are merged into this turn without clobbering fields the follow-up omits."""
+    salary_eur) are merged into this turn without clobbering fields the follow-up omits.
+    Legacy single-turn form; multi-turn clients send `state` instead."""
+    state: dict[str, Any] | None = None
+    """Optional full `ConversationState` JSON (previous `/ask` response's `state`) for
+    multi-turn chat: the prior profile + topic frame the turn is reduced against."""
+    ui_edits: dict[str, Any] | None = None
+    """Optional explicit UI edits for this turn (profile/frame fields the user set in the
+    panel, plus raw `location_query`/`job_query` text for the extractor to parse)."""
 
 
 class AnswerSentenceOut(BaseModel):
@@ -230,8 +237,15 @@ class AskResponse(BaseModel):
     reason: str | None = None
     abstain_reason: str | None = None
     dossier: dict[str, Any] | None = None
-    """The merged persistent dossier after this turn; the client sends it back on the next
-    `/ask` call so known facts survive across turns."""
+    """The merged persistent dossier after this turn (legacy projection of `state` via
+    `turn_state.to_legacy_dossier`); the client sends it back on the next `/ask` call so
+    known facts survive across turns."""
+    state: dict[str, Any] | None = None
+    """The reduced `ConversationState` JSON after this turn; the client sends it back as
+    `AskRequest.state` on the next `/ask` call (the authoritative multi-turn state)."""
+    derived: dict[str, Any] | None = None
+    """The derived runtime profile after this turn (nationality label, regime ids, geo
+    codes) — computed by the server, never accepted as input."""
     quota: QuotaOut | None = None
     """The daily quota in force for this visitor (anonymous or account tier)."""
     query_log_id: int | None = None
@@ -272,8 +286,8 @@ def summarise(state: dict[str, Any]) -> tuple[Any, dict[str, Any]]:
 
 
 def default_answerer() -> Any:
-    """The default answerer: the direct DeepSeek API (China-hosted) when `DEEPSEEK_API_KEY`
-    is set, else `MistralAnswerer` on the EU-hosted `ANSWER_MODEL`. Raises for a missing key
+    """The default answerer: `DeepSeekAnswerer` when `DEEPSEEK_API_KEY` is set, else
+    `MistralAnswerer` on `ANSWER_MODEL`. Raises for a missing key
     only when the selected provider actually needs it."""
     from app.config import get_settings
     from rag.answer import DeepSeekAnswerer, MistralAnswerer
@@ -312,7 +326,7 @@ def make_agent(
     from db.session import make_engine
     from ingestion.annuaire.client import AnnuaireClient
     from rag.embeddings import MistralEmbedder
-    from rag.extract import MistralIntentExtractor
+    from rag.extract import default_extractor
     from rag.graph import Deps, build_graph
     from rag.local_office import LocalOfficeTool, PostgresOfficeCache
     from rag.retrieval import HybridRetriever
@@ -326,9 +340,8 @@ def make_agent(
     tracing = tracing or OFF
     settings = get_settings()
     if settings.mistral_api_key is None:
-        # The hybrid retriever's embedder and the intent extractor always run on the
-        # Mistral EU API, so the key is required for the graph regardless of which
-        # answerer is selected (`default_answerer` may still pick DeepSeek).
+        # The hybrid retriever's embedder runs on Mistral (`mistral-embed`), so the key
+        # is required for the graph regardless of which answerer/extractor is selected.
         raise RuntimeError("MISTRAL_API_KEY is not set")
     key = settings.mistral_api_key.get_secret_value()
     engine = engine or make_engine(settings.database_url)
@@ -355,8 +368,7 @@ def make_agent(
     # by default; `entailment_judge` overrides it, e.g. DeepSeekJudge for DeepSeek-only evals).
     entailment_gate = None
     if settings.two_tier_entailment_enabled:
-        from rag.entailment import EntailmentConfig, TwoTierEntailmentGate
-        from rag.faithfulness import MistralJudge
+        from rag.entailment import EntailmentConfig, TwoTierEntailmentGate, default_judge
 
         entailment_gate = TwoTierEntailmentGate(
             EntailmentConfig(
@@ -364,7 +376,9 @@ def make_agent(
                 uncertain_low=settings.entailment_uncertain_low,
                 uncertain_high=settings.entailment_uncertain_high,
             ),
-            judge=entailment_judge if entailment_judge is not None else MistralJudge(key),
+            # Default judge: DeepSeek (`default_judge()`) when DEEPSEEK_API_KEY is set;
+            # `entailment_judge` overrides it (e.g. an explicit judge for evals).
+            judge=entailment_judge if entailment_judge is not None else default_judge(),
         )
     graph = build_graph(
         Deps(
@@ -386,9 +400,8 @@ def make_agent(
             employer_tool=EmployerLookupTool(cache=tool_cache),
             tension_tool=JobTensionTool(store=PostgresTensionStore(engine), cache=tool_cache),
             extractor=(
-                MistralIntentExtractor(key, model=settings.extractor_model)
-                if extractor is _UNSET
-                else extractor
+                # Default extractor: DeepSeek (`default_extractor()`).
+                default_extractor() if extractor is _UNSET else extractor
             ),
             location_searcher=get_location_searcher(),
             fallback_answerer=fallback_answerer,
@@ -809,6 +822,10 @@ def ask(
                     else {}
                 ),
                 **({"dossier": request.dossier} if request.dossier else {}),
+                # Phase 3 multi-turn state passthrough: the client sends back the previous
+                # response's `state` (ConversationState JSON) plus this turn's `ui_edits`.
+                **({"state": request.state} if request.state else {}),
+                **({"ui_edits": request.ui_edits} if request.ui_edits else {}),
             }
         )
     except HTTPException:
@@ -844,7 +861,17 @@ def ask(
         ),
     )
     response = AskResponse.model_validate(state["response"])
-    if state.get("dossier") is not None:
+    conv_state = state.get("conv_state")
+    derived = state.get("derived")
+    if conv_state is not None and derived is not None:
+        # Phase 3: the response carries the authoritative turn state (`state`/`derived`) and
+        # the legacy `dossier` projection of it (`turn_state.to_legacy_dossier`).
+        from rag.turn_state import to_legacy_dossier
+
+        response.state = conv_state.model_dump(mode="json")
+        response.derived = derived.model_dump(mode="json")
+        response.dossier = to_legacy_dossier(conv_state, derived).to_mapping()
+    elif state.get("dossier") is not None:
         response.dossier = state["dossier"].to_mapping()
     response.quota = QuotaOut(
         limit=admission.limit,

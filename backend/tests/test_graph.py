@@ -91,6 +91,8 @@ class FakeAnswerer:
     seen_chunks: list[list[str]] = field(default_factory=list)
     seen_rules: list[list[str]] = field(default_factory=list)
     questions: list[str] = field(default_factory=list)
+    seen_dossiers: list[Any] = field(default_factory=list)
+    seen_pack_chunk_ids: list[Any] = field(default_factory=list)
 
     def answer(
         self,
@@ -101,11 +103,15 @@ class FakeAnswerer:
         rules: Sequence[RuleRow] = (),
         history: Sequence[tuple[str, str]] = (),
         tool_facts: Sequence[Any] = (),
+        dossier: Any = None,
+        pack_chunk_ids: Any = (),
     ) -> DraftAnswer:
         self.seen.append(decision)
         self.seen_chunks.append([c.id for c in chunks])
         self.seen_rules.append([r.id for r in rules])
         self.questions.append(question)
+        self.seen_dossiers.append(dossier)
+        self.seen_pack_chunk_ids.append(tuple(pack_chunk_ids))
         return self.draft
 
 
@@ -467,7 +473,9 @@ class FakeExtractor:
         self.intent = intent
         self.calls: list[tuple[str, tuple[tuple[str, str], ...]]] = []
 
-    def extract(self, question: str, history: Any = ()) -> Any:
+    def extract(
+        self, question: str, history: Any = (), known_profile: str = "", active_topic: str = ""
+    ) -> Any:
         self.calls.append((question, tuple(history)))
         return self.intent
 
@@ -490,7 +498,10 @@ class FakeTensionTool:
         return None
 
 
-def test_extractor_merges_stated_facts_and_explicit_request_fields_win() -> None:
+def test_extractor_merges_stated_facts_and_chat_wins_over_legacy_fields() -> None:
+    """Phase 3 precedence: legacy flat request fields are ui_edits, and the extractor's
+    `TurnDelta` profile_patch is applied AFTER ui_edits (chat wins over ui_edits), so the
+    salary stated in the message (42000) wins over the stale panel field (50000)."""
     from rag.extract import ExtractedIntent
 
     extractor = FakeExtractor(
@@ -518,7 +529,7 @@ def test_extractor_merges_stated_facts_and_explicit_request_fields_win() -> None
             "question": "Je suis marocain, développeur à Lyon, je gagne 42k.",
             "on": ON,
             "nationality": "unknown",
-            "salary_gross": 50000.0,  # explicit AskRequest field overrides the extracted 42000
+            "salary_gross": 50000.0,  # legacy ui_edit; the chat-stated 42000 wins (Phase 3)
             "salary_period": "annual",
         }
     )
@@ -527,7 +538,7 @@ def test_extractor_merges_stated_facts_and_explicit_request_fields_win() -> None
     assert state["regime_id"] == "moroccan_1987"
     assert state["commune_code"] == "69123"
     assert state["region_code"] == "84"
-    assert state["salary_gross"] == 50000.0
+    assert state["salary_gross"] == 42000.0
     assert len(tension.params) == 1
     assert tension.params[0].mode == "search_job"
     assert tension.params[0].job_query == "développeur"
@@ -585,7 +596,9 @@ def test_extractor_explicit_rome_code_wins_and_list_region_triggers() -> None:
 
 def test_extractor_failure_is_fail_open() -> None:
     class _BoomExtractor:
-        def extract(self, question: str, history: Any = ()) -> Any:
+        def extract(
+            self, question: str, history: Any = (), known_profile: str = "", active_topic: str = ""
+        ) -> Any:
             raise RuntimeError("upstream down")
 
     graph = build_graph(
@@ -1774,7 +1787,9 @@ class FakeJev:
     routing: JevRouting | None
     calls: list[tuple[str, str | None]] = field(default_factory=list)
 
-    def classify(self, question: str, previous_question: str | None = None) -> JevRouting | None:
+    def classify(
+        self, question: str, previous_question: str | None = None, **kwargs: Any
+    ) -> JevRouting | None:
         self.calls.append((question, previous_question))
         return self.routing
 
@@ -1794,6 +1809,11 @@ def _jev(
     missing_field: str = "none",
     personal_noul: float = 0.1,
     topic_conf: float = 0.0,
+    regime_conf: float = 0.0,
+    stage_conf: float = 0.0,
+    turn_relation: str = "continue",
+    turn_conf: float = 0.0,
+    updates_profile: float = 0.0,
 ) -> JevRouting:
     noul = handoff_noul if handoff_noul is not None else (0.98 if handoff else 0.1)
     if regime_probabilities is None:
@@ -1813,7 +1833,17 @@ def _jev(
         needs_slot_extraction=needs_slot_extraction,
         missing_critical_context=missing_critical_context,
         missing_field=missing_field,
-        confidences={"handoff": noul, "personal": personal_noul, "topic": topic_conf},
+        turn_relation=turn_relation,
+        updates_profile=updates_profile,
+        confidences={
+            "handoff": noul,
+            "personal": personal_noul,
+            "topic": topic_conf,
+            "subject_regime": regime_conf,
+            "stage": stage_conf,
+            "turn_relation": turn_conf,
+            "updates_profile": updates_profile,
+        },
     )
 
 
@@ -1963,27 +1993,71 @@ def test_jev_called_once_per_request() -> None:
 
 
 def test_jev_extract_skipped_when_no_slot_needed() -> None:
-    """needs_slot_extraction < 0.30 with no explicit tool fields skips extract LLM call."""
+    """Phase-3 skip: a French `continue` turn with an existing prior frame, Jev confident
+    (turn_relation >= 0.85) that the turn updates no profile and needs no slot extraction,
+    and no unparsed ui_edit, skips the extract LLM call."""
     from rag.graph import Deps, build_graph
 
     class FakeExtractor:
         def __init__(self) -> None:
             self.calls: list[str] = []
 
-        def extract(self, question: str, history: Any = ()) -> Any:
+        def extract(
+            self, question: str, history: Any = (), known_profile: str = "", active_topic: str = ""
+        ) -> Any:
             self.calls.append(question)
             from rag.extract import ExtractedIntent
 
             return ExtractedIntent()
 
     extractor = FakeExtractor()
-    jev = FakeJev(_jev(needs_slot_extraction=0.1))
+    jev = FakeJev(_jev(needs_slot_extraction=0.1, turn_conf=0.95, updates_profile=0.0))
+    graph = build_graph(
+        Deps(FakeRetriever([SHEET, SHEET_2]), FakeAnswerer(SUPPORTED), jev=jev, extractor=extractor)
+    )
+    state = graph.invoke(
+        {
+            "question": "Quelle est la duree de la carte etudiant ?",
+            "on": ON,
+            "state": {
+                "profile": {"nationality_iso": "DZ", "current_permit": "student"},
+                "frame": {
+                    "domain": "immigration",
+                    "subject_permit": "student",
+                    "stage": "renewing",
+                },
+            },
+        }
+    )
+    assert state.get("extract_skipped") is True
+    assert len(extractor.calls) == 0
+
+
+def test_jev_extract_not_skipped_on_first_turn_without_prior_frame() -> None:
+    """Without a prior topic frame (first turn) the skip never fires, even when Jev's
+    signals are all quiet — the extractor builds the initial frame."""
+    from rag.graph import Deps, build_graph
+
+    class FakeExtractor:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        def extract(
+            self, question: str, history: Any = (), known_profile: str = "", active_topic: str = ""
+        ) -> Any:
+            self.calls.append(question)
+            from rag.extract import ExtractedIntent
+
+            return ExtractedIntent()
+
+    extractor = FakeExtractor()
+    jev = FakeJev(_jev(needs_slot_extraction=0.1, turn_conf=0.95, updates_profile=0.0))
     graph = build_graph(
         Deps(FakeRetriever([SHEET, SHEET_2]), FakeAnswerer(SUPPORTED), jev=jev, extractor=extractor)
     )
     state = graph.invoke({"question": "Quelle est la duree de la carte etudiant ?", "on": ON})
-    assert state.get("extract_skipped") is True
-    assert len(extractor.calls) == 0
+    assert state.get("extract_skipped") is not True
+    assert len(extractor.calls) == 1
 
 
 def test_jev_extract_called_when_slot_needed() -> None:
@@ -1994,7 +2068,9 @@ def test_jev_extract_called_when_slot_needed() -> None:
         def __init__(self) -> None:
             self.calls: list[str] = []
 
-        def extract(self, question: str, history: Any = ()) -> Any:
+        def extract(
+            self, question: str, history: Any = (), known_profile: str = "", active_topic: str = ""
+        ) -> Any:
             self.calls.append(question)
             from rag.extract import ExtractedIntent
 
@@ -2018,7 +2094,9 @@ def test_jev_extract_not_skipped_when_explicit_tool_field() -> None:
         def __init__(self) -> None:
             self.calls: list[str] = []
 
-        def extract(self, question: str, history: Any = ()) -> Any:
+        def extract(
+            self, question: str, history: Any = (), known_profile: str = "", active_topic: str = ""
+        ) -> Any:
             self.calls.append(question)
             from rag.extract import ExtractedIntent
 
@@ -2044,7 +2122,9 @@ def test_jev_extract_not_skipped_for_english_question() -> None:
         def __init__(self) -> None:
             self.calls: list[str] = []
 
-        def extract(self, question: str, history: Any = ()) -> Any:
+        def extract(
+            self, question: str, history: Any = (), known_profile: str = "", active_topic: str = ""
+        ) -> Any:
             self.calls.append(question)
             from rag.extract import ExtractedIntent
 
@@ -2071,7 +2151,9 @@ def test_jev_extract_not_skipped_for_followup_with_history() -> None:
         def __init__(self) -> None:
             self.calls: list[str] = []
 
-        def extract(self, question: str, history: Any = ()) -> Any:
+        def extract(
+            self, question: str, history: Any = (), known_profile: str = "", active_topic: str = ""
+        ) -> Any:
             self.calls.append(question)
             from rag.extract import ExtractedIntent
 
@@ -2103,7 +2185,9 @@ def test_jev_extract_not_skipped_on_renewal_without_detectable_permit() -> None:
         def __init__(self) -> None:
             self.calls: list[str] = []
 
-        def extract(self, question: str, history: Any = ()) -> Any:
+        def extract(
+            self, question: str, history: Any = (), known_profile: str = "", active_topic: str = ""
+        ) -> Any:
             self.calls.append(question)
             from rag.extract import ExtractedIntent
 
@@ -2137,20 +2221,356 @@ def test_jev_extract_skipped_on_renewal_with_detectable_permit() -> None:
         def __init__(self) -> None:
             self.calls: list[str] = []
 
-        def extract(self, question: str, history: Any = ()) -> Any:
+        def extract(
+            self, question: str, history: Any = (), known_profile: str = "", active_topic: str = ""
+        ) -> Any:
             self.calls.append(question)
             from rag.extract import ExtractedIntent
 
             return ExtractedIntent()
 
     extractor = FakeExtractor()
-    jev = FakeJev(_jev(needs_slot_extraction=0.1))
+    jev = FakeJev(_jev(needs_slot_extraction=0.1, turn_conf=0.95, updates_profile=0.0))
     graph = build_graph(
         Deps(FakeRetriever([SHEET, SHEET_2]), FakeAnswerer(SUPPORTED), jev=jev, extractor=extractor)
     )
-    state = graph.invoke({"question": "Comment renouveler ma carte étudiant ?", "on": ON})
+    state = graph.invoke(
+        {
+            "question": "Comment renouveler ma carte étudiant ?",
+            "on": ON,
+            "state": {
+                "profile": {"current_permit": "student"},
+                "frame": {
+                    "domain": "immigration",
+                    "subject_permit": "student",
+                    "stage": "renewing",
+                },
+            },
+        }
+    )
     assert state.get("extract_skipped") is True
     assert len(extractor.calls) == 0
+
+
+# ---------------------------------------------------------------------------
+# Priority 1: extractor skip on follow-up turns covered by dossier + confident Jev
+# ---------------------------------------------------------------------------
+
+_DOSSIER_FULL = {"nationality": "algerian", "regime_id": "algerian_1968", "permit": "employee"}
+_FOLLOWUP_HISTORY = [("Quelle carte pour un salarié algérien ?", "Réponse fictive.")]
+
+_MOROCCAN_ARTICLE = chunk(
+    "treaty:accord-franco-marocain-1987:article-1:0",
+    "Article 1 fictif de l'accord franco-marocain de 1987.",
+    "treaty",
+    "moroccan",
+)
+
+
+class _FakePackSource:
+    """Records the (regime_id, context) calls and returns fixed pack chunks."""
+
+    def __init__(self, chunks: list[Any]) -> None:
+        self.chunks = chunks
+        self.calls: list[tuple[str, str]] = []
+
+    def pack_chunks(self, regime_id: str, context: str, on: date) -> list[Any]:
+        self.calls.append((regime_id, context))
+        return list(self.chunks)
+
+
+def _confident_jev() -> FakeJev:
+    return FakeJev(
+        _jev(
+            needs_slot_extraction=0.1,
+            regime_conf=0.95,
+            stage_conf=0.95,
+            topic_conf=0.95,
+            turn_conf=0.95,
+            updates_profile=0.0,
+        )
+    )
+
+
+class _CountingExtractor:
+    def __init__(self, intent: Any = None) -> None:
+        self.calls: list[str] = []
+        self._intent = intent
+
+    def extract(
+        self, question: str, history: Any = (), known_profile: str = "", active_topic: str = ""
+    ) -> Any:
+        self.calls.append(question)
+        from rag.extract import ExtractedIntent
+
+        return self._intent if self._intent is not None else ExtractedIntent()
+
+
+def test_jev_extract_skipped_on_followup_when_dossier_covers_core_facts() -> None:
+    """Priority 1: a follow-up whose dossier already holds nationality + regime + permit, with
+    a confident Jev classification and no correction signal, skips the extract LLM call."""
+    extractor = _CountingExtractor()
+    answerer = FakeAnswerer(SUPPORTED)
+    graph = build_graph(
+        Deps(
+            FakeRetriever([SHEET, SHEET_2]),
+            answerer,
+            jev=_confident_jev(),
+            extractor=extractor,
+        )
+    )
+    state = graph.invoke(
+        {
+            "question": "Et quels sont les délais ?",
+            "on": ON,
+            "history": _FOLLOWUP_HISTORY,
+            # journey_stage gives the legacy dossier a prior topic frame (Phase-3 skip gate).
+            "dossier": {**_DOSSIER_FULL, "journey_stage": "renewing"},
+        }
+    )
+    assert state.get("extract_skipped") is True
+    assert len(extractor.calls) == 0
+    # The answer prompt still receives the persistent dossier.
+    assert answerer.seen_dossiers[-1] is not None
+    assert answerer.seen_dossiers[-1].nationality == "algerian"
+
+
+def test_jev_extract_runs_on_followup_when_dossier_missing_core_field() -> None:
+    """Dossier without `permit`: the core facts are incomplete, so the extractor runs."""
+    extractor = _CountingExtractor()
+    graph = build_graph(
+        Deps(
+            FakeRetriever([SHEET, SHEET_2]),
+            FakeAnswerer(SUPPORTED),
+            jev=_confident_jev(),
+            extractor=extractor,
+        )
+    )
+    state = graph.invoke(
+        {
+            "question": "Et quels sont les délais ?",
+            "on": ON,
+            "history": _FOLLOWUP_HISTORY,
+            "dossier": {"nationality": "algerian", "regime_id": "algerian_1968"},
+        }
+    )
+    assert state.get("extract_skipped") is not True
+    assert len(extractor.calls) == 1
+
+
+def test_jev_extract_runs_on_followup_when_jev_confidence_low() -> None:
+    """Jev below JEV_FOLLOWUP_MIN_CONFIDENCE on regime/stage/topic: the extractor runs."""
+    extractor = _CountingExtractor()
+    jev = FakeJev(
+        _jev(needs_slot_extraction=0.1, regime_conf=0.95, stage_conf=0.40, topic_conf=0.95)
+    )
+    graph = build_graph(
+        Deps(FakeRetriever([SHEET, SHEET_2]), FakeAnswerer(SUPPORTED), jev=jev, extractor=extractor)
+    )
+    state = graph.invoke(
+        {
+            "question": "Et quels sont les délais ?",
+            "on": ON,
+            "history": _FOLLOWUP_HISTORY,
+            "dossier": dict(_DOSSIER_FULL),
+        }
+    )
+    assert state.get("extract_skipped") is not True
+    assert len(extractor.calls) == 1
+
+
+def test_jev_extract_skipped_on_renewal_followup_when_dossier_has_permit() -> None:
+    """A renewal follow-up with the permit restored from the dossier satisfies the orient
+    guard (no extractor run needed for permit detection), so the skip can fire."""
+    extractor = _CountingExtractor()
+    graph = build_graph(
+        Deps(
+            FakeRetriever([SHEET, SHEET_2]),
+            FakeAnswerer(SUPPORTED),
+            jev=_confident_jev(),
+            extractor=extractor,
+        )
+    )
+    state = graph.invoke(
+        {
+            "question": "Et pour renouveler ?",
+            "on": ON,
+            "history": _FOLLOWUP_HISTORY,
+            "dossier": {**_DOSSIER_FULL, "journey_stage": "renewing"},
+        }
+    )
+    assert state.get("extract_skipped") is True
+    assert len(extractor.calls) == 0
+    assert state["response"]["kind"] == "answer"
+
+
+def test_jev_extract_runs_on_followup_correction_and_updates_stale_dossier() -> None:
+    """A natural-language correction in a follow-up ("en fait je suis marocain") signals a
+    new entity: the extractor runs and the extracted nationality updates the stale dossier
+    field instead of being swallowed by the back-filled value."""
+    from rag.extract import ExtractedIntent
+
+    extractor = _CountingExtractor(ExtractedIntent(nationality_iso="MA"))
+    graph = build_graph(
+        Deps(
+            FakeRetriever([SHEET, SHEET_2]),
+            FakeAnswerer(SUPPORTED),
+            jev=_confident_jev(),
+            extractor=extractor,
+        )
+    )
+    state = graph.invoke(
+        {
+            "question": "En fait je suis marocain, pas algérien : quel titre de séjour ?",
+            "on": ON,
+            "history": _FOLLOWUP_HISTORY,
+            "dossier": dict(_DOSSIER_FULL),
+        }
+    )
+    assert state.get("extract_skipped") is not True
+    assert len(extractor.calls) == 1
+    # The correction propagated: state and the persisted dossier carry the new regime.
+    assert state["nationality"] == "moroccan"
+    assert state["regime_id"] == "moroccan_1987"
+    assert state["dossier"] is not None
+    assert state["dossier"].nationality == "moroccan"
+    assert state["dossier"].regime_id == "moroccan_1987"
+
+
+def test_explicit_request_nationality_overridden_by_extractor_on_correction() -> None:
+    """On a correction turn the extractor wins even over an explicit `AskRequest`
+    nationality: the current message states the corrected fact, so the stale panel
+    value must not survive (Turn-3 Dossier/regime overwrite fix)."""
+    from rag.extract import ExtractedIntent
+
+    extractor = _CountingExtractor(ExtractedIntent(nationality_iso="MA"))
+    graph = build_graph(
+        Deps(
+            FakeRetriever([SHEET, SHEET_2]),
+            FakeAnswerer(SUPPORTED),
+            jev=_confident_jev(),
+            extractor=extractor,
+        )
+    )
+    state = graph.invoke(
+        {
+            "question": "En fait je suis marocain, pas algérien : quel titre ?",
+            "on": ON,
+            "nationality": "tunisian",
+            "history": _FOLLOWUP_HISTORY,
+            "dossier": dict(_DOSSIER_FULL),
+        }
+    )
+    assert len(extractor.calls) == 1
+    assert state["nationality"] == "moroccan"
+    assert state["regime_id"] == "moroccan_1987"
+    assert state["dossier"].nationality == "moroccan"
+    assert state["dossier"].regime_id == "moroccan_1987"
+
+
+def test_explicit_request_nationality_wins_when_extractor_is_silent() -> None:
+    """Phase-3 precedence: legacy flat request fields are ui_edits and the extractor's
+    profile_patch is applied after them (chat wins over ui_edits) — so an explicit
+    `AskRequest` nationality wins exactly when the extractor states no nationality."""
+    from rag.extract import ExtractedIntent
+
+    extractor = _CountingExtractor(ExtractedIntent())  # silent on nationality
+    graph = build_graph(
+        Deps(
+            FakeRetriever([SHEET, SHEET_2]),
+            FakeAnswerer(SUPPORTED),
+            extractor=extractor,
+        )
+    )
+    state = graph.invoke(
+        {
+            "question": "Quels sont les délais de renouvellement ?",
+            "on": ON,
+            "nationality": "tunisian",
+            "history": _FOLLOWUP_HISTORY,
+        }
+    )
+    assert len(extractor.calls) == 1
+    assert state["nationality"] == "tunisian"
+    assert state["regime_id"] == "tunisian_1988"
+
+
+def test_extractor_nationality_wins_over_explicit_request_field() -> None:
+    """When the extractor states a nationality this turn, the chat-stated fact wins over the
+    legacy `AskRequest` panel field (Phase-1 reduce order: ui_edits, then TurnDelta)."""
+    from rag.extract import ExtractedIntent
+
+    extractor = _CountingExtractor(ExtractedIntent(nationality_iso="MA"))
+    graph = build_graph(
+        Deps(
+            FakeRetriever([SHEET, SHEET_2]),
+            FakeAnswerer(SUPPORTED),
+            extractor=extractor,
+        )
+    )
+    state = graph.invoke(
+        {
+            "question": "Quels sont les délais de renouvellement ?",
+            "on": ON,
+            "nationality": "tunisian",
+            "history": _FOLLOWUP_HISTORY,
+        }
+    )
+    assert len(extractor.calls) == 1
+    assert state["nationality"] == "moroccan"
+    assert state["regime_id"] == "moroccan_1987"
+
+
+def test_turn3_correction_overrides_stale_explicit_nationality_and_drives_pack() -> None:
+    """Turn 3: "En fait je me suis trompé, je suis marocain et j habite à Lyon." sent with a
+    stale explicit nationality="algerian" request field and the Turn-2 algerian dossier
+    (Paris). The correction signal opens every field to extraction: nationality/regime
+    become moroccan/moroccan_1987, the city becomes Lyon (69123, region 84), the persisted
+    dossier is updated, and the regime pack is loaded for moroccan_1987 before retrieve."""
+    from rag.extract import ExtractedIntent
+
+    extractor = _CountingExtractor(ExtractedIntent(nationality_iso="MA", location_query="Lyon"))
+    pack = _FakePackSource([_MOROCCAN_ARTICLE])
+    graph = build_graph(
+        Deps(
+            FakeRetriever([SHEET, SHEET_2]),
+            FakeAnswerer(SUPPORTED),
+            jev=_confident_jev(),
+            extractor=extractor,
+            pack_source=pack,
+            location_searcher=FakeSearcher(),  # type: ignore[arg-type]
+        )
+    )
+    state = graph.invoke(
+        {
+            "question": "En fait je me suis trompé, je suis marocain et j habite à Lyon.",
+            "on": ON,
+            "nationality": "algerian",  # stale explicit request field from the Turn-1 panel
+            "history": _FOLLOWUP_HISTORY,
+            "dossier": {**_DOSSIER_FULL, "city": "75056", "department": "75"},
+        }
+    )
+    # The correction signal keeps the extractor running (no skip) and opens all fields.
+    assert state.get("extract_skipped") is not True
+    assert len(extractor.calls) == 1
+    # Corrected profile in state and in the persisted dossier.
+    assert state["nationality"] == "moroccan"
+    assert state["regime_id"] == "moroccan_1987"
+    assert state["commune_code"] == "69123"
+    assert state["region_code"] == "84"
+    dossier = state["dossier"]
+    assert dossier is not None
+    assert dossier.nationality == "moroccan"
+    assert dossier.regime_id == "moroccan_1987"
+    assert dossier.city == "69123"
+    assert dossier.department == "84"
+    # Regime pack loaded for the corrected regime; retrieval follows it. The carried permit
+    # ("employee", a salary-threshold permit) selects the "work" pack context.
+    assert pack.calls == [("moroccan_1987", "work")]
+    assert state["regime_pack_chunk_ids"] == [_MOROCCAN_ARTICLE.id]
+    # Partial exclusivity: the plan retrieves the treaty regime AND general CESEDA.
+    assert state["dual_regime_ids"] == ["moroccan_1987", "general"]
+    assert state["response"]["regime_id"] == "moroccan_1987"
 
 
 def test_jev_general_argmax_skips_secondary_regime_fanout() -> None:
@@ -2208,11 +2628,11 @@ def test_jev_dual_regime_retrieval_fires() -> None:
     assert response["kind"] == "answer"
 
 
-def test_soft_union_regime_fanout_capped_at_two_nongeneral_plus_general() -> None:
-    """Fan-out cap: Jev qualifies two regimes (algerian_1968 + tunisian_1988) while
-    detect_regime on the question text returns moroccan_1987 — the union is exactly
-    [moroccan_1987, algerian_1968, 'general']: the deterministic hit first, at most 2
-    non-general regimes total (Jev probability order), 'general' appended last, never 4."""
+def test_detected_partial_regime_unions_general_despite_jev_others() -> None:
+    """Phase 3: the plan's retrieval regimes come from the EFFECTIVE regime only (here
+    moroccan_1987, detected in the text and winning over Jev's algerian/tunisian guesses):
+    partial exclusivity unions general — exactly [moroccan_1987, general], never a 4-way
+    fan-out."""
     jev = FakeJev(
         _jev(
             regime="algerian_1968",
@@ -2221,7 +2641,8 @@ def test_soft_union_regime_fanout_capped_at_two_nongeneral_plus_general() -> Non
     )
     graph = build_graph(Deps(FakeRetriever([SHEET, AGREEMENT]), FakeAnswerer(SUPPORTED), jev=jev))
     state = graph.invoke({"question": "Je suis marocain, quelle carte ?", "on": ON})
-    assert state["dual_regime_ids"] == ["moroccan_1987", "algerian_1968", "general"]
+    assert state["regime_id"] == "moroccan_1987"
+    assert state["dual_regime_ids"] == ["moroccan_1987", "general"]
 
 
 def test_jev_v3_004_stays_answer_below_override_threshold() -> None:
@@ -2326,39 +2747,57 @@ def test_jev_reranker_timeout_falls_back_cleanly(monkeypatch: pytest.MonkeyPatch
 # ---------------------------------------------------------------------------
 
 
-def test_inferred_regime_unions_with_general() -> None:
-    """Inferred eu_eea_swiss (no explicit panel) retrieves from BOTH eu_eea_swiss and
-    general buckets — soft union, not a hard pre-filter."""
+def test_inferred_eu_regime_retrieves_only_its_regime() -> None:
+    """Plan-driven retrieval regimes (data-driven exclusivity): an inferred eu_eea_swiss
+    regime retrieves ONLY its own regime (eu_free_movement exclusivity), not a union."""
     jev = FakeJev(_jev(regime="eu_eea_swiss"))
     graph = build_graph(Deps(FakeRetriever([SHEET, SHEET_2]), FakeAnswerer(SUPPORTED), jev=jev))
     state = graph.invoke({"question": "Je suis europeen, quelle carte ?", "on": ON})
-    dual = state.get("dual_regime_ids") or []
-    assert "eu_eea_swiss" in dual
-    assert "general" in dual  # soft union: inferred regime + general
+    assert state["dual_regime_ids"] == ["eu_eea_swiss"]
+    assert state["plan"] is not None
+    assert state["plan"].retrieval_regimes == ["eu_eea_swiss"]
+
+
+def test_partial_regime_unions_with_general() -> None:
+    """Partial-exclusivity regimes (moroccan_1987 / tunisian_1988) ALWAYS retrieve general
+    CESEDA chunks alongside the treaty chunks — the plan's retrieval_regimes union."""
+    jev = FakeJev(_jev(regime="moroccan_1987"))
+    graph = build_graph(Deps(FakeRetriever([SHEET, SHEET_2]), FakeAnswerer(SUPPORTED), jev=jev))
+    state = graph.invoke({"question": "Je suis marocain, quelle carte ?", "on": ON})
+    assert state["dual_regime_ids"] == ["moroccan_1987", "general"]
+    assert state["plan"].retrieval_regimes == ["moroccan_1987", "general"]
+
+
+def test_complete_regime_rights_retrieves_treaty_only() -> None:
+    """Complete-exclusivity regime (algerian_1968) on a rights question retrieves ONLY the
+    treaty — the general CESEDA chunks are not unioned in."""
+    jev = FakeJev(_jev(regime="algerian_1968"))
+    graph = build_graph(Deps(FakeRetriever([SHEET, AGREEMENT]), FakeAnswerer(SUPPORTED), jev=jev))
+    state = graph.invoke({"question": "Ma femme est algerienne, quel titre ?", "on": ON})
+    assert state["dual_regime_ids"] == ["algerian_1968"]
+    assert state["plan"].retrieval_regimes == ["algerian_1968"]
 
 
 def test_explicit_panel_regime_stays_strict() -> None:
-    """Explicit nationality='algerian' in the request panel is a HARD filter: no forced
-    union with general."""
+    """Explicit nationality='algerian' in the request panel resolves the complete-
+    exclusivity regime: retrieval is the treaty only, no forced union with general."""
     jev = FakeJev(_jev(regime="general"))
     graph = build_graph(Deps(FakeRetriever([SHEET, AGREEMENT]), FakeAnswerer(SUPPORTED), jev=jev))
     state = graph.invoke(
         {"question": "Ma femme est algerienne, quel titre ?", "on": ON, "nationality": "algerian"}
     )
-    dual = state.get("dual_regime_ids") or []
-    assert dual == ["algerian_1968"]  # explicit only, no "general" appended
+    assert state["dual_regime_ids"] == ["algerian_1968"]
 
 
-def test_detected_treaty_regime_joins_soft_union_when_jev_says_general() -> None:
+def test_detected_treaty_regime_wins_over_jev_general() -> None:
     """H9: Jev regime='general' on a question that names an Algerian national — the
-    deterministic detect_regime hit joins the soft union, so BOTH algerian_1968 and
-    general buckets are searched (a Jev 'general' never erases a treaty hit)."""
+    deterministic detect_regime hit wins (Jev 'general' never erases a treaty detection),
+    so the plan retrieves the algerian_1968 treaty only (complete exclusivity, rights)."""
     jev = FakeJev(_jev(regime="general"))
     graph = build_graph(Deps(FakeRetriever([SHEET, AGREEMENT]), FakeAnswerer(SUPPORTED), jev=jev))
     state = graph.invoke({"question": "Je suis algerien, quelle carte ?", "on": ON})
-    dual = state.get("dual_regime_ids") or []
-    assert "algerian_1968" in dual
-    assert "general" in dual  # never hard-excluded either: reranker + precedence decide
+    assert state.get("regime_id") == "algerian_1968"
+    assert state["dual_regime_ids"] == ["algerian_1968"]
 
 
 def test_jev_general_regime_falls_back_to_detect_regime_in_clarify() -> None:
@@ -2523,3 +2962,99 @@ def test_model_declined_abstain_english_omits_known_nationality() -> None:
     assert "nationality" not in nq
     assert "residence permit type" in nq
     assert "type of job" in nq
+
+
+def test_comparative_nationality_followup_overrides_prior_regime_and_keeps_topic() -> None:
+    """Regression for multi-turn comparative follow-ups:
+    T1: RECE question -> general, topic_summary_fr captured.
+    T2: 'et pour un algérien ?' -> algerian_1968 (DZ).
+    T3: 'un marocain ?' -> must switch to moroccan_1987 (MA) and keep RECE topic in query.
+    T4: 'Je veux savoir ce qui s\'applique à eux' -> stays moroccan_1987 (MA) with RECE topic.
+    """
+    seen_queries: list[str] = []
+
+    class _RecordingRetriever(FakeRetriever):
+        def retrieve(
+            self,
+            question: str,
+            filters: Filters,
+            depth: int = 10,
+            query_vector: Sequence[float] | None = None,
+            lexical_query: str | None = None,
+        ) -> RetrievalResult:
+            seen_queries.append(question)
+            return super().retrieve(question, filters, depth, query_vector, lexical_query)
+
+    class _SilentExtractor:
+        def extract(
+            self,
+            question: str,
+            history: Sequence[tuple[str, str]] = (),
+            known_profile: str = "",
+            active_topic: str = "",
+        ) -> Any:
+            from rag.turn_state import TurnDelta
+
+            return TurnDelta()
+
+    graph = build_graph(
+        Deps(
+            retriever=_RecordingRetriever([SHEET]),
+            answerer=FakeAnswerer(SUPPORTED),
+            extractor=_SilentExtractor(),
+        )
+    )
+
+    q1 = (
+        "Comment obtenir la carte recherche d'emploi "
+        "ou création d'entreprise (RECE) après un master ?"
+    )
+    r1 = graph.invoke({"question": q1, "lang": "fr", "on": date(2026, 6, 1)})
+    assert r1["derived"].effective_regime_id == "general"
+    assert r1["conv_state"].frame is not None
+    assert "RECE" in (r1["conv_state"].frame.topic_summary_fr or "")
+
+    r2 = graph.invoke(
+        {
+            "question": "et pour un algérien ?",
+            "lang": "fr",
+            "on": date(2026, 6, 1),
+            "state": r1["conv_state"].model_dump(mode="json"),
+            "history": [(q1, "Réponse RECE.")],
+        }
+    )
+    assert r2["conv_state"].profile.nationality_iso == "DZ"
+    assert r2["derived"].effective_regime_id == "algerian_1968"
+    assert "RECE" in r2["plan"].retrieval_query
+
+    r3 = graph.invoke(
+        {
+            "question": "un marocain ?",
+            "lang": "fr",
+            "on": date(2026, 6, 1),
+            "state": r2["conv_state"].model_dump(mode="json"),
+            "history": [(q1, "Réponse RECE."), ("et pour un algérien ?", "Accord 1968.")],
+        }
+    )
+    assert r3["conv_state"].profile.nationality_iso == "MA"
+    assert r3["derived"].effective_regime_id == "moroccan_1987"
+    assert r3["plan"].retrieval_regimes == ["moroccan_1987", "general"]
+    assert "RECE" in r3["plan"].retrieval_query
+    assert "marocain" in r3["plan"].retrieval_query.lower()
+
+    r4 = graph.invoke(
+        {
+            "question": "Je veux savoir ce qui s'applique à eux",
+            "lang": "fr",
+            "on": date(2026, 6, 1),
+            "state": r3["conv_state"].model_dump(mode="json"),
+            "history": [
+                (q1, "Réponse RECE."),
+                ("et pour un algérien ?", "Accord 1968."),
+                ("un marocain ?", "Accord 1987 + CESEDA."),
+            ],
+        }
+    )
+    assert r4["conv_state"].profile.nationality_iso == "MA"
+    assert r4["derived"].effective_regime_id == "moroccan_1987"
+    assert "RECE" in r4["plan"].retrieval_query

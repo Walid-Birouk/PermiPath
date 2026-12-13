@@ -61,9 +61,30 @@ def test_graph_scrubs_pii_before_retrieval_and_generation() -> None:
             return super().retrieve(question, filters, depth, query_vector, lexical_query)
 
     class CapturingAnswerer(FakeAnswerer):
-        def answer(self, question, lang, chunks, decision, rules=(), history=(), tool_facts=()):  # type: ignore[no-untyped-def]
+        def answer(  # type: ignore[no-untyped-def]
+            self,
+            question,
+            lang,
+            chunks,
+            decision,
+            rules=(),
+            history=(),
+            tool_facts=(),
+            dossier=None,
+            pack_chunk_ids=(),
+        ):
             seen_questions.append(question)
-            return super().answer(question, lang, chunks, decision, rules, history, tool_facts)
+            return super().answer(
+                question,
+                lang,
+                chunks,
+                decision,
+                rules,
+                history,
+                tool_facts,
+                dossier=dossier,
+                pack_chunk_ids=pack_chunk_ids,
+            )
 
     graph = build_graph(Deps(CapturingRetriever([SHEET]), CapturingAnswerer(SUPPORTED)))
     graph.invoke(

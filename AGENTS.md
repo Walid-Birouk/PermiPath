@@ -63,7 +63,7 @@ source governs.
 4. **Official sources only** in the index. Forums and Facebook groups are NEVER indexed:
    they only supply real questions for the eval set. Secondary sources (e.g. GISTI
    consolidation) are labelled `secondary` and never outrank an official one.
-5. **Pragmatic privacy & data retention (GDPR / CNIL).**
+5. **Data retention & logging hygiene.**
    - **Accounts & billing:** Delegated to Supabase Auth (and Stripe for subscriptions).
      Standard account PII (email, auth state, `stripe_customer_id`) is permitted.
    - **Query & diagnostic logs:** `query_logs` may store user prompts, rewritten retrieval
@@ -107,8 +107,9 @@ source governs.
 - Triage & routing: **Jev** (TypeSafe AI) for fast, parallel structured classification
   via typed primitives (`Choice`, `Noul`, `Score`)—replaces brittle regex fallbacks for
   semantic routing, urgent handoff detection, and gating whether LLM extraction is needed.
-- LLM + embeddings: Configurable via env vars and exposed via `GET /models` with region
-  badges; intent extraction and embeddings via Mistral EU API.
+- LLM + embeddings: Configurable via env vars and exposed via `GET /models`; answer
+  generation, silent turn-delta extraction, and mid-band entailment judging default to
+  DeepSeek (`deepseek-flash`, thinking disabled); embeddings use Mistral (`mistral-embed`).
 - Orchestration: LangGraph `StateGraph` with typed state; project logic in unit-tested
   modules (fusion, precedence, citations, guardrails).
 - Frontend: **Next.js 16** (App Router) + TypeScript + Tailwind; i18n FR/EN.

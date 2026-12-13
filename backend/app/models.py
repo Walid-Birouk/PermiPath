@@ -15,7 +15,7 @@ from rag.answer import ANSWER_MODEL
 router = APIRouter()
 
 DEEPSEEK_MODEL_ID = "deepseek"
-"""Catalog id of the direct DeepSeek API answerer (China-hosted, default when a key is set)."""
+"""Catalog id of the direct DeepSeek API answerer (default when a key is set)."""
 
 Region = Literal["EU", "CN"]
 Provider = Literal["deepseek", "mistral"]
@@ -40,19 +40,19 @@ class ModelsResponse(BaseModel):
 CATALOG: tuple[tuple[str, str, Provider, Region], ...] = (
     (
         DEEPSEEK_MODEL_ID,
-        "DeepSeek Flash (DeepSeek API, China)",
+        "DeepSeek Flash (DeepSeek API)",
         "deepseek",
         "CN",
     ),
     (
         "zai-glm-5-3",
-        "GLM 5.3 (Mistral EU API)",
+        "GLM 5.3 (Mistral API)",
         "mistral",
         "EU",
     ),
     (
         "deepseek-v4-1-flash-1017",
-        "DeepSeek Flash (Mistral EU API)",
+        "DeepSeek Flash (Mistral API)",
         "mistral",
         "EU",
     ),

@@ -4,7 +4,7 @@ The model is behind `Answerer`, so the graph is tested with a fake. `MistralAnsw
 `langchain_mistralai.ChatMistralAI.with_structured_output` (`json_schema` mode: with
 function calling the model returned sentences as `[text, "[id]"]` lists that fail the schema,
 21 of 24 answer items on golden v1, 2026-11-27) with the pinned
-model `zai-glm-5-3` (EU-hosted, D-035; reasoning effort `low`).
+model `zai-glm-5-3` (D-035; reasoning effort `low`).
 """
 
 import hashlib
@@ -12,7 +12,7 @@ import random
 import re
 import time
 from collections.abc import Callable, Collection, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, replace
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from rag._http import post_chat
 from rag.citations import AnswerSentence, _pool_figures, figures
+from rag.dossier import Dossier
 from rag.precedence import PrecedenceDecision
 from rag.retrieval import RetrievedChunk
 from rag.rules import RuleRow
@@ -80,6 +81,13 @@ EXCERPT_CHARS = 2500
 """Aligned with `ingestion.chunker.MAX_CHUNK_CHARS` so the answer model and verifiers see the
 exact same chunk text without tail truncation skew."""
 LANG_NAMES = {"fr": "French", "en": "English"}
+
+HISTORY_TURNS_FULL = 4
+"""Conversation turns rendered in the answer prompt when no dossier is populated."""
+HISTORY_TURNS_WITH_DOSSIER = 3
+"""Conversation turns rendered when a dossier IS populated: the `<dossier>` block already
+carries the persistent user facts (nationality, regime, permit, stage, city), so only the
+most recent turns are needed to resolve follow-up references (Priority 1 token saving)."""
 
 PRECEDENCE_INSTRUCTIONS = {
     "agreement": (
@@ -310,12 +318,45 @@ class Answerer(Protocol):
         rules: Sequence[RuleRow] = (),
         history: Sequence[tuple[str, str]] = (),
         tool_facts: Sequence[ToolFact] = (),
+        dossier: Dossier | None = None,
+        pack_chunk_ids: Collection[str] = (),
     ) -> DraftAnswer: ...
 
 
 def _escape_xml(text: str) -> str:
     """Escape XML delimiters in untrusted data so it cannot break out of prompt tags."""
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _order_chunks_for_prompt(
+    chunks: Sequence[RetrievedChunk], pack_chunk_ids: Collection[str] = ()
+) -> list[RetrievedChunk]:
+    """Deterministic prompt order: regime-pack chunks first, then the remaining hybrid
+    chunks in their merged order, deduplicated by chunk id (a chunk merged from both the
+    pack and hybrid retrieval is rendered exactly once, in the pack block). Pack-first keeps
+    the user-prompt prefix stable across requests sharing a regime, so the provider's prefix
+    cache hits on the regime pack (Priority 1). `to_draft` maps labels through the same
+    order, so `S#` labels stay consistent between prompt and citation check."""
+    seen: set[str] = set()
+    deduped: list[RetrievedChunk] = []
+    for c in chunks:
+        if c.id not in seen:
+            seen.add(c.id)
+            deduped.append(c)
+    if not pack_chunk_ids:
+        return deduped
+    pack_set = set(pack_chunk_ids)
+    return [c for c in deduped if c.id in pack_set] + [c for c in deduped if c.id not in pack_set]
+
+
+def _render_dossier(dossier: Dossier) -> str:
+    """Deterministic `key: value` summary of the persistent dossier (dataclass field order),
+    byte-identical across requests carrying the same dossier."""
+    return "\n".join(
+        f"{f.name}: {getattr(dossier, f.name)}"
+        for f in fields(dossier)
+        if getattr(dossier, f.name) is not None and getattr(dossier, f.name) != ""
+    )
 
 
 def render_messages(
@@ -326,10 +367,15 @@ def render_messages(
     rules: Sequence[RuleRow] = (),
     history: Sequence[tuple[str, str]] = (),
     tool_facts: Sequence[ToolFact] = (),
+    dossier: Dossier | None = None,
+    pack_chunk_ids: Collection[str] = (),
 ) -> tuple[str, str]:
     """Return `(system_prompt, user_prompt)` with instructions separated from XML-delimited
-    untrusted data (`<conversation_history>`, `<user_question>`, `<verified_rules>`,
-    `<verified_tool_facts>`, `<retrieved_sources>`)."""
+    untrusted data. Block order in the user prompt is prefix-cache friendly: the static
+    system instructions stay in the system message, then `<regime_pack>` (deterministic per
+    regime), then the dynamic per-request blocks `<dossier>`, `<conversation_history>`,
+    `<user_question>`, `<verified_rules>`, `<verified_tool_facts>` and `<retrieved_sources>`
+    (hybrid chunks only — pack chunks are deduplicated into `<regime_pack>`)."""
     system = (
         PROMPT_PATH.read_text(encoding="utf-8")
         .format(
@@ -338,18 +384,30 @@ def render_messages(
         )
         .strip()
     )
+    has_dossier = dossier is not None and not dossier.is_empty()
+    ordered = _order_chunks_for_prompt(chunks, pack_chunk_ids)
+    pack_set = set(pack_chunk_ids)
+
     # Clean `title + raw text` only: the synthetic `search_context` prefix is index-only
     # (BM25 `tsv` + embeddings, D-038) and must never reach the generation prompt —
     # `RetrievedChunk` does not carry the field at all.
-    sources = "\n\n".join(
-        f"{label(i)} {_escape_xml(c.title)}\n{_escape_xml(c.text[:EXCERPT_CHARS])}"
-        for i, c in enumerate(chunks)
-    )
+    def _excerpt(i: int, c: RetrievedChunk) -> str:
+        return f"{label(i)} {_escape_xml(c.title)}\n{_escape_xml(c.text[:EXCERPT_CHARS])}"
+
     parts: list[str] = []
+    if pack_set:
+        pack_sources = "\n\n".join(
+            _excerpt(i, c) for i, c in enumerate(ordered) if c.id in pack_set
+        )
+        if pack_sources:
+            parts.append(f"<regime_pack>\n{pack_sources}\n</regime_pack>")
+    if has_dossier and dossier is not None:
+        parts.append(f"<dossier>\n{_escape_xml(_render_dossier(dossier))}\n</dossier>")
     if history:
+        cap = HISTORY_TURNS_WITH_DOSSIER if has_dossier else HISTORY_TURNS_FULL
         turns = "\n".join(
             f"<turn>\n<q>{_escape_xml(q[:400])}</q>\n<a>{_escape_xml(a[:600])}</a>\n</turn>"
-            for q, a in history[-4:]
+            for q, a in history[-cap:]
         )
         parts.append(f"<conversation_history>\n{turns}\n</conversation_history>")
     parts.append(f"<user_question>\n{_escape_xml(question)}\n</user_question>")
@@ -363,7 +421,8 @@ def render_messages(
             f"{tool_label(i)} {_escape_xml(f.render())}" for i, f in enumerate(tool_facts)
         )
         parts.append(f"<verified_tool_facts>\n{listed_tools}\n</verified_tool_facts>")
-    parts.append(f"<retrieved_sources>\n{sources}\n</retrieved_sources>")
+    hybrid = "\n\n".join(_excerpt(i, c) for i, c in enumerate(ordered) if c.id not in pack_set)
+    parts.append(f"<retrieved_sources>\n{hybrid}\n</retrieved_sources>")
     return system, "\n\n".join(parts)
 
 
@@ -375,9 +434,13 @@ def render_prompt(
     rules: Sequence[RuleRow] = (),
     history: Sequence[tuple[str, str]] = (),
     tool_facts: Sequence[ToolFact] = (),
+    dossier: Dossier | None = None,
+    pack_chunk_ids: Collection[str] = (),
 ) -> str:
     """Combined system + user prompt text (for inspection and full-mode tracing)."""
-    system, user = render_messages(question, lang, chunks, decision, rules, history, tool_facts)
+    system, user = render_messages(
+        question, lang, chunks, decision, rules, history, tool_facts, dossier, pack_chunk_ids
+    )
     return f"{system}\n\n{user}"
 
 
@@ -466,17 +529,20 @@ def to_draft(
     rules: Sequence[RuleRow] = (),
     tool_facts: Sequence[ToolFact] = (),
     lang: Literal["fr", "en"] = "fr",
+    pack_chunk_ids: Collection[str] = (),
 ) -> DraftAnswer:
     """Maps source labels back to chunk ids. An unknown label is kept as is, so the citation
-    checker removes the sentence."""
+    checker removes the sentence. Labels follow the prompt order (`_order_chunks_for_prompt`),
+    so `S#` maps to the same chunk the model saw at that label."""
     usage = usage or {}
-    ids = {label(i): c.id for i, c in enumerate(chunks)}
+    ordered = _order_chunks_for_prompt(chunks, pack_chunk_ids)
+    ids = {label(i): c.id for i, c in enumerate(ordered)}
     ids |= {rule_label(i): r.ref for i, r in enumerate(rules)}
     ids |= {tool_label(i): f"tool:{f.id}" for i, f in enumerate(tool_facts)}
     # Figure pool of every citable source, mirroring `faithfulness.citable_texts`, so a
     # section heading may keep a figure only when a source cited by its sentence states it
     # verbatim (rule 6); an unverified heading figure still drops the heading.
-    source_texts = {c.id: f"{c.title}\n{c.text[:EXCERPT_CHARS]}" for c in chunks}
+    source_texts = {c.id: f"{c.title}\n{c.text[:EXCERPT_CHARS]}" for c in ordered}
     source_texts |= {r.ref: r.text(lang) for r in rules}
     source_texts |= {f"tool:{f.id}": f.render() for f in tool_facts}
     pools = {source_id: _pool_figures(text) for source_id, text in source_texts.items()}
@@ -559,8 +625,12 @@ class MistralAnswerer:
         rules: Sequence[RuleRow] = (),
         history: Sequence[tuple[str, str]] = (),
         tool_facts: Sequence[ToolFact] = (),
+        dossier: Dossier | None = None,
+        pack_chunk_ids: Collection[str] = (),
     ) -> DraftAnswer:
-        system, user = render_messages(question, lang, chunks, decision, rules, history, tool_facts)
+        system, user = render_messages(
+            question, lang, chunks, decision, rules, history, tool_facts, dossier, pack_chunk_ids
+        )
         prompt = f"{system}\n\n{user}"
         result = self._structured.invoke([("system", system), ("human", user)])
         parsed = result.get("parsed") if isinstance(result, dict) else None
@@ -576,7 +646,9 @@ class MistralAnswerer:
                 completion_tokens=tokens["completion_tokens"],
             )
         else:
-            draft = to_draft(parsed, usage, chunks, rules, tool_facts, lang=lang)
+            draft = to_draft(
+                parsed, usage, chunks, rules, tool_facts, lang=lang, pack_chunk_ids=pack_chunk_ids
+            )
         return replace(draft, model=self.model, prompt=prompt, prompt_version=PROMPT_VERSION)
 
 
@@ -624,8 +696,12 @@ class DeepSeekAnswerer:
         rules: Sequence[RuleRow] = (),
         history: Sequence[tuple[str, str]] = (),
         tool_facts: Sequence[ToolFact] = (),
+        dossier: Dossier | None = None,
+        pack_chunk_ids: Collection[str] = (),
     ) -> DraftAnswer:
-        system, user = render_messages(question, lang, chunks, decision, rules, history, tool_facts)
+        system, user = render_messages(
+            question, lang, chunks, decision, rules, history, tool_facts, dossier, pack_chunk_ids
+        )
         prompt = f"{system}\n\n{user}"
         body = post_chat(
             self._client,
@@ -663,5 +739,7 @@ class DeepSeekAnswerer:
                 completion_tokens=usage["output_tokens"],
             )
         else:
-            draft = to_draft(parsed, usage, chunks, rules, tool_facts, lang=lang)
+            draft = to_draft(
+                parsed, usage, chunks, rules, tool_facts, lang=lang, pack_chunk_ids=pack_chunk_ids
+            )
         return replace(draft, model=self.model, prompt=prompt, prompt_version=PROMPT_VERSION)

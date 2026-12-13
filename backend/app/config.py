@@ -49,7 +49,7 @@ class Settings(BaseSettings):
     default; enable with `REGIME_PACK_ENABLED=1`."""
     two_tier_entailment_enabled: bool = False
     """Opt-in for the two-tier faithfulness gate (`rag.entailment`): a fast System 1 Noul per
-    claim sentence, escalating only mid-band probabilities to the `mistral-large-4-0` judge.
+    claim sentence, escalating only mid-band probabilities to the `deepseek-flash` judge.
     OFF by default — enable with `TWO_TIER_ENTAILMENT_ENABLED=1`."""
     entailment_fast_provider: str = "auto"
     """Fast tier of the two-tier gate: `auto` (gemini-decision-1 when GEMINI_API_KEY is set,
@@ -58,8 +58,9 @@ class Settings(BaseSettings):
     """Noul P(supported) at or below this is unsupported without escalation."""
     entailment_uncertain_high: float = 0.80
     """Noul P(supported) at or above this is supported without escalation."""
-    extractor_model: str = "mistral-small-2506"
-    """EU-hosted Mistral model for the silent intent extractor (D-026); cheap and fast by design."""
+    extractor_model: str = "deepseek-flash"
+    """Default silent intent/delta extractor model: DeepSeek Flash (thinking disabled) — Mistral
+    is reserved for embeddings only."""
     context_model: str = "mistral-small-2506"
     """Mistral model for ingestion-time contextual retrieval prefixes."""
     piste_client_id: str | None = None

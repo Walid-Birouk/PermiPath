@@ -79,6 +79,8 @@ class _FakeAnswerer:
         rules: Sequence[Any] = (),
         history: Sequence[tuple[str, str]] = (),
         tool_facts: Sequence[Any] = (),
+        dossier: Any = None,
+        pack_chunk_ids: Any = (),
     ) -> DraftAnswer:
         return SUPPORTED
 
