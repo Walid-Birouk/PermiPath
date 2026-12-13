@@ -2974,12 +2974,25 @@ def test_comparative_nationality_followup_overrides_prior_regime_and_keeps_topic
     seen_queries: list[str] = []
 
     class _RecordingRetriever(FakeRetriever):
-        def retrieve(self, question, filters, depth=10, query_vector=None, lexical_query=None):
+        def retrieve(
+            self,
+            question: str,
+            filters: Filters,
+            depth: int = 10,
+            query_vector: Sequence[float] | None = None,
+            lexical_query: str | None = None,
+        ) -> RetrievalResult:
             seen_queries.append(question)
             return super().retrieve(question, filters, depth, query_vector, lexical_query)
 
     class _SilentExtractor:
-        def extract(self, question, history=(), known_profile="", active_topic=""):
+        def extract(
+            self,
+            question: str,
+            history: Sequence[tuple[str, str]] = (),
+            known_profile: str = "",
+            active_topic: str = "",
+        ) -> Any:
             from rag.turn_state import TurnDelta
 
             return TurnDelta()

@@ -255,7 +255,7 @@ export interface Copy {
   modelWhyLabel: string;
   askButton: string;
   askingButton: string;
-  loadingSteps: [string, string, string];
+  loadingSteps: string[];
   loadingSlowNote: string;
   examplesLabel: string;
   examples: StarterExample[];
@@ -479,11 +479,12 @@ export const COPY: Record<Lang, Copy> = {
     askButton: "Envoyer",
     askingButton: "Recherche…",
     loadingSteps: [
-      "Analyse du cadre juridique et du régime",
-      "Recherche dans Légifrance et Service-Public.gouv.fr",
-      "Vérification des citations et des chiffres officiels",
+      "Réflexion en cours…",
+      "Consultation des textes officiels…",
+      "Vérification des règles applicables…",
+      "Rédaction de la réponse…",
     ],
-    loadingSlowNote: "Vérification approfondie des sources officielles en cours…",
+    loadingSlowNote: "Encore quelques secondes…",
     examplesLabel: "Exemples pour démarrer",
     examples: [
       {
@@ -854,11 +855,12 @@ export const COPY: Record<Lang, Copy> = {
     askButton: "Ask",
     askingButton: "Searching…",
     loadingSteps: [
-      "Checking legal scope and applicable regime",
-      "Searching Légifrance and Service-Public.gouv.fr",
-      "Verifying article citations and official figures",
+      "Thinking…",
+      "Looking up official texts…",
+      "Checking what applies…",
+      "Drafting your answer…",
     ],
-    loadingSlowNote: "Cross-checking article-level citations…",
+    loadingSlowNote: "Taking a few more seconds…",
     examplesLabel: "Try asking",
     examples: [
       {

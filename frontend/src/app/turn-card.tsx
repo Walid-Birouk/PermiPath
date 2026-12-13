@@ -425,12 +425,14 @@ export function TurnCard({
     if (!isLoading) {
       return;
     }
-    const t1 = window.setTimeout(() => setLoadingStep(1), 450);
-    const t2 = window.setTimeout(() => setLoadingStep(2), 1200);
-    const tSlow = window.setTimeout(() => setSlowLoading(true), 3500);
+    const t1 = window.setTimeout(() => setLoadingStep(1), 900);
+    const t2 = window.setTimeout(() => setLoadingStep(2), 2400);
+    const t3 = window.setTimeout(() => setLoadingStep(3), 4200);
+    const tSlow = window.setTimeout(() => setSlowLoading(true), 8000);
     return () => {
       window.clearTimeout(t1);
       window.clearTimeout(t2);
+      window.clearTimeout(t3);
       window.clearTimeout(tSlow);
     };
   }, [isLoading]);
@@ -555,61 +557,28 @@ export function TurnCard({
         )}
       </header>
 
-      {/* Loading progress rail */}
+      {/* Calm thinking indicator */}
       {isLoading && (
         <div
           role="status"
           aria-busy="true"
-          className="flex flex-col gap-4 rounded-2xl border border-slate-300/90 bg-white p-5 dark:border-zinc-800/80 dark:bg-zinc-900/60"
+          className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white/80 px-5 py-4 dark:border-zinc-800/80 dark:bg-zinc-900/50"
         >
-          <ol className="flex flex-col gap-2.5">
-            {t.loadingSteps.map((label, idx) => {
-              const done = idx < loadingStep;
-              const current = idx === loadingStep;
-              return (
-                <li
-                  key={label}
-                  className={`flex items-center gap-2.5 text-xs transition-opacity duration-300 ${
-                    done
-                      ? "text-slate-700 dark:text-zinc-400"
-                      : current
-                        ? "font-medium text-slate-900 dark:text-zinc-100"
-                        : "text-slate-700 opacity-50 dark:text-zinc-600"
-                  }`}
-                >
-                  <span
-                    className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] ${
-                      done
-                        ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
-                        : current
-                          ? "bg-primary-100 text-primary-700 dark:bg-primary-950 dark:text-primary-300"
-                          : "bg-slate-100 text-slate-700 dark:bg-zinc-800 dark:text-zinc-600"
-                    }`}
-                    aria-hidden="true"
-                  >
-                    {done ? (
-                      "✓"
-                    ) : current ? (
-                      <span className="relative flex h-2 w-2">
-                        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary-400 opacity-70" />
-                        <span className="relative inline-flex h-2 w-2 rounded-full bg-primary-600 dark:bg-primary-400" />
-                      </span>
-                    ) : (
-                      "•"
-                    )}
-                  </span>
-                  <span>{label}</span>
-                </li>
-              );
-            })}
-          </ol>
+          <div className="flex items-center gap-2.5 text-sm text-slate-700 dark:text-zinc-300">
+            <span className="relative flex h-2.5 w-2.5 shrink-0" aria-hidden="true">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary-400 opacity-70" />
+              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-primary-600 dark:bg-primary-400" />
+            </span>
+            <span className="animate-pulse font-medium">
+              {t.loadingSteps[Math.min(loadingStep, t.loadingSteps.length - 1)]}
+            </span>
+          </div>
           {slowLoading && (
-            <p className="text-[11px] text-slate-700 dark:text-zinc-400">{t.loadingSlowNote}</p>
+            <p className="text-xs text-slate-500 dark:text-zinc-400">{t.loadingSlowNote}</p>
           )}
-          <div className="flex flex-col gap-2 pt-1">
-            <div className="h-2.5 w-11/12 animate-pulse rounded-full bg-slate-200/80 dark:bg-zinc-800" />
-            <div className="h-2.5 w-4/5 animate-pulse rounded-full bg-slate-200/80 dark:bg-zinc-800" />
-            <div className="h-2.5 w-3/5 animate-pulse rounded-full bg-slate-200/80 dark:bg-zinc-800" />
+          <div className="flex flex-col gap-2 pt-0.5">
+            <div className="h-2 w-11/12 animate-pulse rounded-full bg-slate-200/70 dark:bg-zinc-800" />
+            <div className="h-2 w-3/4 animate-pulse rounded-full bg-slate-200/70 dark:bg-zinc-800" />
           </div>
         </div>
       )}

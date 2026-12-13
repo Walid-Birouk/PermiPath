@@ -287,8 +287,8 @@ button:disabled,
 }
 
 /* ------------------------------------------------------------------ */
-/* Composer: thin animated blue → white → red shimmer border while     */
-/* thinking (data-thinking="true") or when the box is focused/clicked  */
+/* Composer: thin animated blue → white → red shimmer border ONLY      */
+/* while searching/thinking (data-thinking="true")                     */
 /* ------------------------------------------------------------------ */
 
 @keyframes composer-shimmer {
@@ -322,8 +322,7 @@ button:disabled,
   pointer-events: none;
 }
 
-.ask-composer[data-thinking="true"]::before,
-.ask-composer:focus-within::before {
+.ask-composer[data-thinking="true"]::before {
   opacity: 1;
   animation: composer-shimmer 2.8s linear infinite;
 }
@@ -362,8 +361,7 @@ button:disabled,
     animation-duration: 120s !important;
   }
 
-  .ask-composer[data-thinking="true"]::before,
-  .ask-composer:focus-within::before {
+  .ask-composer[data-thinking="true"]::before {
     animation: none;
     opacity: 0.6;
   }
