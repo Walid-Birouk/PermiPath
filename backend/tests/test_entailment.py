@@ -13,8 +13,13 @@ import pytest
 
 from rag.answer import DraftAnswer
 from rag.citations import AnswerSentence
-from rag.entailment import EntailmentConfig, TwoTierEntailmentGate, resolve_fast_provider
-from rag.faithfulness import JudgedAnswer, SentenceVerdict, Verdict
+from rag.entailment import (
+    EntailmentConfig,
+    TwoTierEntailmentGate,
+    default_judge,
+    resolve_fast_provider,
+)
+from rag.faithfulness import DeepSeekJudge, JudgedAnswer, MistralJudge, SentenceVerdict, Verdict
 from rag.graph import Deps, build_graph
 from rag.retrieval import Filters, RetrievalResult, RetrievedChunk
 
@@ -79,6 +84,8 @@ class _FakeAnswerer:
         rules: Sequence[Any] = (),
         history: Sequence[tuple[str, str]] = (),
         tool_facts: Sequence[Any] = (),
+        dossier: Any = None,
+        pack_chunk_ids: Any = (),
     ) -> DraftAnswer:
         return self.draft
 
@@ -109,6 +116,30 @@ def test_resolve_fast_provider_graceful_without_keys(monkeypatch: pytest.MonkeyP
     assert resolve_fast_provider(EntailmentConfig(fast_provider="jev")) is None
     monkeypatch.setattr("rag.entailment._gemini_key", lambda: None)
     assert resolve_fast_provider(EntailmentConfig(fast_provider="gemini")) is None
+
+
+# ------------------------------------------------------------- default judge
+def test_default_judge_is_deepseek_flash_when_key_set(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Phase 2: the mid-band LLM judge defaults to DeepSeekJudge (deepseek-flash) whenever
+    DEEPSEEK_API_KEY is available — mistral-large-4-0 is never the default judge."""
+    monkeypatch.setattr("rag.entailment._deepseek_key", lambda: "ds-key")
+    judge = default_judge()
+    assert isinstance(judge, DeepSeekJudge)
+    assert judge.provider == "deepseek"
+    assert judge.model == "deepseek-flash"
+    assert judge.max_tokens == 512
+
+
+def test_default_judge_falls_back_to_mistral_only_without_deepseek_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("rag.entailment._deepseek_key", lambda: None)
+    monkeypatch.setattr("rag.entailment._mistral_key", lambda: "mi-key")
+    judge = default_judge()
+    assert isinstance(judge, MistralJudge)  # legacy fallback only, opt-in otherwise
+    monkeypatch.setattr("rag.entailment._mistral_key", lambda: None)
+    with pytest.raises(RuntimeError, match="both unset"):
+        default_judge()
 
 
 # ------------------------------------------------------------- gate behaviour

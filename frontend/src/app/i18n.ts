@@ -1,5 +1,10 @@
 import { SHARED_LABELS_EN, SHARED_LABELS_FR } from "../lib/i18n-shared";
-import type { Dossier, DossierField } from "../lib/dossier";
+import type {
+  ConversationState,
+  DerivedProfile,
+  Dossier,
+  DossierField,
+} from "../lib/dossier";
 
 export type Lang = "fr" | "en";
 export type Nationality = "unknown" | "other" | "algerian" | "tunisian" | "moroccan";
@@ -158,8 +163,17 @@ export interface AskResponse {
   feedback_token?: string | null;
   /** The merged persistent dossier after this turn (backend `rag.dossier.Dossier.to_mapping`);
    *  the client sends it back as `AskRequest.dossier` on the next `/ask` call so known
-   *  facts survive across turns. Absent on older backends. */
+   *  facts survive across turns. Absent on older backends. Legacy projection of `state`;
+   *  multi-turn clients use `state` instead. */
   dossier?: Dossier | null;
+  /** The authoritative multi-turn conversation state after this turn (backend
+   *  `rag.turn_state.ConversationState` JSON); the client sends it back as
+   *  `AskRequest.state` on the next `/ask` call. Absent on older backends. */
+  state?: ConversationState | null;
+  /** Server-computed derived profile after this turn (backend `DerivedProfile`:
+   *  nationality label, regime ids, geo codes) — display only, never sent back.
+   *  Absent on older backends. */
+  derived?: DerivedProfile | null;
 }
 
 export interface StarterExample {
@@ -438,11 +452,11 @@ export const COPY: Record<Lang, Copy> = {
     },
     modelLabel: "Modèle",
     modelHint:
-      "DeepSeek répond via l’API DeepSeek hébergée en Chine (CN) ; les modèles Mistral via l’API Mistral UE.",
+      "Choisissez le modèle de réponse (DeepSeek Flash par défaut).",
     modelOptions: {
-      deepseek: "DeepSeek Flash (défaut · CN)",
-      "zai-glm-5-3": "GLM 5.3 (UE)",
-      "deepseek-v4-1-flash-1017": "DeepSeek Flash (UE · éco)",
+      deepseek: "DeepSeek Flash (défaut)",
+      "zai-glm-5-3": "GLM 5.3",
+      "deepseek-v4-1-flash-1017": "DeepSeek Flash (Mistral)",
     },
     modelShortOptions: {
       deepseek: "DeepSeek",
@@ -455,9 +469,9 @@ export const COPY: Record<Lang, Copy> = {
       "deepseek-v4-1-flash-1017": "EU",
     },
     modelDescriptions: {
-      deepseek: "Par défaut · API DeepSeek directe (CN)",
-      "zai-glm-5-3": "Précision maximale · API Mistral UE",
-      "deepseek-v4-1-flash-1017": "Rapide · ~5× moins cher · API Mistral UE",
+      deepseek: "Par défaut · API DeepSeek directe",
+      "zai-glm-5-3": "Précision maximale · API Mistral",
+      "deepseek-v4-1-flash-1017": "Rapide · API Mistral",
     },
     modelWhy: "Pourquoi",
     modelWhyTitle: "Voir le benchmark des modèles sur /metrics",
@@ -813,11 +827,11 @@ export const COPY: Record<Lang, Copy> = {
     },
     modelLabel: "Model",
     modelHint:
-      "DeepSeek runs on the DeepSeek API hosted in China (CN); Mistral models run on the Mistral EU API.",
+      "Choose the answer model (DeepSeek Flash by default).",
     modelOptions: {
-      deepseek: "DeepSeek Flash (default · CN)",
-      "zai-glm-5-3": "GLM 5.3 (EU)",
-      "deepseek-v4-1-flash-1017": "DeepSeek Flash (EU · eco)",
+      deepseek: "DeepSeek Flash (default)",
+      "zai-glm-5-3": "GLM 5.3",
+      "deepseek-v4-1-flash-1017": "DeepSeek Flash (Mistral)",
     },
     modelShortOptions: {
       deepseek: "DeepSeek",
@@ -830,9 +844,9 @@ export const COPY: Record<Lang, Copy> = {
       "deepseek-v4-1-flash-1017": "EU",
     },
     modelDescriptions: {
-      deepseek: "Default · direct DeepSeek API (CN)",
-      "zai-glm-5-3": "Highest accuracy · Mistral EU API",
-      "deepseek-v4-1-flash-1017": "Fast · ~5× cheaper · Mistral EU API",
+      deepseek: "Default · direct DeepSeek API",
+      "zai-glm-5-3": "Highest accuracy · Mistral API",
+      "deepseek-v4-1-flash-1017": "Fast · Mistral API",
     },
     modelWhy: "Why",
     modelWhyTitle: "View model benchmark on /metrics",

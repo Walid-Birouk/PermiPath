@@ -108,6 +108,8 @@ class _StubAnswerer:
         rules: Sequence[RuleRow] = (),
         history: Sequence[tuple[str, str]] = (),
         tool_facts: Sequence[object] = (),
+        dossier: object = None,
+        pack_chunk_ids: object = (),
     ) -> DraftAnswer:
         return DraftAnswer(
             declined=False,

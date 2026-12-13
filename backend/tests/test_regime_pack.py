@@ -106,6 +106,8 @@ class _FakeRetriever:
 class _FakeAnswerer:
     def __init__(self) -> None:
         self.seen_chunks: list[list[str]] = []
+        self.seen_pack_chunk_ids: list[tuple[str, ...]] = []
+        self.seen_dossiers: list[Any] = []
 
     def answer(
         self,
@@ -116,8 +118,12 @@ class _FakeAnswerer:
         rules: Sequence[Any] = (),
         history: Sequence[tuple[str, str]] = (),
         tool_facts: Sequence[Any] = (),
+        dossier: Any = None,
+        pack_chunk_ids: Any = (),
     ) -> DraftAnswer:
         self.seen_chunks.append([c.id for c in chunks])
+        self.seen_pack_chunk_ids.append(tuple(pack_chunk_ids))
+        self.seen_dossiers.append(dossier)
         first = chunks[0].id if chunks else GENERAL_SHEET.id
         return DraftAnswer(
             declined=False,
@@ -154,6 +160,17 @@ def test_pack_context_work_vs_core() -> None:
     assert pack_context(None, "labor") == "work"
     assert pack_context("renewing", "immigration") == "core"
     assert pack_context(None, None) == "core"
+
+
+def test_pack_context_never_work_for_arriving_student() -> None:
+    """Permit guard: a student who is still ARRIVING never gets the "work" pack, even on a
+    labor-domain frame (mirrors `turn_state._regime_pack_key`)."""
+    assert pack_context("arriving", "labor", subject_permit="student") == "core"
+    assert pack_context("arriving", "immigration", subject_permit="student") == "core"
+    # ...but a student at a work stage does get the work pack.
+    assert pack_context("working", "immigration", subject_permit="student") == "work"
+    # Other permits are unaffected by the guard.
+    assert pack_context("arriving", "labor", subject_permit="employee") == "work"
 
 
 def test_algerian_work_pack_contains_the_required_sources() -> None:
@@ -260,6 +277,36 @@ def test_regime_pack_merged_on_algerian_work_query() -> None:
     assert F2215.id in answerer.seen_chunks[-1]
 
 
+def test_answer_node_forwards_pack_ids_and_dossier_to_answerer() -> None:
+    """Priority 1 wiring: the answerer receives the regime-pack chunk ids (so it can render
+    the `<regime_pack>` block right after the static system prefix) and the merged dossier
+    (so it can render the `<dossier>` block and trim history)."""
+    pack = [ARTICLE_7, F2215]
+    source = _FakePackSource(pack)
+    answerer = _FakeAnswerer()
+    graph = build_graph(Deps(_FakeRetriever([GENERAL_SHEET]), answerer, pack_source=source))
+    state = graph.invoke(
+        {
+            "question": "Je suis algérien salarié, quels documents pour renouveler ?",
+            "on": ON,
+            "nationality": "algerian",
+            "permit_type": "employee",
+            "stage": "renewing",
+            "dossier": {
+                "nationality": "algerian",
+                "regime_id": "algerian_1968",
+                "permit": "employee",
+            },
+        }
+    )
+    assert answerer.seen_pack_chunk_ids[-1] == tuple(state["regime_pack_chunk_ids"])
+    assert set(answerer.seen_pack_chunk_ids[-1]) == {ARTICLE_7.id, F2215.id}
+    dossier = answerer.seen_dossiers[-1]
+    assert dossier is not None
+    assert dossier.nationality == "algerian"
+    assert dossier.permit == "employee"
+
+
 def test_dossier_regime_drives_pack_on_status_change_followup() -> None:
     """A follow-up that names no nationality ("changer de statut vers salarié") must
     still use the regime persisted in the dossier: the algerian_1968 WORK pack
@@ -272,7 +319,13 @@ def test_dossier_regime_drives_pack_on_status_change_followup() -> None:
         {
             "question": "Et si je veux changer de statut vers salarié ?",
             "on": ON,
-            "dossier": {"regime_id": "algerian_1968", "journey_stage": "job_offer"},
+            # The client sends back the full legacy dossier (nationality + regime_id);
+            # the regime is re-derived from the nationality, never from a stored leaf.
+            "dossier": {
+                "nationality": "algerian",
+                "regime_id": "algerian_1968",
+                "journey_stage": "job_offer",
+            },
         }
     )
     assert state["regime_id"] == "algerian_1968"
@@ -299,13 +352,17 @@ def test_explicit_nationality_beats_dossier_regime_on_followup() -> None:
     assert all(call[0] != "algerian_1968" for call in source.calls)
 
 
-def test_general_regime_gets_core_pack_and_no_pack_without_source() -> None:
+def test_general_regime_gets_no_pack_and_no_pack_without_source() -> None:
+    """Phase 3: the regime pack key comes from `plan.regime_pack_key`, which is None for
+    the general regime (no bilateral/EU pack applies), so no pack is fetched for a
+    general-regime turn even when a pack source is wired."""
     pack_chunk = _chunk("fact_sheet:F2208:0", "Carte de résident fictive.", "fact_sheet")
     source = _FakePackSource([pack_chunk])
     graph = build_graph(Deps(_FakeRetriever([GENERAL_SHEET]), _FakeAnswerer(), pack_source=source))
     state = graph.invoke({"question": "Quels sont les titres de séjour ?", "on": ON})
-    assert ("general", "core") in source.calls
-    assert state["regime_pack_chunk_ids"] == [pack_chunk.id]
+    assert state["plan"] is not None and state["plan"].regime_pack_key is None
+    assert source.calls == []
+    assert state["regime_pack_chunk_ids"] == []
 
     graph2 = build_graph(Deps(_FakeRetriever([GENERAL_SHEET]), _FakeAnswerer()))
     state2 = graph2.invoke(

@@ -895,6 +895,8 @@ def test_graph_runs_structured_tools_in_parallel_and_degrades_gracefully() -> No
             rules: Sequence[RuleRow] = (),
             history: Sequence[tuple[str, str]] = (),
             tool_facts: Sequence[ToolFact] = (),
+            dossier: Any = None,
+            pack_chunk_ids: Any = (),
         ) -> DraftAnswer:
             assert len(tool_facts) == 1
             return DraftAnswer(

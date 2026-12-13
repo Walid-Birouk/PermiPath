@@ -107,7 +107,7 @@ def build_readonly_agent():
     from app.locations import get_location_searcher
     from ingestion.annuaire.client import AnnuaireClient
     from rag.embeddings import MistralEmbedder
-    from rag.extract import MistralIntentExtractor
+    from rag.extract import default_extractor
     from rag.graph import Deps, build_graph
     from rag.local_office import LocalOfficeTool, PostgresOfficeCache
     from rag.retrieval import HybridRetriever
@@ -150,7 +150,7 @@ def build_readonly_agent():
             ),
             employer_tool=EmployerLookupTool(cache=tool_cache),
             tension_tool=JobTensionTool(store=PostgresTensionStore(engine), cache=tool_cache),
-            extractor=MistralIntentExtractor(key, model=settings.extractor_model),
+            extractor=default_extractor(),
             location_searcher=get_location_searcher(),
         )
     )

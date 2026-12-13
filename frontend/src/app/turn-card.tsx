@@ -13,6 +13,7 @@ import {
   isTreatyNationality,
   JourneyStage,
   Lang,
+  NATIONALITY_ISO,
   Nationality,
   PermitType,
   SourceItem,
@@ -46,14 +47,17 @@ export interface ThreadTurn {
   error?: string;
   /** Thumbs feedback the user gave on this turn's answer (POST /feedback). */
   feedback?: "up" | "down" | null;
+  /** The `ui_edits` this turn was run with, so a retry re-sends the same explicit
+   *  UI context (profile/frame keys; explicit null clears). */
+  uiEdits?: Record<string, unknown>;
 }
 
-/** Context the user picked in the inline missing-context panel (values default to the
- *  turn's own context, so an untouched field re-sends what was already sent). */
+/** Context the user picked in the inline missing-context panel, expressed as the
+ *  `ui_edits` record for the re-run (backend profile/frame keys; an explicit `null`
+ *  clears the field). Values default to the turn's own context, so an untouched
+ *  field re-sends what was already sent. */
 export interface ContextPatch {
-  nationality: Nationality;
-  permitType: PermitType | "";
-  location: CommuneOption | null;
+  uiEdits: Record<string, unknown>;
 }
 
 const SOURCE_TYPE_DOT: Record<string, string> = {
@@ -369,13 +373,23 @@ function MissingContextPanel({
       <div>
         <button
           type="button"
-          onClick={() =>
-            onRerun({
-              nationality: ctxNationality,
-              permitType: ctxPermitType,
-              location: ctxLocation,
-            })
-          }
+          onClick={() => {
+            // Translate the picked chips into `ui_edits` (backend profile keys):
+            // nationality -> nationality_iso ("unknown"/"other" clear it, the backend
+            // re-derives the label), permit -> current_permit, city -> commune_code.
+            const uiEdits: Record<string, unknown> = {};
+            if (missing.includes("nationality")) {
+              uiEdits.nationality_iso =
+                ctxNationality === "unknown" ? null : (NATIONALITY_ISO[ctxNationality] ?? null);
+            }
+            if (missing.includes("permit_type")) {
+              uiEdits.current_permit = ctxPermitType || null;
+            }
+            if (missing.includes("city")) {
+              uiEdits.commune_code = ctxLocation?.code ?? null;
+            }
+            onRerun({ uiEdits });
+          }}
           disabled={disabled || !rerunReady}
           className="inline-flex items-center gap-1.5 rounded-lg bg-[#1A56DB] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:bg-black/[0.06] disabled:text-[#5F6368] dark:disabled:bg-zinc-800 dark:disabled:text-zinc-600"
         >

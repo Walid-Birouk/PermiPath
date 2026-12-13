@@ -233,6 +233,7 @@ def search(
     depth: int = DEPTH,
     *,
     regime_id: str | None = None,
+    retrieval_regimes: Sequence[str] | None = None,
     domains: tuple[str, ...] | None = None,
     nationality_iso: str | None = None,
     stage: str | None = None,
@@ -240,9 +241,19 @@ def search(
     topic_override: precedence.Topic | None = None,
     domain: str | None = None,
 ) -> SearchResult:
-    """Hybrid retrieval under data-driven precedence. `nationality_iso` (the user's
-    country, ISO alpha-2) attaches the unindexed-bilateral-agreement caveat to the
-    decision when that country has a non-indexed Franco-bilateral agreement (D-033).
+    """Hybrid retrieval under data-driven precedence.
+
+    `retrieval_regimes` (Phase 3, from `TurnPlan.retrieval_regimes`) is the list of regimes
+    to retrieve: each regime runs a full hybrid search and the per-regime pools are merged
+    (deduplicated by chunk id, re-ordered by the primary — first — regime's precedence
+    decision), so a partial-exclusivity regime (moroccan_1987 / tunisian_1988) retrieves its
+    treaty chunks alongside the general CESEDA chunks without starving non-treaty topics.
+    `regime_id` is kept for backward compatibility (evals/`retrievers.py`): it is equivalent
+    to `retrieval_regimes=[regime_id]`; when both are given, `retrieval_regimes` wins.
+
+    `nationality_iso` (the user's country, ISO alpha-2) attaches the
+    unindexed-bilateral-agreement caveat to the decision when that country has a
+    non-indexed Franco-bilateral agreement (D-033).
     `retrieval_query` overrides only the French lexical query sent to the retriever (a
     standalone French query resolving follow-ups from history) while `precedence.decide`
     keeps running on `question` and the vector ranking embeds both texts when they differ;
@@ -250,6 +261,71 @@ def search(
     in `precedence.decide`; `stage` softly boosts chunks tagged with that journey stage;
     `domain` (the inferred question domain) gates treaty regimes whose `governed_domains`
     do not contain it back to `general`."""
+    regimes = list(retrieval_regimes) if retrieval_regimes else [regime_id]
+    results = [
+        _search_single(
+            retriever,
+            question,
+            algerian,
+            on,
+            depth,
+            regime_id=regime,
+            domains=domains,
+            nationality_iso=nationality_iso,
+            stage=stage,
+            retrieval_query=retrieval_query,
+            topic_override=topic_override,
+            domain=domain,
+        )
+        for regime in regimes
+    ]
+    if len(results) == 1:
+        return results[0]
+    # Merge the per-regime pools: deduplicate by chunk id, keep the primary (first)
+    # regime's decision, and re-apply its deterministic precedence order so a governing
+    # treaty chunk still ranks ahead of general CESEDA chunks in the merged pool.
+    all_chunks: list[RetrievedChunk] = []
+    seen_ids: set[str] = set()
+    for result in results:
+        for chunk in result.chunks:
+            if chunk.id not in seen_ids:
+                seen_ids.add(chunk.id)
+                all_chunks.append(chunk)
+    all_chunks.sort(key=lambda c: -c.score)
+    ordered = _filter_eu_out_of_regime(
+        precedence.order(all_chunks, results[0].decision), results[0].decision
+    )
+    pool_chunks: list[RetrievedChunk] = []
+    seen_pool: set[str] = set()
+    for result in results:
+        for chunk in result.pool_chunks:
+            if chunk.id not in seen_pool:
+                seen_pool.add(chunk.id)
+                pool_chunks.append(chunk)
+    return SearchResult(
+        chunks=ordered[:depth],
+        decision=results[0].decision,
+        embedding_tokens=sum(r.embedding_tokens for r in results),
+        pool_chunks=tuple(pool_chunks),
+    )
+
+
+def _search_single(
+    retriever: Retriever,
+    question: str,
+    algerian: bool,
+    on: date,
+    depth: int = DEPTH,
+    *,
+    regime_id: str | None = None,
+    domains: tuple[str, ...] | None = None,
+    nationality_iso: str | None = None,
+    stage: str | None = None,
+    retrieval_query: str | None = None,
+    topic_override: precedence.Topic | None = None,
+    domain: str | None = None,
+) -> SearchResult:
+    """Single-regime hybrid retrieval under data-driven precedence (see `search`)."""
     decision = precedence.decide(
         question,
         algerian,

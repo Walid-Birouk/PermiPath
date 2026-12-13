@@ -1,4 +1,5 @@
-/** Unit tests for the Dossier round-trip helpers (`src/lib/dossier.ts`).
+/** Unit tests for the Dossier round-trip helpers and the Phase-4 conversation-state
+ *  helpers (`src/lib/dossier.ts`).
  *  Run with the Node built-in runner (no extra test dependency): `npm test`.
  *  Salary fixtures use an obviously fake value — never a statutory/SMIC figure
  *  (AGENTS.md rule 6).
@@ -7,10 +8,18 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  applyUiEditsPreview,
+  buildStatePills,
   dossierEntries,
+  emptyState,
   isEmptyDossier,
+  isEmptyState,
   mergeDossier,
+  stateFromLegacyDossier,
+  stateFromLegacyThread,
   withDossier,
+  type ConversationState,
+  type DerivedProfile,
   type Dossier,
 } from "./dossier.ts";
 
@@ -72,4 +81,142 @@ test("dossierEntries lists only non-empty fields, in stable order, for the summa
   );
   assert.equal(entries.find((e) => e.field === "salary_eur")?.value, 424242);
   assert.deepEqual(dossierEntries(null), []);
+});
+
+// ---------------------------------------------------------------------------
+// Phase 4: ConversationState / DerivedProfile helpers.
+// ---------------------------------------------------------------------------
+
+test("emptyState is blank and isEmptyState recognises blank vs known states", () => {
+  const blank = emptyState();
+  assert.deepEqual(blank, { profile: {}, frame: null });
+  assert.equal(isEmptyState(blank), true);
+  assert.equal(isEmptyState(null), true);
+  assert.equal(isEmptyState({ profile: { nationality_iso: null }, frame: null }), true);
+  assert.equal(isEmptyState({ profile: { commune_code: "75056" }, frame: null }), false);
+  assert.equal(isEmptyState({ profile: {}, frame: { stage: "renewing" } }), false);
+});
+
+test("applyUiEditsPreview sets fields, and explicit null clears them", () => {
+  const state: ConversationState = {
+    profile: { nationality_iso: "DZ", commune_code: "75056", salary_gross: 424242 },
+    frame: { stage: "renewing" },
+  };
+  // A pending edit overwrites for the optimistic render.
+  const preview = applyUiEditsPreview(state, {
+    current_permit: "student",
+    stage: "working",
+    nationality_iso: "TN",
+  });
+  assert.equal(preview.profile.current_permit, "student");
+  assert.equal(preview.profile.nationality_iso, "TN");
+  assert.equal(preview.profile.commune_code, "75056"); // untouched fields survive
+  assert.equal(preview.frame?.stage, "working");
+  // Explicit null clears the field (backend ui_edits none_clears semantics).
+  const cleared = applyUiEditsPreview(state, { nationality_iso: null, stage: null });
+  assert.equal(cleared.profile.nationality_iso, null);
+  assert.equal(cleared.frame?.stage, null);
+  // A frame edit on a frameless state creates the frame.
+  const framed = applyUiEditsPreview(emptyState(), { stage: "arriving" });
+  assert.deepEqual(framed.frame, { stage: "arriving" });
+  // Unknown keys (location_query, job_query) are not previewed.
+  const raw = applyUiEditsPreview(emptyState(), { location_query: "Lyon" });
+  assert.deepEqual(raw, { profile: {}, frame: null });
+  // The input state is not mutated.
+  assert.equal(state.profile.nationality_iso, "DZ");
+  assert.equal(state.frame?.stage, "renewing");
+});
+
+test("stateFromLegacyDossier migrates the v1 dossier mapping", () => {
+  const state = stateFromLegacyDossier({
+    nationality: "algerian",
+    regime_id: "algerian_1968", // derived server-side: dropped
+    permit: "employee",
+    journey_stage: "working",
+    city: "69001",
+    department: "69", // derived server-side: dropped
+    occupation: "Boulanger",
+    salary_eur: 424242,
+  });
+  assert.deepEqual(state, {
+    profile: {
+      nationality_iso: "DZ",
+      current_permit: "employee",
+      commune_code: "69001",
+      occupation: "Boulanger",
+      salary_gross: 424242,
+    },
+    frame: { stage: "working" },
+  });
+  // Non-treaty / unknown nationalities carry no ISO code.
+  assert.deepEqual(stateFromLegacyDossier({ nationality: "other" }).profile, {});
+  assert.deepEqual(stateFromLegacyDossier(null), { profile: {}, frame: null });
+  assert.deepEqual(stateFromLegacyDossier({}), { profile: {}, frame: null });
+});
+
+test("stateFromLegacyThread migrates a v1 persisted thread (flat fields over dossier)", () => {
+  const state = stateFromLegacyThread({
+    nationality: "moroccan",
+    stage: "job_offer",
+    permitType: "student",
+    location: { code: "75056" },
+    dossier: { nationality: "moroccan", permit: "employee", city: "69001", salary_eur: 424242 },
+  });
+  // Flat UI selections win over the legacy dossier values.
+  assert.deepEqual(state, {
+    profile: {
+      nationality_iso: "MA",
+      current_permit: "student",
+      commune_code: "75056",
+      salary_gross: 424242,
+    },
+    frame: { stage: "job_offer" },
+  });
+  // A v1 thread without any context migrates to a blank state.
+  assert.deepEqual(stateFromLegacyThread({ nationality: "unknown" }), emptyState());
+});
+
+test("buildStatePills lists known facts in stable order, using derived geo/labels", () => {
+  const derived: DerivedProfile = {
+    nationality_label: "algerian",
+    profile_regime_id: "algerian_1968",
+    effective_regime_id: "algerian_1968",
+    commune_name: "Paris",
+    department_code: "75",
+    region_code: "11",
+  };
+  const state: ConversationState = {
+    profile: {
+      nationality_iso: "DZ",
+      commune_code: "75056",
+      current_permit: "employee",
+      salary_gross: 424242,
+    },
+    frame: { stage: "job_offer" },
+  };
+  const pills = buildStatePills(state, derived);
+  assert.deepEqual(
+    pills.map((p) => p.key),
+    ["nationality", "regime", "permit", "stage", "city", "salary"],
+  );
+  assert.equal(pills.find((p) => p.key === "nationality")?.value, "algerian");
+  assert.equal(pills.find((p) => p.key === "city")?.value, "Paris · 75 · 11");
+  assert.equal(pills.find((p) => p.key === "salary")?.value, 424242);
+  // Blank state -> no pills; "general" regime and "unknown" nationality are hidden.
+  assert.deepEqual(buildStatePills(emptyState(), null), []);
+  assert.deepEqual(
+    buildStatePills(emptyState(), {
+      nationality_label: "unknown",
+      profile_regime_id: "general",
+      effective_regime_id: "general",
+    }),
+    [],
+  );
+  // A pending nationality edit previews through the ISO code even before the server
+  // recomputes `derived`.
+  const preview = buildStatePills(
+    applyUiEditsPreview(emptyState(), { nationality_iso: "TN" }),
+    null,
+  );
+  assert.deepEqual(preview, [{ key: "nationality", value: "tunisian" }]);
 });

@@ -37,6 +37,9 @@ def _make_response(
     missing_critical_context: float = 0.1,
     missing_field: str = "none",
     missing_field_conf: float = 0.9,
+    turn_relation: str = "continue",
+    turn_relation_conf: float = 0.9,
+    updates_profile: float = 0.1,
 ) -> MagicMock:
     """Build a mock SystemOneResponse with the given answers."""
     if regime_probs is None:
@@ -54,12 +57,14 @@ def _make_response(
         ),
         "topic": MagicMock(choice=topic, confidence=topic_conf),
         "missing_field": MagicMock(choice=missing_field, confidence=missing_field_conf),
+        "turn_relation": MagicMock(choice=turn_relation, confidence=turn_relation_conf),
     }
     resp.nouls = {
         "handoff": MagicMock(noul=handoff),
         "personal": MagicMock(noul=personal),
         "needs_slot_extraction": MagicMock(noul=needs_slot_extraction),
         "missing_critical_context": MagicMock(noul=missing_critical_context),
+        "updates_profile": MagicMock(noul=updates_profile),
     }
     return resp
 
@@ -363,9 +368,114 @@ class TestNewQuestions:
         assert "needs_slot_extraction" in _QUESTIONS
         assert "missing_critical_context" in _QUESTIONS
         assert "missing_field" in _QUESTIONS
+        assert "turn_relation" in _QUESTIONS
+        assert "updates_profile" in _QUESTIONS
         # M1: the unconsumed, uncalibrated `injection` Noul is no longer billed —
         # `guardrails.scope.detect_injection` is the sole injection gate.
         assert "injection" not in _QUESTIONS
+
+    def test_turn_relation_choice_criteria(self) -> None:
+        """turn_relation is a Choice over exactly continue|pivot|correction (no
+        'hypothetical' or other extra values)."""
+        from typesafe_sdk import Choice
+
+        question = _QUESTIONS["turn_relation"]
+        assert isinstance(question, Choice)
+        criteria = cast("dict[str, str]", question.criteria)
+        assert set(criteria.keys()) == {"continue", "pivot", "correction"}
+        assert "hypothetical" not in criteria
+
+    def test_updates_profile_is_noul_with_criteria(self) -> None:
+        from typesafe_sdk import Noul
+
+        question = _QUESTIONS["updates_profile"]
+        assert isinstance(question, Noul)
+        criteria = question.criteria
+        assert isinstance(criteria, dict)
+        assert set(criteria.keys()) == {"true", "false"}
+
+    def test_turn_relation_and_updates_profile_exposed(self) -> None:
+        mock_resp = _make_response(turn_relation="correction", updates_profile=0.92)
+        patcher, _ = _patch_client(mock_resp)
+        with patcher:
+            result = asyncio.run(
+                classify_routing(
+                    "En fait je suis marocain, pas algérien",
+                    known_profile="nationality_iso=DZ",
+                    active_topic="renouvellement carte de séjour",
+                )
+            )
+        assert result.turn_relation == "correction"
+        assert result.updates_profile == pytest.approx(0.92)
+        assert result.confidences["turn_relation"] == pytest.approx(0.9)
+        assert result.confidences["updates_profile"] == pytest.approx(0.92)
+
+    def test_turn_relation_defaults_to_continue(self) -> None:
+        """A routing built without the new answers still reports continue / 0.0."""
+        from rag.jev_router import JevRouting
+
+        routing = JevRouting(
+            domain="immigration",
+            stage="none",
+            regime="general",
+            topic="rights",
+            handoff=False,
+            personal=False,
+        )
+        assert routing.turn_relation == "continue"
+        assert routing.updates_profile == 0.0
+
+    def test_known_profile_and_active_topic_in_state(self) -> None:
+        """known_profile / active_topic are included in the state sent to Jev."""
+        mock_resp = _make_response()
+        patcher, mock_client = _patch_client(mock_resp)
+        with patcher:
+            asyncio.run(
+                classify_routing(
+                    "Et les délais ?",
+                    previous_question="Je renouvelle ma carte",
+                    known_profile="nationality_iso: MA, current_permit: student",
+                    active_topic="renouvellement titre étudiant",
+                )
+            )
+        call_kwargs = mock_client.system_one.call_args
+        assert call_kwargs is not None
+        state = call_kwargs.kwargs.get("state") or call_kwargs.args[0]
+        assert state.get("known_profile") == "nationality_iso: MA, current_permit: student"
+        assert state.get("active_topic") == "renouvellement titre étudiant"
+        assert state.get("previous_question") == "Je renouvelle ma carte"
+        assert state.get("question") == "Et les délais ?"
+
+    def test_state_omits_empty_state_keys(self) -> None:
+        """known_profile / active_topic are only sent when non-empty (backward compat)."""
+        mock_resp = _make_response()
+        patcher, mock_client = _patch_client(mock_resp)
+        with patcher:
+            asyncio.run(classify_routing("Quels sont les délais ?"))
+        call_kwargs = mock_client.system_one.call_args
+        assert call_kwargs is not None
+        state = call_kwargs.kwargs.get("state") or call_kwargs.args[0]
+        assert "known_profile" not in state
+        assert "active_topic" not in state
+        assert "previous_question" not in state
+
+    def test_classify_routing_sync_passes_state_params(self) -> None:
+        from rag.jev_router import classify_routing_sync
+
+        mock_resp = _make_response(turn_relation="pivot", updates_profile=0.0)
+        patcher, mock_client = _patch_client(mock_resp)
+        with patcher:
+            result = classify_routing_sync(
+                "Quelle recette de couscous ?",
+                known_profile="nationality_iso: MA",
+                active_topic="renouvellement titre étudiant",
+            )
+        assert result.turn_relation == "pivot"
+        call_kwargs = mock_client.system_one.call_args
+        assert call_kwargs is not None
+        state = call_kwargs.kwargs.get("state") or call_kwargs.args[0]
+        assert state.get("known_profile") == "nationality_iso: MA"
+        assert state.get("active_topic") == "renouvellement titre étudiant"
 
 
 class TestDualRegimes:

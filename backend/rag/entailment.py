@@ -2,12 +2,15 @@
 
 Measured on `evals/golden/faithfulness.yaml` (2026-12-11, see evals/bench/): a single
 System 1 Noul call catches 6/6 French condition-swap / figure-distortion cases at
-p50 ~165 ms (`jev-1.14.0`) / ~252 ms (`gemini-decision-1`) vs p50 ~4.5 s for the
-`mistral-large-4-0` judge. This module wires that as an opt-in gate: a fast System 1
-Noul per sentence decides clear cases; only mid-band (uncertain) probabilities escalate
-to the LLM judge. Disabled by default — offline evals and unit tests are unaffected, and
-with no System 1 key configured it degrades gracefully to the judge (or `unjudged` when
-no judge is configured either).
+p50 ~165 ms (`jev-1.14.0`) / ~252 ms (`gemini-decision-1`) vs p50 ~4.5 s for the LLM judge.
+This module wires that as an opt-in gate: a fast System 1 Noul per sentence decides clear
+cases; only mid-band (uncertain) probabilities escalate to the LLM judge. The DEFAULT
+mid-band judge is `DeepSeekJudge` on `deepseek-flash` (thinking disabled, tight
+`max_tokens`) via `default_judge()` whenever `DEEPSEEK_API_KEY` is set — `mistral-large-4-0`
+is never the default judge anymore (Mistral is for embeddings only); `MistralJudge` remains
+as an opt-in/injected judge for tests and evals. Disabled by default — offline evals and
+unit tests are unaffected, and with no System 1 key configured it degrades gracefully to
+the judge (or `unjudged` when no judge is configured either).
 
 No legal figures are hardcoded here (AGENTS.md, rule 6); the question text only restates
 the support criteria of `rag/prompts/faithfulness.v1.md`.
@@ -70,6 +73,53 @@ def _typesafe_key() -> str | None:
         return key.get_secret_value() if key is not None else None
     except Exception:
         return None
+
+
+def _deepseek_key() -> str | None:
+    """`DEEPSEEK_API_KEY` OS env first (tests monkeypatch it), then `.env` via Settings."""
+    env = os.environ.get("DEEPSEEK_API_KEY")
+    if env:
+        return env
+    try:
+        from app.config import get_settings
+
+        key = get_settings().deepseek_api_key
+        return key.get_secret_value() if key is not None else None
+    except Exception:
+        return None
+
+
+def _mistral_key() -> str | None:
+    """`MISTRAL_API_KEY` OS env first, then `.env` via Settings."""
+    env = os.environ.get("MISTRAL_API_KEY")
+    if env:
+        return env
+    try:
+        from app.config import get_settings
+
+        key = get_settings().mistral_api_key
+        return key.get_secret_value() if key is not None else None
+    except Exception:
+        return None
+
+
+def default_judge() -> Judge:
+    """Default mid-band LLM judge for the two-tier gate.
+
+    `DeepSeekJudge` (`deepseek-flash`, thinking explicitly disabled, tight `max_tokens`)
+    when `DEEPSEEK_API_KEY` is set — the default since Phase 2; the legacy `MistralJudge`
+    (`mistral-large-4-0`) only as a fallback when no DeepSeek key is configured. Mistral is
+    never the default judge when a DeepSeek key is available (Mistral = embeddings only).
+    """
+    from rag.faithfulness import DeepSeekJudge, MistralJudge
+
+    deepseek_key = _deepseek_key()
+    if deepseek_key:
+        return DeepSeekJudge(deepseek_key)
+    mistral_key = _mistral_key()
+    if mistral_key:
+        return MistralJudge(mistral_key)
+    raise RuntimeError("DEEPSEEK_API_KEY and MISTRAL_API_KEY are both unset")
 
 
 def resolve_fast_provider(config: EntailmentConfig) -> str | None:

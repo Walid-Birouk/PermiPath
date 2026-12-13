@@ -153,8 +153,18 @@ REGIME_PACKS: dict[str, dict[str, tuple[tuple[str, str, bool], ...]]] = {
 WORK_CONTEXT_STAGES = frozenset({"job_offer", "working", "finishing"})
 
 
-def pack_context(stage: str | None, domain: str | None) -> str:
-    """`work` for work-authorisation / status-change questions, else `core`."""
+def pack_context(
+    stage: str | None, domain: str | None, *, subject_permit: str | None = None
+) -> str:
+    """`work` for work-authorisation / status-change questions, else `core`.
+
+    Permit guard: a frame with `subject_permit == "student"` and `stage == "arriving"`
+    NEVER gets the "work" pack — a student who is still arriving has no work
+    authorisation question, so the core residence pack applies (mirrors
+    `rag.turn_state._regime_pack_key`, which the graph consumes via
+    `plan.regime_pack_key`)."""
+    if subject_permit == "student" and stage == "arriving":
+        return "core"
     if stage in WORK_CONTEXT_STAGES or domain == "labor":
         return "work"
     return "core"
