@@ -2963,6 +2963,7 @@ def test_model_declined_abstain_english_omits_known_nationality() -> None:
     assert "residence permit type" in nq
     assert "type of job" in nq
 
+
 def test_comparative_nationality_followup_overrides_prior_regime_and_keeps_topic() -> None:
     """Regression for multi-turn comparative follow-ups:
     T1: RECE question -> general, topic_summary_fr captured.

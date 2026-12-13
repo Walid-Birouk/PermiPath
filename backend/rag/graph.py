@@ -949,8 +949,7 @@ def build_graph(deps: Deps) -> Any:
             )
         )
         mentions_nationality = (
-            detect_regime(question, None) != "general"
-            or detect_unindexed_iso(question) is not None
+            detect_regime(question, None) != "general" or detect_unindexed_iso(question) is not None
         )
         skip = (
             deps.extractor is not None

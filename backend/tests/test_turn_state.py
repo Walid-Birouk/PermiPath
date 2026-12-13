@@ -568,6 +568,7 @@ class TestToLegacyDossier:
         assert dossier.department == "84"
         assert dossier.salary_eur == 30000.0
 
+
 def test_continue_frame_precedence_jev_does_not_override_delta_or_ui() -> None:
     prior = ConversationState(
         frame=TopicFrame(domain="immigration", stage="renewing", intent_topic="rights")
