@@ -50,6 +50,15 @@ def test_manifest_fixes_and_additions() -> None:
     assert ceseda_include["LEGIARTI000042776296"] == "L436-3"
     assert ceseda_include["LEGIARTI000053547087"] == "L436-4"
     assert ceseda_include["LEGIARTI000042776292"] == "L436-5"
+    # Bucket 3 pinned VIGUEUR articles (verified live 2026-12-14).
+    assert ceseda_include["LEGIARTI000046872799"] == "L436-10"
+    assert ceseda_include["LEGIARTI000043982311"] == "L435-1"
+    assert ceseda_include["LEGIARTI000049044146"] == "L435-4"
+    assert ceseda_include["LEGIARTI000042776510"] == "L425-9"
+    assert ceseda_include["LEGIARTI000042776490"] == "L426-4"
+    assert ceseda_include["LEGIARTI000049059458"] == "L411-5"
+    for fid in ("F11201", "F16053", "F17146", "F17164", "F35032", "F18362", "F22117"):
+        assert fid in sheets, f"Missing Bucket 3 sheet {fid}"
     # ANEF tele-service articles: in-force VIGUEUR ids verified via the live API on 2026-12-11.
     # R431-2: mandatory ANEF list + offline fallback; R431-3: prefecture filing for the rest.
     assert ceseda_include["LEGIARTI000047333333"] == "R431-2"

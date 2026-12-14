@@ -7,7 +7,7 @@ import type {
 } from "../lib/dossier";
 
 export type Lang = "fr" | "en";
-export type Nationality = "unknown" | "other" | "algerian" | "tunisian" | "moroccan";
+export type Nationality = "unknown" | "other" | "algerian" | "tunisian" | "moroccan" | "eu_eea";
 export type PermitType =
   | "student"
   | "employee"
@@ -24,6 +24,7 @@ export const NATIONALITY_ORDER: Nationality[] = [
   "algerian",
   "tunisian",
   "moroccan",
+  "eu_eea",
   "other",
 ];
 
@@ -36,6 +37,7 @@ export const INLINE_NATIONALITY_ORDER: Nationality[] = [
   "algerian",
   "tunisian",
   "moroccan",
+  "eu_eea",
   "other",
 ];
 
@@ -56,9 +58,23 @@ export const NATIONALITY_ISO: Partial<Record<Nationality, string>> = {
   moroccan: "MA",
 };
 
+/** Translate a UI Nationality option into strict `ui_edits` without non-ISO sentinels. */
+export function nationalityUiEdits(nat: Nationality): Record<string, unknown> {
+  if (nat === "unknown") {
+    return { nationality_iso: null, regime_override: null };
+  }
+  if (nat === "eu_eea") {
+    return { nationality_iso: null, regime_override: "eu_eea_swiss" };
+  }
+  if (nat === "other") {
+    return { nationality_iso: null, regime_override: "general" };
+  }
+  return { nationality_iso: NATIONALITY_ISO[nat] ?? null, regime_override: null };
+}
+
 /** Nationalities governed (wholly or partly) by a bilateral agreement. */
 export function isTreatyNationality(nat: Nationality): boolean {
-  return nat in NATIONALITY_ISO;
+  return nat === "algerian" || nat === "tunisian" || nat === "moroccan";
 }
 export type ModelId = "deepseek" | "zai-glm-5-3" | "deepseek-v4-1-flash-1017";
 /** Selector order for the model switcher. */
@@ -74,6 +90,31 @@ export type JourneyStage =
 export interface AnswerSentence {
   text: string;
   sources: number[];
+  role?: "claim" | "gap" | "clarify";
+}
+
+export interface LegalBriefRegime {
+  id: string;
+  label: string;
+  exclusivity: "general" | "complete" | "partial" | "eu_free_movement";
+}
+
+export interface LegalBriefFact {
+  label: string;
+  value: string;
+  status: "meets" | "fails" | "not_applicable" | "info";
+  source?: number | null;
+}
+
+export interface LegalBriefPortal {
+  label: string;
+  url: string;
+}
+
+export interface LegalBrief {
+  governing_regime: LegalBriefRegime;
+  verified_facts: LegalBriefFact[];
+  official_portals: LegalBriefPortal[];
 }
 
 export interface AnswerBlock {
@@ -140,6 +181,7 @@ export interface AskResponse {
   lang: Lang;
   lang_detected?: boolean;
   model?: string | null;
+  summary?: string | null;
   sentences: AnswerSentence[];
   blocks?: AnswerBlock[];
   follow_ups?: string[];
@@ -152,6 +194,7 @@ export interface AskResponse {
   notices: string[];
   governing: "agreement" | "general" | null;
   regime_id?: string | null;
+  brief?: LegalBrief | null;
   reason: string | null;
   abstain_reason: string | null;
   /** Daily question quota, present when the backend tracks it (anonymous or account). */
@@ -239,8 +282,12 @@ export interface Copy {
   hideOfficeDetails: string;
   nextStepPickCity: string;
   missingContextHeading: string;
-  missingContextHint: string;
-  rerunButton: string;
+  missingContextPrompts: {
+    nationality: string;
+    permit_type: string;
+    city: string;
+    multi: string;
+  };
   permitTypeLabel: string;
   permitTypeAny: string;
   permitTypeOptions: Record<PermitType, string>;
@@ -256,12 +303,19 @@ export interface Copy {
   askButton: string;
   askingButton: string;
   loadingSteps: string[];
+  loadingTips: string[];
   loadingSlowNote: string;
+  apiWakingNotice: string;
+  apiReadyNotice: string;
+  moreExamples: (n: number) => string;
+  fewerExamples: string;
+  briefFactCount: (n: number) => string;
   examplesLabel: string;
   examples: StarterExample[];
   kindLabels: Record<AskResponse["kind"], string>;
   governingAgreement: string;
   governingAgreements: Record<string, string>;
+  regimeShortLabels: Record<string, string>;
   sourcesHeading: string;
   answerHeading: string;
   relatedHeading: string;
@@ -269,6 +323,23 @@ export interface Copy {
   hideSources: string;
   copyAnswer: string;
   copied: string;
+  exportPdf: string;
+  exportPdfBusy: string;
+  briefHeading: string;
+  briefStatusLabels: Record<LegalBriefFact["status"], string>;
+  summaryHeading: string;
+  legalBasisHeading: string;
+  legalBasisCount: (n: number) => string;
+  collapseLabel: string;
+  expandLabel: string;
+  showLegalBasis: (n: number) => string;
+  hideLegalBasis: string;
+  gapLabel: string;
+  clarifyLabel: string;
+  clarifyReplyPlaceholder: string;
+  clarifySend: string;
+  clarifyPrefix: string;
+  streamStages: Record<"routing" | "extracting" | "retrieving" | "drafting" | "verifying", string>;
   feedbackUp: string;
   feedbackDown: string;
   verifiedRuleBadge: string;
@@ -277,6 +348,7 @@ export interface Copy {
   sourceTypes: Record<string, string>;
   secondaryBadge: string;
   noticesHeading: string;
+  noticesCompactHint: string;
   handoffLinksHeading: string;
   fallbackFollowUps: Record<JourneyStage | "default", string[]>;
   errors: {
@@ -390,6 +462,7 @@ export const COPY: Record<Lang, Copy> = {
         algerian: "Algérienne (Accord 1968)",
         tunisian: "Tunisienne (Accord 1988)",
         moroccan: "Marocaine (Accord 1987)",
+        eu_eea: "UE / EEE / Suisse",
         other: "Autre hors UE/EEE (CESEDA)",
       },
       regime_id: {
@@ -429,6 +502,7 @@ export const COPY: Record<Lang, Copy> = {
       algerian: "Algérienne (Accord 1968)",
       tunisian: "Tunisienne (Accord 1988)",
       moroccan: "Marocaine (Accord 1987)",
+      eu_eea: "UE / EEE / Suisse",
       other: "Autre hors UE/EEE (CESEDA)",
     },
     nationalityShort: {
@@ -436,6 +510,7 @@ export const COPY: Record<Lang, Copy> = {
       algerian: "Algérienne · Accord 1968",
       tunisian: "Tunisienne · Accord 1988",
       moroccan: "Marocaine · Accord 1987",
+      eu_eea: "UE / EEE / Suisse",
       other: "CESEDA",
     },
     langFallbackNotice:
@@ -479,12 +554,25 @@ export const COPY: Record<Lang, Copy> = {
     askButton: "Envoyer",
     askingButton: "Recherche…",
     loadingSteps: [
-      "Réflexion en cours…",
-      "Consultation des textes officiels…",
-      "Vérification des règles applicables…",
-      "Rédaction de la réponse…",
+      "Analyse de votre situation…",
+      "Vérification du régime applicable (CESEDA / accords)…",
+      "Consultation de Légifrance et Service-Public…",
+      "Contrôle des citations à l’article…",
     ],
-    loadingSlowNote: "Encore quelques secondes…",
+    loadingTips: [
+      "Astuce : chaque affirmation est vérifiée face aux textes officiels Légifrance et Service-Public, jamais à partir de forums.",
+      "Astuce : pour l’Algérie, la Tunisie et le Maroc, PermiPath applique automatiquement la priorité des accords bilatéraux sur le CESEDA.",
+      "Astuce : indiquez votre ville dans le panneau Contexte pour afficher votre préfecture compétente et ses liens officiels.",
+      "Astuce : cliquez sur un numéro [1] dans la réponse pour consulter l’article officiel et sa date d’entrée en vigueur.",
+    ],
+    loadingSlowNote:
+      "Le serveur Render démarre : la première réponse peut prendre environ 30 s.",
+    apiWakingNotice:
+      "Réveil du serveur Render en cours : la première réponse peut prendre environ 30 s.",
+    apiReadyNotice: "Serveur prêt",
+    moreExamples: (n) => `Plus d’exemples (${n})`,
+    fewerExamples: "Moins d’exemples",
+    briefFactCount: (n) => `${n} point${n > 1 ? "s" : ""} vérifié${n > 1 ? "s" : ""}`,
     examplesLabel: "Exemples pour démarrer",
     examples: [
       {
@@ -544,6 +632,14 @@ export const COPY: Record<Lang, Copy> = {
       algerian_1968: "Accord franco-algérien du 27 décembre 1968",
       tunisian_1988: "Accord franco-tunisien du 17 mars 1988",
       moroccan_1987: "Accord franco-marocain du 9 octobre 1987",
+      eu_eea_swiss: "Libre circulation UE / EEE / Suisse",
+    },
+    regimeShortLabels: {
+      algerian_1968: "Algérienne · Accord 1968",
+      tunisian_1988: "Tunisienne · Accord 1988",
+      moroccan_1987: "Marocaine · Accord 1987",
+      eu_eea_swiss: "UE / EEE / Suisse",
+      general: "CESEDA",
     },
     sourcesHeading: "Sources",
     answerHeading: "Réponse",
@@ -552,6 +648,34 @@ export const COPY: Record<Lang, Copy> = {
     hideSources: "Masquer le détail des sources",
     copyAnswer: "Copier",
     copied: "Copié",
+    exportPdf: "Exporter PDF",
+    exportPdfBusy: "Création du PDF…",
+    briefHeading: "Synthèse vérifiée",
+    briefStatusLabels: {
+      meets: "Conforme",
+      fails: "Non atteint",
+      not_applicable: "Non applicable",
+      info: "Vérifié",
+    },
+    summaryHeading: "En résumé",
+    legalBasisHeading: "Cadre juridique détaillé",
+    legalBasisCount: (n: number) => `${n} point${n > 1 ? "s" : ""} sourcé${n > 1 ? "s" : ""}`,
+    collapseLabel: "Masquer",
+    expandLabel: "Afficher",
+    showLegalBasis: (n: number) => `Voir le cadre juridique détaillé (${n} points sourcés)`,
+    hideLegalBasis: "Masquer le cadre juridique détaillé",
+    gapLabel: "Point non couvert par les textes indexés",
+    clarifyLabel: "Pour préciser votre situation",
+    clarifyReplyPlaceholder: "Répondre en quelques mots…",
+    clarifySend: "Envoyer",
+    clarifyPrefix: "Précision :",
+    streamStages: {
+      routing: "Analyse de votre demande…",
+      extracting: "Identification du régime applicable…",
+      retrieving: "Consultation des sources officielles…",
+      drafting: "Rédaction de la réponse sourcée…",
+      verifying: "Vérification des citations et chiffres…",
+    },
     feedbackUp: "Cette réponse vous a été utile",
     feedbackDown: "Cette réponse ne vous a pas été utile",
     verifiedRuleBadge: "Règle vérifiée",
@@ -570,6 +694,7 @@ export const COPY: Record<Lang, Copy> = {
     },
     secondaryBadge: "Source secondaire",
     noticesHeading: "Mentions importantes",
+    noticesCompactHint: "Information générale, pas un conseil juridique",
     handoffLinksHeading: "Ressources officielles et aide juridique",
     fallbackFollowUps: {
       arriving: [
@@ -649,10 +774,15 @@ export const COPY: Record<Lang, Copy> = {
     showOfficeDetails: "Afficher la préfecture",
     hideOfficeDetails: "Masquer",
     nextStepPickCity: "Choisir ma ville",
-    missingContextHeading: "Préciser votre situation",
-    missingContextHint:
-      "Sélectionnez une ou plusieurs informations, puis relancez la même question pour une réponse ciblée.",
-    rerunButton: "Relancer la question",
+    missingContextHeading: "Pour préciser votre situation",
+    missingContextPrompts: {
+      nationality:
+        "Quelle est votre nationalité ? Certains accords bilatéraux (Algérie, Tunisie, Maroc) appliquent des règles spécifiques.",
+      permit_type: "Quel titre de séjour détenez-vous actuellement ?",
+      city: "Dans quelle ville ou commune résidez-vous ?",
+      multi:
+        "Cliquez sur une précision ci-dessous (ou répondez en quelques mots) pour cibler la réponse.",
+    },
     permitTypeLabel: "Type de titre",
     permitTypeAny: "Peu importe",
     permitTypeOptions: {
@@ -766,6 +896,7 @@ export const COPY: Record<Lang, Copy> = {
         algerian: "Algerian (1968 Agreement)",
         tunisian: "Tunisian (1988 Agreement)",
         moroccan: "Moroccan (1987 Agreement)",
+        eu_eea: "EU / EEA / Switzerland",
         other: "Other non-EU/EEA (CESEDA)",
       },
       regime_id: {
@@ -805,6 +936,7 @@ export const COPY: Record<Lang, Copy> = {
       algerian: "Algerian (1968 Agreement)",
       tunisian: "Tunisian (1988 Agreement)",
       moroccan: "Moroccan (1987 Agreement)",
+      eu_eea: "EU / EEA / Switzerland",
       other: "Other non-EU/EEA (CESEDA)",
     },
     nationalityShort: {
@@ -812,6 +944,7 @@ export const COPY: Record<Lang, Copy> = {
       algerian: "Algerian · 1968 Agreement",
       tunisian: "Tunisian · 1988 Agreement",
       moroccan: "Moroccan · 1987 Agreement",
+      eu_eea: "EU / EEA / Switzerland",
       other: "CESEDA",
     },
     langFallbackNotice:
@@ -855,12 +988,25 @@ export const COPY: Record<Lang, Copy> = {
     askButton: "Ask",
     askingButton: "Searching…",
     loadingSteps: [
-      "Thinking…",
-      "Looking up official texts…",
-      "Checking what applies…",
-      "Drafting your answer…",
+      "Analyzing your question…",
+      "Checking governing regime (CESEDA / treaties)…",
+      "Searching Légifrance & Service-Public…",
+      "Verifying article-level citations…",
     ],
-    loadingSlowNote: "Taking a few more seconds…",
+    loadingTips: [
+      "Tip: every legal claim is verified against official Légifrance and Service-Public texts, never from forums.",
+      "Tip: for Algeria, Tunisia, and Morocco, PermiPath applies bilateral treaty precedence over the CESEDA automatically.",
+      "Tip: set your city in the Context panel to display your competent prefecture and official portal links.",
+      "Tip: tap any [1] badge in an answer to inspect the exact official provision and its in-force date.",
+    ],
+    loadingSlowNote:
+      "The Render server is starting up: the first answer may take ~30s.",
+    apiWakingNotice:
+      "Waking up the Render server: the first response may take ~30s.",
+    apiReadyNotice: "Server ready",
+    moreExamples: (n) => `More examples (${n})`,
+    fewerExamples: "Fewer examples",
+    briefFactCount: (n) => `${n} verified fact${n === 1 ? "" : "s"}`,
     examplesLabel: "Try asking",
     examples: [
       {
@@ -920,6 +1066,14 @@ export const COPY: Record<Lang, Copy> = {
       algerian_1968: "Franco-Algerian Agreement of 27 December 1968",
       tunisian_1988: "Franco-Tunisian Agreement of 17 March 1988",
       moroccan_1987: "Franco-Moroccan Agreement of 9 October 1987",
+      eu_eea_swiss: "EU / EEA / Swiss free movement",
+    },
+    regimeShortLabels: {
+      algerian_1968: "Algerian · 1968 Agreement",
+      tunisian_1988: "Tunisian · 1988 Agreement",
+      moroccan_1987: "Moroccan · 1987 Agreement",
+      eu_eea_swiss: "EU / EEA / Switzerland",
+      general: "CESEDA",
     },
     sourcesHeading: "Sources",
     answerHeading: "Answer",
@@ -928,6 +1082,34 @@ export const COPY: Record<Lang, Copy> = {
     hideSources: "Hide full source details",
     copyAnswer: "Copy",
     copied: "Copied",
+    exportPdf: "Export PDF",
+    exportPdfBusy: "Creating PDF…",
+    briefHeading: "Verified Legal Brief",
+    briefStatusLabels: {
+      meets: "Meets",
+      fails: "Below threshold",
+      not_applicable: "Not applicable",
+      info: "Verified",
+    },
+    summaryHeading: "In plain language",
+    legalBasisHeading: "Official legal basis",
+    legalBasisCount: (n: number) => `${n} cited clause${n === 1 ? "" : "s"}`,
+    collapseLabel: "Hide",
+    expandLabel: "Show",
+    showLegalBasis: (n: number) => `Read full legal basis (${n} verified clauses)`,
+    hideLegalBasis: "Hide full legal basis",
+    gapLabel: "Not covered in indexed official texts",
+    clarifyLabel: "Refine for your situation",
+    clarifyReplyPlaceholder: "Reply in a few words…",
+    clarifySend: "Send",
+    clarifyPrefix: "Clarification:",
+    streamStages: {
+      routing: "Analyzing your question…",
+      extracting: "Identifying governing regime…",
+      retrieving: "Searching official sources…",
+      drafting: "Drafting sourced answer…",
+      verifying: "Verifying citations and figures…",
+    },
     feedbackUp: "This answer was helpful",
     feedbackDown: "This answer was not helpful",
     verifiedRuleBadge: "Verified rule",
@@ -946,6 +1128,7 @@ export const COPY: Record<Lang, Copy> = {
     },
     secondaryBadge: "Secondary source",
     noticesHeading: "Important notices",
+    noticesCompactHint: "General information, not legal advice",
     handoffLinksHeading: "Official resources and legal aid",
     fallbackFollowUps: {
       arriving: [
@@ -1025,10 +1208,15 @@ export const COPY: Record<Lang, Copy> = {
     showOfficeDetails: "Show prefecture details",
     hideOfficeDetails: "Hide",
     nextStepPickCity: "Pick my city",
-    missingContextHeading: "Refine your situation",
-    missingContextHint:
-      "Pick one or more details, then re-run the same question for a targeted answer.",
-    rerunButton: "Re-run the question",
+    missingContextHeading: "Refine for your situation",
+    missingContextPrompts: {
+      nationality:
+        "What is your nationality? Certain bilateral agreements (Algeria, Tunisia, Morocco) apply specific rules.",
+      permit_type: "Which residence permit do you currently hold?",
+      city: "Which city or commune do you live in?",
+      multi:
+        "Pick a detail below (or reply in a few words) to narrow down the answer.",
+    },
     permitTypeLabel: "Permit type",
     permitTypeAny: "Any",
     permitTypeOptions: {

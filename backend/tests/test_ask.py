@@ -76,7 +76,12 @@ def test_ask_returns_a_cited_answer_with_notices(client: TestClient) -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["kind"] == "answer"
-    assert body["sentences"][0] == {"text": "La carte est valable 7 lunes.", "sources": [1]}
+    assert body["sentences"][0] == {
+        "text": "La carte est valable 7 lunes.",
+        "sources": [1],
+        "role": "claim",
+    }
+    assert body["brief"]["governing_regime"]["id"] == "general"
     assert body["sources"][0]["url"] == "https://example.test/F1"
     assert body["notices"][0].startswith("Information générale")
     # Backward-compatible default: no missing context unless the model flags it.

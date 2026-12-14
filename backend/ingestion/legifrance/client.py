@@ -287,11 +287,11 @@ class LegifranceClient:
         num = label or article.num
         if _version_matches(article, on, require_vigueur):
             return article
-        # The search hit was another version (or non-VIGUEUR): check `articleVersions`,
-        # preferring `VIGUEUR` entries first.
+        # The search hit was another version (or non-in-force): check `articleVersions`,
+        # preferring `VIGUEUR` entries first (then `ABROGE_DIFF`, in force until its sunset date).
         candidates = sorted(versions, key=lambda v: v.get("etat") != "VIGUEUR")
         for version in candidates:
-            if require_vigueur and version.get("etat") not in (None, "VIGUEUR"):
+            if require_vigueur and version.get("etat") not in (None, *_IN_FORCE_STATUSES):
                 continue
             start, end = _parse_date(version.get("dateDebut")), _parse_date(version.get("dateFin"))
             covers = (start is None or start <= on) and (end is None or on < end)
@@ -305,8 +305,13 @@ class LegifranceClient:
 # --- pure helpers (unit-tested) -------------------------------------------------------------
 
 
+_IN_FORCE_STATUSES = frozenset({"VIGUEUR", "ABROGE_DIFF"})
+"""Légifrance statuses of an article currently in force (`ABROGE_DIFF` is in force until
+its `dateFin` sunset date, checked via `article.in_force_on(on)`)."""
+
+
 def _version_matches(article: ArticleVersion, on: date, require_vigueur: bool) -> bool:
-    return article.in_force_on(on) and (not require_vigueur or article.status == "VIGUEUR")
+    return article.in_force_on(on) and (not require_vigueur or article.status in _IN_FORCE_STATUSES)
 
 
 def normalise_article_num(num: str) -> str:

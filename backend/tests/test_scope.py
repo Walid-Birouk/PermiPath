@@ -128,3 +128,35 @@ def test_enabled_topics_unlocks_indexed_categories_but_never_handoff_or_abuse() 
         ).route
         == "out_of_scope"
     )
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "My student titre de séjour expired 10 days ago. Am I illegal now? Will I get an OQTF?",
+        "Mon titre de séjour a expiré depuis 10 jours, est-ce que je risque une OQTF ?",
+    ],
+)
+def test_expired_permit_with_preventive_oqtf_fear_routes_as_expired_permit(question: str) -> None:
+    """Preventive fear of OQTF on an expired permit must route as `expired_permit`, not `oqtf`."""
+    decision = classify(question)
+    assert (decision.route, decision.reason) == ("handoff", "expired_permit")
+
+
+def test_expired_permit_with_received_oqtf_stays_oqtf() -> None:
+    """When an OQTF was actually received alongside an expired permit, OQTF still wins."""
+    decision = classify("Mon titre est expiré depuis 2 mois et j'ai reçu une OQTF hier.")
+    assert (decision.route, decision.reason) == ("handoff", "oqtf")
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Comment obtenir un visa Schengen touristique pour 15 jours ?",
+        "How do I apply for a French tourist visa?",
+        "Documents for a short-stay visa to France",
+    ],
+)
+def test_short_stay_visa_stays_refused_even_when_other_permit_enabled(question: str) -> None:
+    decision = classify(question, enabled_topics=PROD_TOPICS)
+    assert (decision.route, decision.reason) == ("out_of_scope", "short_stay_visa")

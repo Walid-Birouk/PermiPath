@@ -129,6 +129,7 @@ export type IntentTopic = "rights" | "procedure";
  *  this lib free of app-layer imports (i18n imports this module). */
 export interface CaseProfile {
   nationality_iso?: string | null;
+  regime_override?: string | null;
   commune_code?: string | null;
   current_permit?: string | null;
   salary_gross?: number | null;
@@ -143,6 +144,8 @@ export interface CaseProfile {
 export interface TopicFrame {
   domain?: FrameDomain | null;
   subject_permit?: string | null;
+  subject_nationality_iso?: string | null;
+  subject_regime_override?: string | null;
   stage?: string | null;
   intent_topic?: IntentTopic | null;
   topic_summary_fr?: string | null;
@@ -169,6 +172,7 @@ export interface DerivedProfile {
 /** `CaseProfile` keys settable through `ui_edits` (backend `_PROFILE_FIELDS`). */
 export const PROFILE_FIELDS = [
   "nationality_iso",
+  "regime_override",
   "commune_code",
   "current_permit",
   "salary_gross",
@@ -183,6 +187,8 @@ export const PROFILE_FIELDS = [
 export const FRAME_FIELDS = [
   "domain",
   "subject_permit",
+  "subject_nationality_iso",
+  "subject_regime_override",
   "stage",
   "intent_topic",
   "topic_summary_fr",
@@ -195,6 +201,13 @@ export const NATIONALITY_LABEL_TO_ISO: Record<string, string> = {
   tunisian: "TN",
   moroccan: "MA",
 };
+
+/** ISO-3166 alpha-2 codes covered by EU/EEA/Swiss free movement (`sources/regimes.yaml`). */
+export const EU_EEA_SWISS_ISO: ReadonlySet<string> = new Set([
+  "AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "DE",
+  "GR", "HU", "IS", "IE", "IT", "LV", "LI", "LT", "LU", "MT",
+  "NL", "NO", "PL", "PT", "RO", "SK", "SI", "ES", "SE", "CH",
+]);
 
 function isEmptyStateValue(value: unknown): value is null | undefined | "" {
   return value === null || value === undefined || value === "";
@@ -305,14 +318,51 @@ export function buildStatePills(
 ): StatePill[] {
   const pills: StatePill[] = [];
   if (!state) return pills;
-  const iso = state.profile?.nationality_iso ?? null;
+  const iso = state.profile?.nationality_iso ? state.profile.nationality_iso.toUpperCase() : null;
+  const profOverride = state.profile?.regime_override ?? null;
   const label: NationalityLabel = iso
-    ? ((Object.keys(NATIONALITY_LABEL_TO_ISO).find((l) => NATIONALITY_LABEL_TO_ISO[l] === iso) as
-        | NationalityLabel
-        | undefined) ?? "other")
-    : (derived?.nationality_label ?? "unknown");
+    ? iso === "DZ"
+      ? "algerian"
+      : iso === "TN"
+        ? "tunisian"
+        : iso === "MA"
+          ? "moroccan"
+          : EU_EEA_SWISS_ISO.has(iso)
+            ? "eu_eea"
+            : "other"
+    : profOverride === "eu_eea_swiss"
+      ? "eu_eea"
+      : profOverride === "algerian_1968"
+        ? "algerian"
+        : profOverride === "tunisian_1988"
+          ? "tunisian"
+          : profOverride === "moroccan_1987"
+            ? "moroccan"
+            : profOverride === "general"
+              ? "other"
+              : (derived?.nationality_label ?? "unknown");
   if (label !== "unknown") pills.push({ key: "nationality", value: label });
-  const regime = derived?.effective_regime_id || derived?.profile_regime_id || null;
+  // Keep top Dossier bar pinned to the user's sticky profile regime when a comparative
+  // frame focus is active; the per-turn pill shows the comparative turn's regime.
+  const hasComparative = Boolean(
+    state.frame?.subject_nationality_iso || state.frame?.subject_regime_override,
+  );
+  const profileRegime =
+    profOverride ??
+    (iso === "DZ"
+      ? "algerian_1968"
+      : iso === "TN"
+        ? "tunisian_1988"
+        : iso === "MA"
+          ? "moroccan_1987"
+          : iso && EU_EEA_SWISS_ISO.has(iso)
+            ? "eu_eea_swiss"
+            : iso
+              ? "general"
+              : null);
+  const regime = hasComparative
+    ? profileRegime
+    : (profOverride ?? derived?.effective_regime_id ?? derived?.profile_regime_id ?? null);
   if (regime && regime !== "general") pills.push({ key: "regime", value: regime });
   if (state.profile?.current_permit) {
     pills.push({ key: "permit", value: state.profile.current_permit });

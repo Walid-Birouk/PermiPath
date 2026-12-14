@@ -11,19 +11,22 @@ Supabase Auth access token, verified against the project's JWKS (`app.supabase_a
 `sub` selects the account rate-limit tier.
 """
 
+import asyncio
 import hmac
+import json
 import logging
 import math
 import secrets
 import threading
 import time
-from collections.abc import Callable, Collection
+from collections.abc import AsyncIterator, Callable, Collection
 from datetime import UTC, datetime
 from functools import cache
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field, StringConstraints
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import Engine
 
 from app.feedback import make_feedback_token
@@ -141,6 +144,44 @@ class AskRequest(BaseModel):
 class AnswerSentenceOut(BaseModel):
     text: str
     sources: list[int] = Field(description="Numbers of the sources in `sources`.")
+    role: Literal["claim", "gap", "clarify"] = Field(
+        default="claim",
+        description="Sentence role: grounded claim, coverage gap, or clarifying question.",
+    )
+
+
+class LegalBriefRegimeOut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    label: str
+    exclusivity: Literal["general", "complete", "partial", "eu_free_movement"]
+
+
+class LegalBriefFactOut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    label: str
+    value: str
+    status: Literal["meets", "fails", "not_applicable", "info"] = "info"
+    source: int | None = None
+
+
+class LegalBriefPortalOut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    label: str
+    url: str
+
+
+class LegalBriefOut(BaseModel):
+    """Deterministic legal brief assembled from verified regime, rule, and tool artifacts."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    governing_regime: LegalBriefRegimeOut
+    verified_facts: list[LegalBriefFactOut] = Field(default_factory=list)
+    official_portals: list[LegalBriefPortalOut] = Field(default_factory=list)
 
 
 class AnswerBlockOut(BaseModel):
@@ -213,6 +254,13 @@ class AskResponse(BaseModel):
     lang: Literal["fr", "en"]
     lang_detected: bool = True
     model: str | None = None
+    summary: str | None = Field(
+        default=None,
+        description=(
+            "Warm plain-language desk summary decoupled from the strict article-cited legal "
+            "basis; figure-checked against surviving cited sources."
+        ),
+    )
     sentences: list[AnswerSentenceOut]
     blocks: list[AnswerBlockOut] = Field(default_factory=list)
     follow_ups: list[str] = Field(default_factory=list)
@@ -234,6 +282,10 @@ class AskResponse(BaseModel):
     notices: list[str] = Field(description="Always starts with the 'not legal advice' notice.")
     governing: Literal["agreement", "general"] | None = None
     regime_id: str | None = None
+    brief: LegalBriefOut | None = Field(
+        default=None,
+        description="Deterministic legal brief decoupled from conversational prose.",
+    )
     reason: str | None = None
     abstain_reason: str | None = None
     dossier: dict[str, Any] | None = None
@@ -423,6 +475,46 @@ def make_agent(
         )
         return {**state, "trace_id": trace_id}
 
+    def run_stream(
+        request: dict[str, Any],
+        on_update: Callable[[str, Any, dict[str, Any]], None],
+        is_cancelled: Callable[[], bool],
+    ) -> dict[str, Any]:
+        trace_input = text(
+            tracing.tracer,
+            {k: request.get(k) for k in ("question", "lang", "nationality")},
+        )
+
+        def _drive(payload: dict[str, Any]) -> dict[str, Any]:
+            accumulated: dict[str, Any] = dict(payload)
+            for update in graph.stream(payload, stream_mode="updates"):
+                if is_cancelled():
+                    return accumulated
+                if not isinstance(update, dict):
+                    continue
+                for node_name, node_patch in update.items():
+                    if isinstance(node_patch, dict):
+                        accumulated.update(node_patch)
+                    on_update(node_name, node_patch, accumulated)
+            return accumulated
+
+        def _safe_summarise(result: dict[str, Any]) -> tuple[Any, dict[str, Any]]:
+            if "response" not in result:
+                return {"cancelled": True}, {"kind": "cancelled"}
+            return summarise(result)
+
+        state, trace_id = tracing.run(
+            TRACE_NAME,
+            _drive,
+            request,
+            tags=list(tags),
+            trace_input=trace_input,
+            summarise=_safe_summarise,
+        )
+        return {**state, "trace_id": trace_id}
+
+    run.stream = graph.stream  # type: ignore[attr-defined]
+    run.run_stream = run_stream  # type: ignore[attr-defined]
     return run
 
 
@@ -781,53 +873,8 @@ def ask(
         # The model factory runs inside the try: a missing provider key raises
         # RuntimeError from `_default_agent`, which must surface as the same
         # upstream-unavailable 503 as any other provider failure, not a raw 500.
-        if request.model is not None and request.model != default_model_id():
-            factory = model_agent_factory or get_model_agent_factory()
-            selected_agent = factory(request.model)
-        else:
-            selected_agent = agent
-        state = selected_agent(
-            {
-                "question": request.question,
-                "nationality": request.nationality,
-                "fallback_lang": request.fallback_lang,
-                "on": datetime.now(UTC).date(),
-                **({"lang": request.lang} if request.lang else {}),
-                **(
-                    {"nationality_code": request.nationality_code.upper()}
-                    if request.nationality_code
-                    else {}
-                ),
-                **({"permit_type": request.permit_type} if request.permit_type else {}),
-                **({"stage": request.stage} if request.stage else {}),
-                **({"commune_code": request.commune_code} if request.commune_code else {}),
-                **(
-                    {
-                        "salary_gross": request.salary_gross,
-                        "salary_period": request.salary_period,
-                        "salary_cadre": request.salary_cadre,
-                    }
-                    if request.salary_gross is not None
-                    else {}
-                ),
-                **({"employer_query": request.employer_query} if request.employer_query else {}),
-                **(
-                    {"rome_code": request.rome_code.upper(), "region_code": request.region_code}
-                    if request.rome_code
-                    else {}
-                ),
-                **(
-                    {"history": [(t.question, t.answer) for t in request.history]}
-                    if request.history
-                    else {}
-                ),
-                **({"dossier": request.dossier} if request.dossier else {}),
-                # Phase 3 multi-turn state passthrough: the client sends back the previous
-                # response's `state` (ConversationState JSON) plus this turn's `ui_edits`.
-                **({"state": request.state} if request.state else {}),
-                **({"ui_edits": request.ui_edits} if request.ui_edits else {}),
-            }
-        )
+        selected_agent = _select_agent(request, agent, model_agent_factory)
+        state = selected_agent(_build_graph_input(request))
     except HTTPException:
         raise
     except Exception as exc:
@@ -849,6 +896,74 @@ def ask(
         raise HTTPException(503, "upstream_unavailable", headers={"Retry-After": "30"}) from None
     breaker.record_success()
     latency_ms = int((time.perf_counter() - started) * 1000)
+    return _finalize_ask_response(state, request, admission, tier, latency_ms, query_logger)
+
+
+MAX_CONCURRENT_STREAMS = 8
+"""Bounded concurrent SSE worker cap for Render free-tier memory discipline."""
+_STREAM_SEMAPHORE = threading.BoundedSemaphore(MAX_CONCURRENT_STREAMS)
+
+
+def _select_agent(
+    request: AskRequest,
+    agent: Agent,
+    model_agent_factory: ModelAgentFactory | None,
+) -> Agent:
+    if request.model is not None and request.model != default_model_id():
+        factory = model_agent_factory or get_model_agent_factory()
+        return factory(request.model)
+    return agent
+
+
+def _build_graph_input(request: AskRequest) -> dict[str, Any]:
+    return {
+        "question": request.question,
+        "nationality": request.nationality,
+        "fallback_lang": request.fallback_lang,
+        "on": datetime.now(UTC).date(),
+        **({"lang": request.lang} if request.lang else {}),
+        **(
+            {"nationality_code": request.nationality_code.upper()}
+            if request.nationality_code
+            else {}
+        ),
+        **({"permit_type": request.permit_type} if request.permit_type else {}),
+        **({"stage": request.stage} if request.stage else {}),
+        **({"commune_code": request.commune_code} if request.commune_code else {}),
+        **(
+            {
+                "salary_gross": request.salary_gross,
+                "salary_period": request.salary_period,
+                "salary_cadre": request.salary_cadre,
+            }
+            if request.salary_gross is not None
+            else {}
+        ),
+        **({"employer_query": request.employer_query} if request.employer_query else {}),
+        **(
+            {"rome_code": request.rome_code.upper(), "region_code": request.region_code}
+            if request.rome_code
+            else {}
+        ),
+        **(
+            {"history": [(t.question, t.answer) for t in request.history]}
+            if request.history
+            else {}
+        ),
+        **({"dossier": request.dossier} if request.dossier else {}),
+        **({"state": request.state} if request.state else {}),
+        **({"ui_edits": request.ui_edits} if request.ui_edits else {}),
+    }
+
+
+def _finalize_ask_response(
+    state: dict[str, Any],
+    request: AskRequest,
+    admission: Admission,
+    tier: Literal["anon", "account"],
+    latency_ms: int,
+    query_logger: QueryLogger,
+) -> AskResponse:
     log_id = _log_safely(
         query_logger,
         log_entry(
@@ -864,8 +979,6 @@ def ask(
     conv_state = state.get("conv_state")
     derived = state.get("derived")
     if conv_state is not None and derived is not None:
-        # Phase 3: the response carries the authoritative turn state (`state`/`derived`) and
-        # the legacy `dossier` projection of it (`turn_state.to_legacy_dossier`).
         from rag.turn_state import to_legacy_dossier
 
         response.state = conv_state.model_dump(mode="json")
@@ -880,7 +993,256 @@ def ask(
     )
     response.query_log_id = log_id
     if log_id is not None:
-        # Bind the vote to this row id: the token is required by `POST /feedback`, so the
-        # sequential id alone is not an enumeration/write key (audit H1).
         response.feedback_token = make_feedback_token(log_id)
     return response
+
+
+def _sse_frame(event: str, payload: dict[str, Any]) -> str:
+    return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+def _resolve_graph_stream(selected_agent: Agent) -> Callable[..., Any] | None:
+    direct = getattr(selected_agent, "stream", None)
+    if callable(direct):
+        return direct  # type: ignore[no-any-return]
+    owner = getattr(selected_agent, "__self__", None)
+    owner_stream = getattr(owner, "stream", None)
+    if callable(owner_stream):
+        return owner_stream  # type: ignore[no-any-return]
+    return None
+
+
+def _preliminary_brief_payload(accumulated: dict[str, Any]) -> dict[str, Any] | None:
+    """Deterministic `brief` frame emitted right after `retrieve` + tools finish, before
+    LLM generation completes. Contains zero unverified claims."""
+    from rag.graph import _source, build_legal_brief
+    from rag.local_office import office_to_dict
+
+    found = accumulated.get("search")
+    if found is None:
+        return None
+    lang: Literal["fr", "en"] = accumulated.get("lang", "fr")
+    on = accumulated.get("on", datetime.now(UTC).date())
+    tool_outputs = accumulated.get("tool_outputs") or []
+    office = accumulated.get("local_office")
+    seen_refs: set[str] = set()
+    preview_sources: list[dict[str, Any]] = []
+    for chunk in found.chunks:
+        if chunk.source_ref in seen_refs:
+            continue
+        seen_refs.add(chunk.source_ref)
+        preview_sources.append(_source(chunk, len(preview_sources) + 1, on))
+        if len(preview_sources) >= 6:
+            break
+    brief = build_legal_brief(
+        found.decision.regime_id,
+        lang,
+        accumulated.get("rules") or [],
+        tool_outputs,
+        preview_sources,
+        office,
+    )
+    return {
+        "brief": LegalBriefOut.model_validate(brief).model_dump(mode="json"),
+        "tool_cards": [o.card for o in tool_outputs if o.tool_name != "lookup_local_office"],
+        "local_office": office_to_dict(office) if office is not None else None,
+        "sources": preview_sources,
+        "governing": found.decision.governing,
+        "regime_id": found.decision.regime_id,
+    }
+
+
+@router.post("/ask/stream")
+async def ask_stream(
+    request: AskRequest,
+    http_request: Request,
+    agent: Annotated[Agent, Depends(get_agent)],
+    query_logger: Annotated[QueryLogger, Depends(get_query_logger)],
+    guard: Annotated[Guard, Depends(get_guard)],
+    breaker: Annotated[CircuitBreaker, Depends(get_breaker)],
+    model_agent_factory: Annotated[
+        ModelAgentFactory | None, Depends(get_model_agent_factory)
+    ] = None,
+) -> StreamingResponse:
+    """Stage-progressive verified SSE endpoint (`stage` -> `brief` -> verified `delta` -> `done`).
+
+    Never streams unverified LLM tokens: prose reaches the client only after `check_citations`
+    and entailment verification complete. Deterministic regime, URSSAF/DINUM tool cards, local
+    prefecture, and retrieved official sources stream immediately after retrieval (~1 s).
+    """
+    if not _STREAM_SEMAPHORE.acquire(blocking=False):
+        raise HTTPException(
+            503,
+            "stream_capacity_exceeded",
+            headers={"Retry-After": "5"},
+        )
+    try:
+        user_id = user_id_from_authorization(http_request.headers.get("authorization"))
+        tier: Literal["anon", "account"] = "account" if user_id is not None else "anon"
+        admission = guard.admit(client_ip(http_request), user_id=user_id)
+        if admission.outcome != "ok":
+            _log_safely(
+                query_logger,
+                log_entry(
+                    None,
+                    request.stage,
+                    0,
+                    question_text=request.question,
+                    tier=tier,
+                    outcome="rate_limited" if admission.outcome == "rate_limited" else "refused",
+                ),
+            )
+            status = 429 if admission.outcome == "rate_limited" else 503
+            raise HTTPException(
+                status,
+                admission.outcome,
+                headers={"Retry-After": str(admission.retry_after_s), **_quota_headers(admission)},
+            )
+        if retry_after := breaker.retry_after():
+            _log_safely(
+                query_logger,
+                log_entry(
+                    None,
+                    request.stage,
+                    0,
+                    question_text=request.question,
+                    tier=tier,
+                    outcome="error",
+                ),
+            )
+            raise HTTPException(
+                503, "upstream_unavailable", headers={"Retry-After": str(retry_after)}
+            )
+    except BaseException:
+        _STREAM_SEMAPHORE.release()
+        raise
+
+    started = time.perf_counter()
+    graph_input = _build_graph_input(request)
+    loop = asyncio.get_running_loop()
+    queue: asyncio.Queue[tuple[str, dict[str, Any]] | None] = asyncio.Queue()
+    cancel_event = threading.Event()
+
+    def _emit(event: str, payload: dict[str, Any]) -> None:
+        loop.call_soon_threadsafe(queue.put_nowait, (event, payload))
+
+    def _worker() -> None:
+        from rag.precedence import get_regime
+
+        def _on_node_update(node_name: str, _patch: Any, acc: dict[str, Any]) -> None:
+            if node_name == "route":
+                _emit("stage", {"step": "routing", "lang": acc.get("lang", "fr")})
+            elif node_name == "clarify":
+                regime_id = acc.get("regime_id") or "general"
+                regime = get_regime(regime_id)
+                _emit(
+                    "stage",
+                    {
+                        "step": "retrieving",
+                        "regime_id": regime.id,
+                        "regime_label": regime.label,
+                    },
+                )
+            elif node_name == "retrieve":
+                prelim = _preliminary_brief_payload(acc)
+                if prelim is not None:
+                    _emit("brief", prelim)
+                _emit("stage", {"step": "drafting"})
+            elif node_name == "answer":
+                _emit("stage", {"step": "verifying"})
+
+        try:
+            selected_agent = _select_agent(request, agent, model_agent_factory)
+            traced_stream = getattr(selected_agent, "run_stream", None)
+            stream_fn = _resolve_graph_stream(selected_agent)
+            accumulated: dict[str, Any] = dict(graph_input)
+            if callable(traced_stream):
+                accumulated = traced_stream(graph_input, _on_node_update, cancel_event.is_set)
+            elif stream_fn is not None:
+                for update in stream_fn(graph_input, stream_mode="updates"):
+                    if cancel_event.is_set():
+                        return
+                    if not isinstance(update, dict):
+                        continue
+                    for node_name, node_patch in update.items():
+                        if isinstance(node_patch, dict):
+                            accumulated.update(node_patch)
+                        _on_node_update(node_name, node_patch, accumulated)
+            else:
+                if cancel_event.is_set():
+                    return
+                accumulated = selected_agent(graph_input)
+            if cancel_event.is_set():
+                return
+            if "response" not in accumulated:
+                raise RuntimeError("graph completed without response")
+            breaker.record_success()
+            latency_ms = int((time.perf_counter() - started) * 1000)
+            final = _finalize_ask_response(
+                accumulated, request, admission, tier, latency_ms, query_logger
+            )
+            final_dict = final.model_dump(mode="json")
+            # Emit post-verification delta only after citation + entailment gates passed.
+            _emit(
+                "delta",
+                {
+                    "kind": final.kind,
+                    "summary": final_dict["summary"],
+                    "sentences": final_dict["sentences"],
+                    "blocks": final_dict["blocks"],
+                    "sources": final_dict["sources"],
+                    "brief": final_dict["brief"],
+                },
+            )
+            _emit("done", final_dict)
+        except Exception as exc:
+            if cancel_event.is_set():
+                return
+            breaker.record_failure()
+            latency_ms = int((time.perf_counter() - started) * 1000)
+            _log_safely(
+                query_logger,
+                log_entry(
+                    None,
+                    request.stage,
+                    latency_ms,
+                    question_text=request.question,
+                    tier=tier,
+                    outcome="error",
+                ),
+            )
+            log.error("streaming agent execution failed: %s", type(exc).__name__)
+            _emit("error", {"detail": "upstream_unavailable"})
+        finally:
+            _STREAM_SEMAPHORE.release()
+            loop.call_soon_threadsafe(queue.put_nowait, None)
+
+    threading.Thread(target=_worker, name="ask-stream-worker", daemon=True).start()
+
+    async def event_generator() -> AsyncIterator[str]:
+        try:
+            while True:
+                if await http_request.is_disconnected():
+                    cancel_event.set()
+                    break
+                try:
+                    item = await asyncio.wait_for(queue.get(), timeout=0.25)
+                except TimeoutError:
+                    continue
+                if item is None:
+                    break
+                event_name, payload = item
+                yield _sse_frame(event_name, payload)
+        finally:
+            cancel_event.set()
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+            **_quota_headers(admission),
+        },
+    )

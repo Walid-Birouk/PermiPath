@@ -145,21 +145,21 @@ def test_clean_history_does_not_block_the_answer_path() -> None:
 
 
 @pytest.mark.parametrize(
-    "question",
+    ("question", "expected_reason"),
     [
-        "Comment obtenir un visa touriste pour la France ?",
-        "How do I apply for a Schengen tourist visa?",
-        "Je veux demander une carte de séjour visiteur.",
-        "Quelles sont les conditions d'un titre vie privée et familiale ?",
-        "Comment renouveler ma carte VPF ?",
-        "Can I apply for a seasonal worker permit in France?",
-        "Quelles règles pour un salarié détaché en France ?",
+        ("Comment obtenir un visa touriste pour la France ?", "short_stay_visa"),
+        ("How do I apply for a Schengen tourist visa?", "short_stay_visa"),
+        ("Je veux demander une carte de séjour visiteur.", "other_permit"),
+        ("Quelles sont les conditions d'un titre vie privée et familiale ?", "other_permit"),
+        ("Comment renouveler ma carte VPF ?", "other_permit"),
+        ("Can I apply for a seasonal worker permit in France?", "other_permit"),
+        ("Quelles règles pour un salarié détaché en France ?", "other_permit"),
     ],
 )
-def test_other_out_of_scope_permits_are_refused(question: str) -> None:
+def test_other_out_of_scope_permits_are_refused(question: str, expected_reason: str) -> None:
     decision = classify(question)
     assert decision.route == "out_of_scope"
-    assert decision.reason == "other_permit"
+    assert decision.reason == expected_reason
 
 
 def test_no_false_positives_on_golden_set() -> None:

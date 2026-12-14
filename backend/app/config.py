@@ -51,9 +51,11 @@ class Settings(BaseSettings):
     """Opt-in for the two-tier faithfulness gate (`rag.entailment`): a fast System 1 Noul per
     claim sentence, escalating only mid-band probabilities to the `deepseek-flash` judge.
     OFF by default — enable with `TWO_TIER_ENTAILMENT_ENABLED=1`."""
+    gemini_api_key: SecretStr | None = None
+    """Optional Gemini API key for the `gemini-decision-1` fast entailment tier."""
     entailment_fast_provider: str = "auto"
     """Fast tier of the two-tier gate: `auto` (gemini-decision-1 when GEMINI_API_KEY is set,
-    else jev-1.14.0), `gemini`, or `jev`."""
+    falling back to jev-1.14.0), `gemini`, or `jev`."""
     entailment_uncertain_low: float = 0.20
     """Noul P(supported) at or below this is unsupported without escalation."""
     entailment_uncertain_high: float = 0.80

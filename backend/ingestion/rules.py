@@ -55,6 +55,7 @@ Permit = Literal[
     "cr_marocain_10_ans",
     "cr_ld_ue",
     "eu_family",
+    "eu_citizen",
 ]
 Topic = Literal[
     "work_limit",
@@ -89,6 +90,7 @@ class RuleEntry(_Model):
     stage: JourneyStage
     label: Label
     value: str = Field(min_length=1)
+    value_en: str | None = Field(default=None, min_length=1)
     quote: str = Field(min_length=5)
     source: str = Field(pattern=r"^(law|treaty|fact_sheet|prefecture|case_law):\S+$")
     verified_by: str | None = None
@@ -142,9 +144,16 @@ def check_rules(rules: RulesFile, sources: dict[str, IndexedSource]) -> list[str
         if normalise(rule.quote) not in source.text:
             errors.append(f"{rule.id}: quote not found in {rule.source}")
             continue
-        missing = sorted(figures(rule.value) - figures(rule.quote, number_words=True))
+        quote_figures = figures(rule.quote, number_words=True)
+        missing = sorted(figures(rule.value) - quote_figures)
         if missing:
             errors.append(f"{rule.id}: value states {', '.join(missing)}, absent from the quote")
+        if rule.value_en is not None:
+            missing_en = sorted(figures(rule.value_en) - quote_figures)
+            if missing_en:
+                errors.append(
+                    f"{rule.id}: value_en states {', '.join(missing_en)}, absent from the quote"
+                )
     return errors
 
 
@@ -192,6 +201,7 @@ def sync_rules(session: Session, rules: RulesFile, now: datetime) -> tuple[int, 
                 label_fr=rule.label.fr,
                 label_en=rule.label.en,
                 value=rule.value,
+                value_en=rule.value_en,
                 quote=rule.quote,
                 source_type=source_type,
                 source_id=source_id,

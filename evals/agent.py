@@ -61,6 +61,8 @@ NOTICE_KEYS = (
     "personal",
     "algerian_rules_differ",
     "agreement_governs",
+    "tunisian_agreement_governs",
+    "moroccan_agreement_governs",
     "unindexed_bilateral_agreement",
 )
 """Registry keys of the notices in `guardrails/texts.yaml`, reverse-matched against the

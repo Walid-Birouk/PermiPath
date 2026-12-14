@@ -593,3 +593,137 @@ def test_continue_frame_precedence_jev_does_not_override_delta_or_ui() -> None:
     assert out.frame.stage == "job_offer"
     assert out.frame.intent_topic == "procedure"
     assert out.frame.domain == "labor"
+
+
+class TestComparativeSubjectAndRegimeOverrides:
+    def test_comparative_subject_iso_preserves_sticky_user_profile_and_snaps_back(self) -> None:
+        from rag.turn_state import active_nationality_iso, has_comparative_focus
+
+        prior = ConversationState(
+            profile=CaseProfile(nationality_iso="DZ", current_permit="student"),
+            frame=TopicFrame(domain="immigration", subject_permit="student", stage="renewing"),
+        )
+        # Comparative turn: ask about Moroccans -> profile stays DZ, frame focus is MA.
+        s_ma = reduce_turn_state(
+            prior,
+            {},
+            TurnDelta(subject_nationality_iso="MA"),
+            None,
+            "continue",
+        )
+        assert s_ma.profile.nationality_iso == "DZ"
+        assert s_ma.frame is not None and s_ma.frame.subject_nationality_iso == "MA"
+        assert active_nationality_iso(s_ma) == "MA"
+        assert has_comparative_focus(s_ma)
+        d_ma = derive_profile(s_ma)
+        assert d_ma.nationality_label == "algerian"
+        assert d_ma.effective_regime_id == "moroccan_1987"
+        assert to_legacy_dossier(s_ma, d_ma).nationality == "moroccan"
+
+        # Follow-up on the comparative turn stays on MA.
+        s_cost = reduce_turn_state(s_ma, {}, TurnDelta(), None, "continue")
+        assert active_nationality_iso(s_cost) == "MA"
+        assert derive_profile(s_cost).effective_regime_id == "moroccan_1987"
+
+        # Snap-back ("Et pour moi ?") clears frame focus -> returns to sticky DZ profile.
+        s_back = reduce_turn_state(
+            s_cost,
+            {},
+            TurnDelta(subject_nationality_iso="CLEAR"),
+            None,
+            "continue",
+        )
+        assert s_back.profile.nationality_iso == "DZ"
+        assert s_back.frame is not None and s_back.frame.subject_nationality_iso is None
+        assert not has_comparative_focus(s_back)
+        assert active_nationality_iso(s_back) == "DZ"
+        assert derive_profile(s_back).effective_regime_id == "algerian_1968"
+
+    def test_eu_spouse_keeps_applicant_iso_and_sets_regime_override(self) -> None:
+        state = reduce_turn_state(
+            ConversationState(),
+            {},
+            TurnDelta(
+                profile_patch={"nationality_iso": "DZ"},
+                subject_regime_override="eu_eea_swiss",
+                domain="immigration",
+            ),
+            None,
+            "pivot",
+        )
+        assert state.profile.nationality_iso == "DZ"
+        assert state.frame is not None
+        assert state.frame.subject_nationality_iso is None
+        assert state.frame.subject_regime_override == "eu_eea_swiss"
+        derived = derive_profile(state)
+        assert derived.nationality_label == "algerian"
+        assert derived.effective_regime_id == "eu_eea_swiss"
+
+    def test_treaty_to_general_override_and_strict_iso_hygiene(self) -> None:
+        # Non-ISO sentinels like "OTHER" are rejected on ISO fields; use regime_override.
+        assert CaseProfile(nationality_iso="OTHER").nationality_iso is None
+        assert TopicFrame(subject_nationality_iso="OTHER").subject_nationality_iso is None
+        assert TurnDelta(subject_nationality_iso="INVALID").subject_nationality_iso is None
+
+        # Explicit general profile override via UI select/chip
+        gen_prof = CaseProfile(regime_override="general")
+        d_gen = derive_profile(ConversationState(profile=gen_prof))
+        assert d_gen.nationality_label == "other"
+        assert d_gen.effective_regime_id == "general"
+
+        eu_prof = CaseProfile(regime_override="eu_eea_swiss")
+        d_eu = derive_profile(ConversationState(profile=eu_prof))
+        assert d_eu.nationality_label == "eu_eea"
+        assert d_eu.effective_regime_id == "eu_eea_swiss"
+
+        # Active general override on TopicFrame clears inherited DZ treaty
+        prior_dz = ConversationState(
+            profile=CaseProfile(nationality_iso="DZ"),
+            frame=TopicFrame(domain="immigration"),
+        )
+        s_br = reduce_turn_state(
+            prior_dz, {}, TurnDelta(subject_nationality_iso="BR"), None, "continue"
+        )
+        assert s_br.profile.nationality_iso == "DZ"
+        assert derive_profile(s_br).effective_regime_id == "general"
+
+        s_override = reduce_turn_state(
+            prior_dz, {}, TurnDelta(subject_regime_override="general"), None, "continue"
+        )
+        assert s_override.profile.nationality_iso == "DZ"
+        assert derive_profile(s_override).effective_regime_id == "general"
+
+    def test_turn_plan_compiles_single_effective_context(self) -> None:
+        # Change of status: profile=student, frame=employee -> effective_permit=employee.
+        cos_state = ConversationState(
+            profile=CaseProfile(nationality_iso="DZ", current_permit="student"),
+            frame=TopicFrame(domain="labor", subject_permit="employee", stage="job_offer"),
+        )
+        cos_plan = _plan(cos_state, TurnDelta(), "Quel salaire minimum ?")
+        assert cos_plan.effective_permit == "employee"
+        assert cos_plan.effective_nationality_iso == "DZ"
+        assert "salary" in cos_plan.active_tools
+
+        # Renewal after setting profile permit without frame.subject_permit -> profile wins.
+        ren_state = ConversationState(
+            profile=CaseProfile(nationality_iso="DZ", current_permit="student"),
+            frame=TopicFrame(domain="immigration", subject_permit=None, stage="renewing"),
+        )
+        ren_plan = _plan(ren_state, TurnDelta(), "Précision : Étudiant")
+        assert ren_plan.effective_permit == "student"
+        assert ren_plan.effective_nationality_iso == "DZ"
+
+        # Comparative turn: frame subject ISO wins in compiled plan while profile stays DZ.
+        comp_state = ConversationState(
+            profile=CaseProfile(nationality_iso="DZ", current_permit="student"),
+            frame=TopicFrame(
+                domain="immigration",
+                subject_permit=None,
+                subject_nationality_iso="SN",
+                stage="renewing",
+            ),
+        )
+        comp_plan = _plan(comp_state, TurnDelta(), "Et les sénégalais ?")
+        assert comp_plan.effective_permit == "student"
+        assert comp_plan.effective_nationality_iso == "SN"
+        assert comp_plan.derived.effective_regime_id == "general"

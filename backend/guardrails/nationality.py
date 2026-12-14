@@ -88,6 +88,22 @@ _UNINDEXED_COUNTRIES: tuple[tuple[str, re.Pattern[str]], ...] = (
             re.IGNORECASE,
         ),
     ),
+    (
+        "GB",
+        re.compile(
+            r"\b(britanniques?|british|royaume[- ]uni|united kingdom|brexit|"
+            r"uk\s+(?:citizens?|nationals?|passports?|residents?))\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "MC",
+        re.compile(r"\b(mon[ée]gasques?|monaco)\b", re.IGNORECASE),
+    ),
+    (
+        "AD",
+        re.compile(r"\b(andorrans?|andorranes?|andorre|andorra)\b", re.IGNORECASE),
+    ),
 )
 
 

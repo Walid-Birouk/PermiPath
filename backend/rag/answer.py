@@ -46,6 +46,8 @@ DEEPSEEK_MODEL = "deepseek-flash"
 remain — the `deepseek-chat` / `deepseek-reasoner` aliases are retired and must never be
 used."""
 DEEPSEEK_BASE_URL = "https://api.deepseek.com"
+_THINKING_DISABLED: dict[str, Any] = {"type": "disabled"}
+"""Top-level `thinking` payload sent on DeepSeek direct-API calls: thinking mode disabled."""
 
 
 def prompt_sha256(path: Path = PROMPT_PATH) -> str:
@@ -57,13 +59,17 @@ _JSON_SYSTEM = (
     "Return a JSON object matching this exact structure and nothing else:\n"
     '{"plan": "2-3 short lines: the exact question, Turn 1 vs follow-up, which S/R/T facts '
     "answer this turn, what the history already established, any gap or missing detail. "
-    'Never shown to the user.", "declined": false, "sentences": [{"text": "One sentence.", '
+    'Never shown to the user.", "declined": false, '
+    '"summary": "2-4 short, warm plain-language sentences giving the practical takeaway '
+    '(null when declined).", "sentences": [{"text": "One sentence.", '
     '"source_ids": ["S1"], "section": null, "style": "prose", "role": "claim"}], '
     '"follow_ups": ["Short follow-up question?"], "missing_context": []}\n'
-    '"role" is "claim" (default) for sourced statements, "gap" for at most one sentence '
-    'stating what the sources do not cover, or "clarify" for at most one short question '
-    'asking for a concrete missing detail (e.g. the exact job title); "gap" and "clarify" '
-    'sentences MUST use "source_ids": [] and MUST NOT contain any figure (a figure drops them).\n'
+    '"role" is "claim" (default) for sourced statements, "gap" ONLY when a core point the user '
+    'explicitly asked about is missing from the sources (omit "gap" whenever the sources answer '
+    "what was asked; never volunteer gaps for unasked filing steps, checklists or delays), or "
+    '"clarify" for at most one short question asking for a concrete missing detail (e.g. the '
+    'exact job title); "gap" and "clarify" sentences MUST use "source_ids": [] and MUST NOT '
+    "contain any figure (a figure drops them).\n"
     '"style" is "prose" for explanations, online filing steps and general conditions '
     '(1 to 3 sentences per section), or "bullet" only for compact grouped lists '
     "(3 to 6 bullets per section, never 15+ single-item bullets): group related documents "
@@ -255,7 +261,9 @@ class _Sentence(BaseModel):
         default="claim",
         description=(
             '"claim" (default) for statements grounded in the cited sources; "gap" for at most '
-            'one sentence stating what the retrieved sources do not cover; "clarify" for at most '
+            "one sentence stating what the retrieved sources do not cover — emit ONLY when a core "
+            "point the user explicitly asked about is absent from the sources (omit on complete "
+            'answers; never volunteer unasked filing steps or checklists); "clarify" for at most '
             "one short practical question asking for a concrete missing detail (e.g. the exact "
             'job title). "gap"/"clarify" sentences must have empty source_ids and contain no '
             "figure."
@@ -278,6 +286,14 @@ class StructuredAnswer(BaseModel):
         ),
     )
     declined: bool = Field(description="True when the sources do not answer the question.")
+    summary: str | None = Field(
+        default=None,
+        description=(
+            "2 to 4 short, warm, plain-language sentences explaining what the verified legal "
+            "rules below mean practically (framed as general information, never personal advice; "
+            "every figure copied verbatim from cited sources; null when declined)."
+        ),
+    )
     sentences: list[_Sentence] = Field(default_factory=list)
     follow_ups: list[str] = Field(
         default_factory=list,
@@ -296,6 +312,7 @@ class StructuredAnswer(BaseModel):
 class DraftAnswer:
     declined: bool
     sentences: list[AnswerSentence]
+    summary: str | None = None
     prompt_tokens: int = 0
     completion_tokens: int = 0
     model: str = ""
@@ -556,8 +573,14 @@ def to_draft(
 
     # `structured.plan` is the hidden planning step: parsed, then discarded here so it never
     # enters the DraftAnswer or any user-visible output.
+    clean_summary = (
+        None
+        if structured.declined or not structured.summary
+        else (_strip_inline_labels(structured.summary) or None)
+    )
     return DraftAnswer(
         declined=structured.declined,
+        summary=clean_summary,
         sentences=[
             AnswerSentence(
                 _strip_inline_labels(s.text),
@@ -708,6 +731,7 @@ class DeepSeekAnswerer:
             {
                 "model": self.model,
                 "temperature": self.temperature,
+                "thinking": _THINKING_DISABLED,
                 "response_format": {"type": "json_object"},
                 "messages": [
                     {"role": "system", "content": f"{system}\n\n{_JSON_SYSTEM}"},

@@ -30,7 +30,7 @@ reads as 9 before a unit ("neuf mois") or inside a compound. Source labels and f
 """
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal
 
@@ -326,12 +326,19 @@ def _pool_figures(text: str) -> set[str]:
     return pool
 
 
-def check(sentences: Sequence[AnswerSentence], chunks: Mapping[str, str]) -> CheckedAnswer:
+def check(
+    sentences: Sequence[AnswerSentence],
+    chunks: Mapping[str, str],
+    *,
+    excluded_fallback_ids: Collection[str] = (),
+) -> CheckedAnswer:
     """`chunks`: every retrieved source id -> its citable text (chunks, rules, tool facts;
     see `rag.faithfulness.citable_texts`). A figure must appear in a source the sentence
-    cites; when only another retrieved source carries it, that source is appended to the
-    sentence's citations. A figure absent from all retrieved sources drops the sentence."""
+    cites; when only another retrieved source carries it, the highest-ranked covering source
+    (preferring non-excluded in-regime sources and reusing already-added fallbacks) is appended
+    to the sentence's citations. A figure absent from all retrieved sources drops the sentence."""
     pools = {source_id: _pool_figures(text) for source_id, text in chunks.items()}
+    excluded = set(excluded_fallback_ids)
     kept: list[AnswerSentence] = []
     dropped: list[DroppedSentence] = []
     non_claim_seen: set[str] = set()
@@ -371,9 +378,27 @@ def check(sentences: Sequence[AnswerSentence], chunks: Mapping[str, str]) -> Che
         supporting: list[str] = []
         absent: list[str] = []
         for primary, readings in missing:
-            covers = [source_id for source_id, pool in pools.items() if readings & pool]
-            if covers:
-                supporting.extend(s for s in covers if s not in sentence.chunk_ids)
+            # Prefer a fallback source already chosen for this sentence, then the highest-ranked
+            # non-excluded source, and only fall back to excluded (out-of-regime) sources if no
+            # in-regime source carries the figure. Prevents stuffing every chunk mentioning "1".
+            already = [s for s in supporting if readings & pools[s]]
+            if already:
+                continue
+            preferred = [
+                source_id
+                for source_id, pool in pools.items()
+                if source_id not in excluded and readings & pool
+            ]
+            if preferred:
+                best = preferred[0]
+                if best not in sentence.chunk_ids:
+                    supporting.append(best)
+                continue
+            fallback_any = [source_id for source_id, pool in pools.items() if readings & pool]
+            if fallback_any:
+                best = fallback_any[0]
+                if best not in sentence.chunk_ids:
+                    supporting.append(best)
             else:
                 absent.append(primary)
         if absent:
@@ -384,3 +409,49 @@ def check(sentences: Sequence[AnswerSentence], chunks: Mapping[str, str]) -> Che
         merged = tuple(dict.fromkeys((*sentence.chunk_ids, *dict.fromkeys(supporting))))
         kept.append(replace(sentence, chunk_ids=merged))
     return CheckedAnswer(kept, dropped)
+
+
+_SUMMARY_SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+")
+
+
+def sanitise_summary(
+    summary: str | None,
+    supported_chunks: Mapping[str, str],
+    *,
+    has_claims: bool,
+    max_chars: int = 750,
+) -> str | None:
+    """Deterministic Rule 2 / Rule 6 guard on the friendly `summary` layer.
+
+    `supported_chunks` MUST contain ONLY sources cited by surviving `claim` sentences. Any
+    summary sentence that states a figure absent from those surviving sources is dropped;
+    returns None when no claims survived or no clean summary sentence remains.
+    """
+    if not summary or not has_claims:
+        return None
+    cleaned = re.sub(r"\s+", " ", summary).strip()
+    if not cleaned:
+        return None
+    pool: set[str] = set()
+    for text in supported_chunks.values():
+        pool |= _pool_figures(text)
+    kept: list[str] = []
+    for raw_sent in _SUMMARY_SENTENCE_SPLIT.split(cleaned):
+        sent = raw_sent.strip()
+        if not sent:
+            continue
+        tokens = _figure_tokens(sent, number_words=True)
+        if any(not (readings & pool) for _, readings in tokens):
+            continue
+        kept.append(sent)
+    if not kept:
+        return None
+    out: list[str] = []
+    total = 0
+    for sent in kept:
+        extra = len(sent) + (1 if out else 0)
+        if out and total + extra > max_chars:
+            break
+        out.append(sent)
+        total += extra
+    return " ".join(out) if out else None

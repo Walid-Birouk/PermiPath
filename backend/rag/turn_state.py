@@ -30,7 +30,7 @@ import re
 from collections.abc import Mapping
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ingestion.manifest import JourneyStage
 from rag.dossier import Dossier
@@ -45,6 +45,10 @@ AllowedPermitType = Literal[
 ]
 Domain = Literal["immigration", "labor", "civil_status", "other"]
 NationalityLabel = Literal["algerian", "tunisian", "moroccan", "eu_eea", "other", "unknown"]
+RegimeId = Literal["algerian_1968", "tunisian_1988", "moroccan_1987", "eu_eea_swiss", "general"]
+_VALID_REGIME_IDS: frozenset[str] = frozenset(
+    {"algerian_1968", "tunisian_1988", "moroccan_1987", "eu_eea_swiss", "general"}
+)
 SalaryPeriod = Literal["monthly", "annual"]
 IntentTopic = Literal["rights", "procedure"]
 TurnRelation = Literal["continue", "pivot", "correction"]
@@ -118,6 +122,7 @@ _SALARY_MENTION_RE = re.compile(r"salaire|salary|smic|revenu|threshold|seuil", r
 _PROFILE_FIELDS: frozenset[str] = frozenset(
     {
         "nationality_iso",
+        "regime_override",
         "commune_code",
         "current_permit",
         "salary_gross",
@@ -131,8 +136,41 @@ _PROFILE_FIELDS: frozenset[str] = frozenset(
 
 # TopicFrame fields settable through ui_edits / delta / jev.
 _FRAME_FIELDS: frozenset[str] = frozenset(
-    {"domain", "subject_permit", "stage", "intent_topic", "topic_summary_fr"}
+    {
+        "domain",
+        "subject_permit",
+        "subject_nationality_iso",
+        "subject_regime_override",
+        "stage",
+        "intent_topic",
+        "topic_summary_fr",
+    }
 )
+
+
+def _coerce_iso_alpha2(value: Any, *, allow_clear: bool = False) -> str | None:
+    """Validate strictly ISO-3166 alpha-2 codes (or optional "CLEAR" sentinel on deltas)."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        return None
+    cleaned = value.strip().upper()
+    if allow_clear and cleaned == CLEAR:
+        return CLEAR
+    if len(cleaned) == 2 and cleaned.isascii() and cleaned.isalpha():
+        return cleaned
+    return None
+
+
+def _coerce_regime_id(value: Any, *, allow_clear: bool = False) -> str | None:
+    """Validate an explicit RegimeId (or optional "CLEAR" sentinel on deltas)."""
+    if value is None or not isinstance(value, str):
+        return None
+    cleaned = value.strip()
+    if allow_clear and cleaned.upper() == CLEAR:
+        return CLEAR
+    return cleaned if cleaned in _VALID_REGIME_IDS else None
+
 
 # Legacy flat /ask request fields treated as ui_edits when non-default, mapped to the
 # profile/frame key they edit. `region_code` is derived from the commune, not stored.
@@ -175,6 +213,7 @@ class CaseProfile(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     nationality_iso: str | None = None
+    regime_override: RegimeId | None = None
     commune_code: str | None = None
     current_permit: AllowedPermitType | None = None
     salary_gross: float | None = None
@@ -184,6 +223,11 @@ class CaseProfile(BaseModel):
     rome_code: str | None = None
     employer_query: str | None = None
 
+    @field_validator("nationality_iso", mode="before")
+    @classmethod
+    def _clean_profile_iso(cls, v: Any) -> str | None:
+        return _coerce_iso_alpha2(v)
+
 
 class TopicFrame(BaseModel):
     """Ephemeral topic intent for the current topic (zero carryover on pivot)."""
@@ -192,9 +236,16 @@ class TopicFrame(BaseModel):
 
     domain: Domain = "immigration"
     subject_permit: AllowedPermitType | None = None
+    subject_nationality_iso: str | None = None
+    subject_regime_override: RegimeId | None = None
     stage: JourneyStage | None = None
     intent_topic: IntentTopic = "rights"
     topic_summary_fr: str | None = None
+
+    @field_validator("subject_nationality_iso", mode="before")
+    @classmethod
+    def _clean_subject_iso(cls, v: Any) -> str | None:
+        return _coerce_iso_alpha2(v)
 
 
 class ConversationState(BaseModel):
@@ -227,20 +278,38 @@ class TurnDelta(BaseModel):
     may include `location_query` (resolved by the location resolver, not here)."""
     domain: Domain | None = None
     subject_permit: AllowedPermitType | None = None
+    subject_nationality_iso: str | None = None
+    subject_regime_override: RegimeId | Literal["CLEAR"] | None = None
     stage: JourneyStage | None = None
     intent_topic: IntentTopic | None = None
     search_query_fr: str | None = None
     requested_tools: list[RequestedTool] = Field(default_factory=list)
     tension_mode: TensionMode | None = None
 
+    @field_validator("subject_nationality_iso", mode="before")
+    @classmethod
+    def _clean_delta_subject_iso(cls, v: Any) -> str | None:
+        return _coerce_iso_alpha2(v, allow_clear=True)
+
+    @field_validator("subject_regime_override", mode="before")
+    @classmethod
+    def _clean_delta_regime_override(cls, v: Any) -> str | None:
+        return _coerce_regime_id(v, allow_clear=True)
+
 
 class TurnPlan(BaseModel):
-    """Compiled plan consumed by eligibility/retrieve/regime_pack/answer/tools."""
+    """Compiled plan consumed by eligibility/retrieve/regime_pack/answer/tools.
+
+    Resolves the two stored layers (`profile` + `frame`) ONCE into one authoritative
+    per-turn query context (`effective_permit`, `effective_nationality_iso`,
+    `derived.effective_regime_id`) so downstream nodes never juggle both layers."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     effective_state: ConversationState
     derived: DerivedProfile
+    effective_permit: AllowedPermitType | None = None
+    effective_nationality_iso: str | None = None
     retrieval_query: str
     lexical_query: str | None
     retrieval_regimes: list[str]
@@ -331,6 +400,33 @@ def _confident_jev_topic(jev: Mapping[str, Any] | None) -> dict[str, Any]:
     }
 
 
+def active_permit(state: ConversationState) -> AllowedPermitType | None:
+    """Permit type governing this turn (frame target permit over profile current permit)."""
+    frame = state.frame
+    if frame is not None and frame.subject_permit is not None:
+        return frame.subject_permit
+    return state.profile.current_permit
+
+
+def active_nationality_iso(state: ConversationState) -> str | None:
+    """ISO-3166 alpha-2 code governing this turn (comparative frame focus over profile)."""
+    frame = state.frame
+    if frame is not None:
+        if frame.subject_nationality_iso:
+            return frame.subject_nationality_iso
+        if frame.subject_regime_override is not None:
+            return None
+    return state.profile.nationality_iso
+
+
+def has_comparative_focus(state: ConversationState) -> bool:
+    """True when the active topic frame carries a comparative nationality/regime override."""
+    frame = state.frame
+    return frame is not None and (
+        frame.subject_nationality_iso is not None or frame.subject_regime_override is not None
+    )
+
+
 def _frame_from_sources(
     delta: TurnDelta,
     jev: Mapping[str, Any] | None,
@@ -348,10 +444,14 @@ def _frame_from_sources(
                 values[key] = source[key]
     for key in _FRAME_FIELDS:
         delta_value = getattr(delta, key, None)  # TurnDelta has no topic_summary_fr
-        if delta_value is not None:
+        if delta_value == CLEAR:
+            values.pop(key, None)
+        elif delta_value is not None:
             values[key] = delta_value
     for key, value in ui_frame_edits.items():
-        if value is not None:
+        if value == CLEAR or value is None:
+            values.pop(key, None)
+        else:
             values[key] = value
     return TopicFrame(**values)
 
@@ -361,16 +461,41 @@ def _continue_frame(
     delta: TurnDelta,
     jev: Mapping[str, Any] | None,
     ui_frame_edits: Mapping[str, Any],
+    *,
+    clear_subject_focus: bool = False,
 ) -> TopicFrame:
     """Continue/correction: start from the prior frame and apply only non-null updates
     from confident Jev topic changes, extractor delta, and explicit ui_frame_edits
     (lowest to highest precedence, matching `_frame_from_sources`)."""
     values: dict[str, Any] = {}
+    if clear_subject_focus:
+        values["subject_nationality_iso"] = None
+        values["subject_regime_override"] = None
     delta_dump = delta.model_dump()
-    for source in (_confident_jev_topic(jev), delta_dump, ui_frame_edits):
+    for source in (_confident_jev_topic(jev), delta_dump):
         for key in _FRAME_FIELDS:
-            if key in source and source[key] is not None:
-                values[key] = source[key]
+            if key not in source:
+                continue
+            val = source[key]
+            if val == CLEAR:
+                values[key] = None
+            elif val is not None:
+                values[key] = val
+    for key, val in ui_frame_edits.items():
+        if key not in _FRAME_FIELDS:
+            continue
+        if val is None or val == CLEAR:
+            values[key] = None
+        else:
+            values[key] = val
+    # Cross-clear stale comparative overrides so switching between an ISO focus and a
+    # regime override never leaves both set from different turns.
+    new_subj_iso = values.get("subject_nationality_iso")
+    new_subj_reg = values.get("subject_regime_override")
+    if new_subj_iso is not None and "subject_regime_override" not in values:
+        values["subject_regime_override"] = None
+    elif new_subj_reg is not None and "subject_nationality_iso" not in values:
+        values["subject_nationality_iso"] = None
     if not values:
         return prior
     return prior.model_copy(update=values)
@@ -485,10 +610,22 @@ def reduce_turn_state(
         profile = _apply_profile_patch(profile, profile_edits, none_clears=True)
     profile = _apply_profile_patch(profile, delta.profile_patch)
 
+    # When the user explicitly edits or declares their own nationality/regime this turn,
+    # clear any stale comparative focus from an earlier turn unless this turn also sets one.
+    profile_nat_touched = any(
+        k in profile_edits or k in delta.profile_patch
+        for k in ("nationality_iso", "regime_override")
+    )
     if prior.frame is None or turn_relation == "pivot":
         frame = _frame_from_sources(delta, jev, fallbacks, frame_edits)
     else:
-        frame = _continue_frame(prior.frame, delta, jev, frame_edits)
+        frame = _continue_frame(
+            prior.frame,
+            delta,
+            jev,
+            frame_edits,
+            clear_subject_focus=profile_nat_touched,
+        )
 
     return ConversationState(profile=profile, frame=frame)
 
@@ -511,19 +648,40 @@ def derive_profile(
     current frame's domain (e.g. naturalisation / civil_status under a bilateral
     residence agreement)."""
     profile = state.profile
-    regime = regime_for_iso(profile.nationality_iso) if profile.nationality_iso else None
-    profile_regime_id = (
-        regime.id if regime is not None else (jev_regime or regex_regime or "general")
-    )
+    frame = state.frame
+    prof_regime = regime_for_iso(profile.nationality_iso) if profile.nationality_iso else None
 
-    if regime is not None:
-        nationality_label: NationalityLabel = _REGIME_TO_NATIONALITY_LABEL.get(regime.id, "other")
+    if prof_regime is not None:
+        nationality_label: NationalityLabel = _REGIME_TO_NATIONALITY_LABEL.get(
+            prof_regime.id, "other"
+        )
+    elif profile.regime_override is not None:
+        nationality_label = _REGIME_TO_NATIONALITY_LABEL.get(profile.regime_override, "other")
     elif profile.nationality_iso:
         nationality_label = "other"
     else:
         nationality_label = "unknown"
 
-    domain = state.frame.domain if state.frame is not None else None
+    # Governing regime precedence (before domain gating):
+    #   frame focus (subject_regime_override > subject_nationality_iso)
+    #   > profile (regime_override > nationality_iso)
+    #   > stateless fallback (jev_regime > regex_regime > "general").
+    profile_regime_id: str
+    if frame is not None and frame.subject_regime_override is not None:
+        profile_regime_id = frame.subject_regime_override
+    elif frame is not None and frame.subject_nationality_iso:
+        subj_reg = regime_for_iso(frame.subject_nationality_iso)
+        profile_regime_id = subj_reg.id if subj_reg is not None else "general"
+    elif profile.regime_override is not None:
+        profile_regime_id = profile.regime_override
+    elif prof_regime is not None:
+        profile_regime_id = prof_regime.id
+    elif profile.nationality_iso:
+        profile_regime_id = "general"
+    else:
+        profile_regime_id = jev_regime or regex_regime or "general"
+
+    domain = frame.domain if frame is not None else None
     if regime_governs_domain(get_regime(profile_regime_id), domain):
         effective_regime_id = profile_regime_id
     else:
@@ -565,7 +723,11 @@ def _retrieval_regimes(effective_regime_id: str, intent_topic: IntentTopic) -> l
     return [effective_regime_id]
 
 
-def _regime_pack_key(effective_regime_id: str, frame: TopicFrame | None) -> tuple[str, str] | None:
+def _regime_pack_key(
+    effective_regime_id: str,
+    frame: TopicFrame | None,
+    effective_permit: AllowedPermitType | None = None,
+) -> tuple[str, str] | None:
     """`(regime_id, context)` for the regime pack, or None when the general regime (or a
     regime that does not govern the frame's domain) applies. Context is "work" for labor
     domains / work stages / salary-threshold permits — but NEVER for a student who is
@@ -577,12 +739,13 @@ def _regime_pack_key(effective_regime_id: str, frame: TopicFrame | None) -> tupl
         return None
     if frame is None:
         return (effective_regime_id, "core")
-    if frame.subject_permit == "student" and frame.stage == "arriving":
+    permit = effective_permit if effective_permit is not None else frame.subject_permit
+    if permit == "student" and frame.stage == "arriving":
         return (effective_regime_id, "core")
     if (
         frame.domain == "labor"
         or frame.stage in WORK_STAGES
-        or (frame.subject_permit is not None and frame.subject_permit in SALARY_THRESHOLD_PERMITS)
+        or (permit is not None and permit in SALARY_THRESHOLD_PERMITS)
     ):
         return (effective_regime_id, "work")
     return (effective_regime_id, "core")
@@ -602,14 +765,14 @@ def _active_tools(
     frame = state.frame
 
     tools: list[str] = []
+    eff_permit = active_permit(state)
     salary = (
         "salary_gross" in changed_keys
         or "salary" in delta.requested_tools
         or bool(_SALARY_REFERENCE_HINT_RE.search(question))
         or (
-            frame is not None
-            and frame.subject_permit is not None
-            and frame.subject_permit in SALARY_THRESHOLD_PERMITS
+            eff_permit is not None
+            and eff_permit in SALARY_THRESHOLD_PERMITS
             and bool(_SALARY_MENTION_RE.search(question))
         )
     )
@@ -662,13 +825,17 @@ def compile_turn_plan(
         retrieval_query = question
 
     intent_topic: IntentTopic = frame.intent_topic if frame is not None else "rights"
+    eff_permit = active_permit(state)
+    eff_iso = active_nationality_iso(state)
     return TurnPlan(
         effective_state=state,
         derived=derived,
+        effective_permit=eff_permit,
+        effective_nationality_iso=eff_iso,
         retrieval_query=retrieval_query,
         lexical_query=delta.search_query_fr,
         retrieval_regimes=_retrieval_regimes(derived.effective_regime_id, intent_topic),
-        regime_pack_key=_regime_pack_key(derived.effective_regime_id, frame),
+        regime_pack_key=_regime_pack_key(derived.effective_regime_id, frame, eff_permit),
         active_tools=_active_tools(state, delta, ui_edits, question),
     )
 
@@ -680,12 +847,20 @@ def compile_turn_plan(
 
 def to_legacy_dossier(state: ConversationState, derived: DerivedProfile) -> Dossier:
     """Project the new state back to the legacy `Dossier` so `AskResponse.dossier` stays
-    backward compatible with existing clients."""
+    backward compatible with existing clients and matches the active turn's subject."""
     profile = state.profile
     frame = state.frame
+    active_label: NationalityLabel = derived.nationality_label
+    if frame is not None and frame.subject_nationality_iso:
+        subj_reg = regime_for_iso(frame.subject_nationality_iso)
+        active_label = (
+            _REGIME_TO_NATIONALITY_LABEL.get(subj_reg.id, "other")
+            if subj_reg is not None
+            else "other"
+        )
     return Dossier(
         # Legacy dossier semantics: "unknown" means "not known" (None).
-        nationality=None if derived.nationality_label == "unknown" else derived.nationality_label,
+        nationality=None if active_label == "unknown" else active_label,
         regime_id=derived.effective_regime_id,
         permit=profile.current_permit,
         journey_stage=frame.stage if frame is not None else None,

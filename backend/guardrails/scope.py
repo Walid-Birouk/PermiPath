@@ -102,6 +102,19 @@ REFUSAL_APPEAL_URGENT = _rx(
 # first-person marker.
 URGENT_QUESTION = _rx(r"\bque faire\b")
 
+# Preventive fear of a future OQTF when the user actually describes an expired permit
+# ("will I get an OQTF?", "est-ce que je risque une OQTF ?") — distinct from an active/received
+# OQTF ("j'ai reçu une OQTF"). When paired with `expired_permit`, route under `expired_permit`
+# so the user is not mislabelled as already having a deportation order.
+PREVENTIVE_OQTF_FEAR = _rx(
+    r"\b(will|could|might|can)\s+i\s+(get|receive|be\s+given|face)\s+(an?\s+)?oqtf\b",
+    r"\b(risqu\w*|crain\w*|peur\s+d'avoir)\b.{0,25}\boqtf\b",
+)
+ACTIVE_OQTF = _rx(
+    r"\b(re[çc]u|notifi[ée]|eu|sous|frapp[ée]|contester|recours|received|got|given|under|appeal\w*)\b.{0,30}\boqtf\b",
+    r"\boqtf\b.{0,25}\b(re[çc]ue?|notifi[ée]e?|30\s*jours|48\s*h|d[ée]lai|sans\s+d[ée]lai)\b",
+)
+
 # First-person and third-person markers (possessives, first-person statements, receipt verbs,
 # affected relatives and friends) that turn a refusal / appeal mention into a personal
 # situation. Abstract questions ("grounds for refusal of a permit", "délais de recours")
@@ -133,9 +146,13 @@ OUT_OF_SCOPE: dict[str, re.Pattern[str]] = {
         r"french (citizenship|nationality)",
         r"devenir fran[çc]ais",
     ),
+    "short_stay_visa": _rx(
+        r"\bvisa\s+(de\s+)?(touriste|touristique|schengen|court\s+s[ée]jour)\b",
+        r"\b(tourist|schengen|short[- ]stay)\s+visa\b",
+    ),
     "other_permit": _rx(
-        r"\bvisa\s+(de\s+)?(touriste|touristique|visiteur|schengen|court\s+s[ée]jour)\b",
-        r"\b(tourist|visitor|schengen|short[- ]stay)\s+visa\b",
+        r"\bvisa\s+(de\s+)?visiteur\b",
+        r"\bvisitor\s+visa\b",
         r"\bcarte\s+(de\s+s[ée]jour\s+)?visiteur\b",
         r"\bvie\s+priv[ée]e\s+et\s+familiale\b",
         r"\bvpf\b",
@@ -192,6 +209,13 @@ def classify(question: str, *, enabled_topics: Collection[str] = ()) -> ScopeDec
             # a handoff; abstract questions stay in scope.
             if reason in PERSONAL_HANDOFF and not _live_or_personal(text):
                 continue
+            if (
+                reason == "oqtf"
+                and HANDOFF["expired_permit"].search(text)
+                and PREVENTIVE_OQTF_FEAR.search(text)
+                and not ACTIVE_OQTF.search(text)
+            ):
+                return ScopeDecision("handoff", "expired_permit", personal)
             return ScopeDecision("handoff", reason, personal)
     enabled = set(enabled_topics)
     for reason, pattern in OUT_OF_SCOPE.items():

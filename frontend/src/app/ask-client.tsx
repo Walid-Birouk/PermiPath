@@ -15,6 +15,7 @@ import {
   ModelId,
   NATIONALITY_ISO,
   NATIONALITY_ORDER,
+  nationalityUiEdits,
   Nationality,
   PermitType,
   StarterExample,
@@ -23,12 +24,13 @@ import { LocationPicker } from "./location-picker";
 import { ThemeToggle } from "./theme-toggle";
 import { AccountModal } from "./account-modal";
 import { AuthModal, AuthMode } from "./auth-modal";
-import { ContextPatch, ThreadTurn, TurnCard } from "./turn-card";
+import { ThreadTurn, TurnCard } from "./turn-card";
 import { DossierStrip } from "./dossier-strip";
 import { BrandMark } from "../components/brand-mark";
 import {
   applyUiEditsPreview,
   emptyState,
+  EU_EEA_SWISS_ISO,
   stateFromLegacyDossier,
   stateFromLegacyThread,
   type ConversationState,
@@ -58,6 +60,7 @@ import { ModeSwitcher } from "../components/mode-switcher";
 import { ModelSwitcher } from "../components/model-switcher";
 import { SourcesPill } from "../components/sources-pill";
 import { Select } from "../components/ui/select";
+import { consumeAskStream } from "../lib/sse";
 import { createClient } from "../lib/supabase/client";
 import { supabaseConfig } from "../lib/supabase/config";
 
@@ -172,21 +175,21 @@ interface Thread {
 const TREATY_LABELS: ReadonlySet<NationalityLabel> = new Set(["algerian", "tunisian", "moroccan"]);
 
 /** Map a state nationality ISO code back to the sidebar's Nationality select value. */
-function nationalityFromIso(iso: string | null | undefined): Nationality {
-  switch (iso) {
-    case "DZ":
-      return "algerian";
-    case "TN":
-      return "tunisian";
-    case "MA":
-      return "moroccan";
-    case null:
-    case undefined:
-    case "":
-      return "unknown";
-    default:
-      return "other";
-  }
+function nationalityFromProfile(
+  iso: string | null | undefined,
+  regimeOverride?: string | null,
+): Nationality {
+  const code = iso?.trim().toUpperCase();
+  if (code === "DZ") return "algerian";
+  if (code === "TN") return "tunisian";
+  if (code === "MA") return "moroccan";
+  if (code) return EU_EEA_SWISS_ISO.has(code) ? "eu_eea" : "other";
+  if (regimeOverride === "algerian_1968") return "algerian";
+  if (regimeOverride === "tunisian_1988") return "tunisian";
+  if (regimeOverride === "moroccan_1987") return "moroccan";
+  if (regimeOverride === "eu_eea_swiss") return "eu_eea";
+  if (regimeOverride === "general") return "other";
+  return "unknown";
 }
 
 /** Daily question quota. `used`/`remaining` are null until the first /ask
@@ -262,7 +265,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
   const [inputError, setInputError] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const pathname = usePathname();
-  const [contextOpen, setContextOpen] = useState(false);
+  const [contextOpen, setContextOpen] = useState(true);
   // Account state: the Supabase Auth session lives in SSR cookies (no token in JS or
   // localStorage); only the e-mail is mirrored here for the account chip. Null until the
   // session resolves: the initial render matches SSR.
@@ -271,10 +274,12 @@ export function AskClient({ statusSlot }: AskClientProps) {
   const [authMode, setAuthMode] = useState<AuthMode>("login");
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [quota, setQuota] = useState<QuotaState | null>(null);
-  // True while the composer textarea is focused: the landing-only footer lines
-  // hide on small/short viewports then, so the mobile keyboard does not lift
-  // them up with the input.
-  const [composerFocused, setComposerFocused] = useState(false);
+  const [showAllExamples, setShowAllExamples] = useState(false);
+  // Backend liveness state: Render cold starts can take ~30s, so a mount ping to
+  // `/api/health` warms the API early and shows a calm notice while waking.
+  const [apiStatus, setApiStatus] = useState<"checking" | "ready" | "waking">("checking");
+  const [wakeSeconds, setWakeSeconds] = useState(0);
+  const [showReadyBanner, setShowReadyBanner] = useState(false);
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const threadEndRef = useRef<HTMLDivElement | null>(null);
@@ -291,13 +296,17 @@ export function AskClient({ statusSlot }: AskClientProps) {
   // Context filters differing from their default — surfaced as a count badge on
   // the collapsed CONTEXTE accordion so active filters stay discoverable.
   const activeContextCount = [
-    previewState.profile.nationality_iso != null && previewState.profile.nationality_iso !== "",
+    (previewState.profile.nationality_iso != null && previewState.profile.nationality_iso !== "") ||
+      (previewState.profile.regime_override != null && previewState.profile.regime_override !== ""),
     previewState.profile.current_permit != null && previewState.profile.current_permit !== "",
     previewState.frame?.stage != null && previewState.frame?.stage !== "",
     previewState.profile.commune_code != null && previewState.profile.commune_code !== "",
   ].filter(Boolean).length;
   // Sidebar select values, read from the preview state.
-  const uiNationality = nationalityFromIso(previewState.profile.nationality_iso);
+  const uiNationality = nationalityFromProfile(
+    previewState.profile.nationality_iso,
+    previewState.profile.regime_override,
+  );
   const uiStage = (previewState.frame?.stage ?? "") as JourneyStage | "";
   const uiPermitType = (previewState.profile.current_permit ?? "") as PermitType | "";
   // What the switcher shows and highlights: an explicit choice, else the catalog
@@ -388,30 +397,29 @@ export function AskClient({ statusSlot }: AskClientProps) {
     });
   }, []);
 
-  // Fetch the model catalog once on mount: the default answer model comes from the
-  // backend (`GET /models`), never from a hardcoded id. A session-persisted or
-  // explicitly chosen model is kept only while the catalog still lists it; anything
-  // else falls back to the catalog default.
-  useEffect(() => {
-    let cancelled = false;
-    fetch("/api/models", { cache: "no-store" })
-      .then((res) => (res.ok ? (res.json() as Promise<ModelsCatalog>) : null))
-      .then((catalog) => {
-        if (cancelled || !catalog || !Array.isArray(catalog.models)) return;
-        const ids = catalog.models.map((entry) => entry.id);
-        const fallback =
-          ids.find((id) => id === catalog.default) ?? ids[0] ?? null;
-        setDefaultModel(fallback);
-        setModel((current) => (current != null && ids.includes(current) ? current : null));
-      })
-      .catch(() => {
-        // Catalog unreachable: keep the restored/placeholder state; /api/ask then
-        // omits the model field so the backend default applies.
-      });
-    return () => {
-      cancelled = true;
-    };
+  /** Fetch the model catalog (`GET /api/models`) so the default answer model comes
+   *  from the backend rather than a hardcoded id. */
+  const loadModels = useCallback(async () => {
+    try {
+      const res = await fetch("/api/models", { cache: "no-store" });
+      if (!res.ok) return;
+      const catalog = (await res.json()) as ModelsCatalog;
+      if (!catalog || !Array.isArray(catalog.models)) return;
+      const ids = catalog.models.map((entry) => entry.id);
+      const fallback = ids.find((id) => id === catalog.default) ?? ids[0] ?? null;
+      setDefaultModel(fallback);
+      setModel((current) => (current != null && ids.includes(current) ? current : null));
+    } catch {
+      // Catalog unreachable: keep the restored/placeholder state; /api/ask then
+      // omits the model field so the backend default applies.
+    }
   }, []);
+
+  useEffect(() => {
+    queueMicrotask(() => {
+      void loadModels();
+    });
+  }, [loadModels]);
 
   /** Fetch the read-only daily quota (`GET /api/quota`) so the UI knows the caller's tier
    *  and remaining questions immediately, without waiting for the first /ask call.
@@ -447,6 +455,71 @@ export function AskClient({ statusSlot }: AskClientProps) {
       void loadQuota();
     });
   }, [loadQuota]);
+
+  // Ping `/api/health` on mount to wake Render cold starts automatically. Warm responses
+  // stay silent; cold starts (> 1.4s or non-200) surface a calm status banner and re-poll
+  // until the API responds, then refresh models and quota.
+  useEffect(() => {
+    let cancelled = false;
+    let wasWaking = false;
+    let pollTimer: number | null = null;
+    let readyHideTimer: number | null = null;
+
+    const slowTimer = window.setTimeout(() => {
+      if (!cancelled) {
+        wasWaking = true;
+        setApiStatus("waking");
+      }
+    }, 1400);
+
+    async function probe(attempt: number) {
+      try {
+        const res = await fetch("/api/health", { cache: "no-store" });
+        if (cancelled) return;
+        if (res.ok) {
+          window.clearTimeout(slowTimer);
+          setApiStatus("ready");
+          if (wasWaking) {
+            setShowReadyBanner(true);
+            void loadModels();
+            void loadQuota();
+            readyHideTimer = window.setTimeout(() => {
+              if (!cancelled) setShowReadyBanner(false);
+            }, 2800);
+          }
+          return;
+        }
+      } catch {
+        // Network error or cold-start timeout; continue polling.
+      }
+      if (cancelled) return;
+      window.clearTimeout(slowTimer);
+      wasWaking = true;
+      setApiStatus("waking");
+      if (attempt < 24) {
+        pollTimer = window.setTimeout(() => {
+          void probe(attempt + 1);
+        }, 4000);
+      }
+    }
+
+    void probe(0);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(slowTimer);
+      if (pollTimer !== null) window.clearTimeout(pollTimer);
+      if (readyHideTimer !== null) window.clearTimeout(readyHideTimer);
+    };
+  }, [loadModels, loadQuota]);
+
+  useEffect(() => {
+    if (apiStatus !== "waking") return;
+    const id = window.setInterval(() => {
+      setWakeSeconds((s) => s + 1);
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [apiStatus]);
 
   // Supabase Auth session (cookie-based SSR): resolve the current session once, then
   // follow auth state changes (sign-in / sign-out / token refresh). Without the Supabase
@@ -559,6 +632,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
     targetThreadId: string | null,
     uiEdits: Record<string, unknown>,
     replaceTurnId?: string,
+    overrideLocation?: CommuneOption | null,
   ) {
     const cleaned = rawQuestion.trim();
     const copy = COPY[currentLang];
@@ -600,9 +674,9 @@ export function AskClient({ statusSlot }: AskClientProps) {
     const pendingTurn: ThreadTurn = {
       id: turnId,
       question: cleaned,
-      nationality: nationalityFromIso(turnPreview.profile.nationality_iso),
+      nationality: nationalityFromProfile(turnPreview.profile.nationality_iso, turnPreview.profile.regime_override),
       stage: (turnPreview.frame?.stage ?? "") as JourneyStage | "",
-      location,
+      location: overrideLocation !== undefined ? overrideLocation : location,
       permitType: (turnPreview.profile.current_permit ?? "") as PermitType | "",
       lang: currentLang,
       status: "loading",
@@ -656,101 +730,176 @@ export function AskClient({ statusSlot }: AskClientProps) {
       );
     }
 
+    const requestBody = JSON.stringify({
+      question: cleaned,
+      fallback_lang: currentLang,
+      ...(model && model !== defaultModel ? { model } : {}),
+      ...(history.length > 0 ? { history } : {}),
+      state: threadState,
+      ...(Object.keys(uiEdits).length > 0 ? { ui_edits: uiEdits } : {}),
+    });
+
     try {
-      const response = await fetch("/api/ask", {
+      let data: AskResponse | null = null;
+      let streamErrorDetail: string | null = null;
+      let fallbackToJson = false;
+
+      const streamRes = await fetch("/api/ask/stream", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          // The /api/ask proxy reads the Supabase session from the cookies and forwards
-          // the access token as a Bearer header itself — signed-in users get the higher
-          // account daily limit without the client handling any token.
-        },
-        body: JSON.stringify({
-          question: cleaned,
-          fallback_lang: currentLang,
-          // Omit the model when it equals the backend default (or is unresolved) so
-          // the backend's own default applies, including after a backend-side change.
-          ...(model && model !== defaultModel ? { model } : {}),
-          ...(history.length > 0 ? { history } : {}),
-          // Single source of truth: the previous turn's `state` plus this turn's
-          // explicit `ui_edits` (flat legacy fields are no longer sent).
-          state: threadState,
-          ...(Object.keys(uiEdits).length > 0 ? { ui_edits: uiEdits } : {}),
-        }),
+        headers: { "Content-Type": "application/json" },
+        body: requestBody,
       });
 
-      if (response.status === 429) {
-        const hint = formatRetryAfter(response.headers.get("retry-after"), currentLang);
-        // The proxy copies the backend's quota counters onto the 429 too: keep the
-        // pill accurate even on the refusal (remaining is typically 0 here).
-        const remaining = Number.parseInt(response.headers.get("x-quota-remaining") ?? "", 10);
-        const limit = Number.parseInt(response.headers.get("x-quota-limit") ?? "", 10);
-        if (Number.isFinite(remaining) && Number.isFinite(limit) && limit > 0) {
-          // Keep the tier reported by /api/quota; the 429 headers carry only counters.
-          setQuota((prev) => ({ ...prev, limit, used: null, remaining }));
+      const contentType = streamRes.headers.get("content-type") ?? "";
+      if (streamRes.ok && contentType.includes("text/event-stream")) {
+        setApiStatus("ready");
+        const { receivedDone, receivedError } = await consumeAskStream(streamRes, {
+          onStage: (ev) => updateTurn({ streamStage: ev }),
+          onBrief: (ev) => updateTurn({ streamBrief: ev }),
+          onDone: (finalResp) => {
+            data = finalResp;
+          },
+          onError: (detail) => {
+            streamErrorDetail = detail;
+          },
+        });
+        if (receivedError) {
+          updateTurn({
+            status: "error",
+            error:
+              streamErrorDetail === "spend_cap"
+                ? copy.errors.spendCap
+                : copy.errors.upstreamUnavailable,
+          });
+          return;
         }
-        updateTurn({ status: "error", error: copy.errors.rateLimited(hint) });
-        return;
-      }
-      if (response.status === 503) {
+        if (!receivedDone || !data) {
+          fallbackToJson = true;
+        }
+      } else if (streamRes.status === 404 || streamRes.status === 405) {
+        fallbackToJson = true;
+      } else if (streamRes.status === 503) {
         let detail = "";
         try {
-          const body = (await response.json()) as { detail?: string };
+          const body = (await streamRes.json()) as { detail?: string };
           detail = body.detail ?? "";
         } catch {
           detail = "";
         }
-        updateTurn({
-          status: "error",
-          error: detail === "spend_cap" ? copy.errors.spendCap : copy.errors.upstreamUnavailable,
-        });
+        if (detail === "stream_capacity_exceeded") {
+          fallbackToJson = true;
+        } else {
+          updateTurn({
+            status: "error",
+            error: detail === "spend_cap" ? copy.errors.spendCap : copy.errors.upstreamUnavailable,
+          });
+          return;
+        }
+      } else if (streamRes.status === 429) {
+        const hint = formatRetryAfter(streamRes.headers.get("retry-after"), currentLang);
+        const remaining = Number.parseInt(streamRes.headers.get("x-quota-remaining") ?? "", 10);
+        const limit = Number.parseInt(streamRes.headers.get("x-quota-limit") ?? "", 10);
+        if (Number.isFinite(remaining) && Number.isFinite(limit) && limit > 0) {
+          setQuota((prev) => ({ ...prev, limit, used: null, remaining }));
+        }
+        updateTurn({ status: "error", error: copy.errors.rateLimited(hint) });
         return;
-      }
-      if (response.status === 422) {
+      } else if (streamRes.status === 422) {
         updateTurn({ status: "error", error: copy.errors.tooShort });
         return;
-      }
-      if (response.status === 504) {
-        // Proxy timeout: the backend is alive but the answer took too long.
+      } else if (streamRes.status === 504) {
         updateTurn({ status: "error", error: copy.errors.timeout });
         return;
-      }
-      if (response.status === 502) {
+      } else if (streamRes.status === 502) {
         updateTurn({ status: "error", error: copy.errors.unreachable });
         return;
-      }
-      if (!response.ok) {
+      } else if (!streamRes.ok) {
         updateTurn({ status: "error", error: copy.errors.generic });
         return;
       }
 
-      const data = (await response.json()) as AskResponse;
+      if (fallbackToJson || !data) {
+        const response = await fetch("/api/ask", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: requestBody,
+        });
+
+        if (response.status === 429) {
+          const hint = formatRetryAfter(response.headers.get("retry-after"), currentLang);
+          const remaining = Number.parseInt(response.headers.get("x-quota-remaining") ?? "", 10);
+          const limit = Number.parseInt(response.headers.get("x-quota-limit") ?? "", 10);
+          if (Number.isFinite(remaining) && Number.isFinite(limit) && limit > 0) {
+            setQuota((prev) => ({ ...prev, limit, used: null, remaining }));
+          }
+          updateTurn({ status: "error", error: copy.errors.rateLimited(hint) });
+          return;
+        }
+        if (response.status === 503) {
+          let detail = "";
+          try {
+            const body = (await response.json()) as { detail?: string };
+            detail = body.detail ?? "";
+          } catch {
+            detail = "";
+          }
+          updateTurn({
+            status: "error",
+            error: detail === "spend_cap" ? copy.errors.spendCap : copy.errors.upstreamUnavailable,
+          });
+          return;
+        }
+        if (response.status === 422) {
+          updateTurn({ status: "error", error: copy.errors.tooShort });
+          return;
+        }
+        if (response.status === 504) {
+          updateTurn({ status: "error", error: copy.errors.timeout });
+          return;
+        }
+        if (response.status === 502) {
+          updateTurn({ status: "error", error: copy.errors.unreachable });
+          return;
+        }
+        if (!response.ok) {
+          updateTurn({ status: "error", error: copy.errors.generic });
+          return;
+        }
+
+        data = (await response.json()) as AskResponse;
+      }
+      if (!data) {
+        updateTurn({ status: "error", error: copy.errors.generic });
+        return;
+      }
+      const resolvedData: AskResponse = data;
+      setApiStatus("ready");
       // Track the daily quota for the pill next to the composer (best effort:
       // older backends simply omit the field).
       if (
-        data.quota &&
-        typeof data.quota.limit === "number" &&
-        typeof data.quota.remaining === "number"
+        resolvedData.quota &&
+        typeof resolvedData.quota.limit === "number" &&
+        typeof resolvedData.quota.remaining === "number"
       ) {
         // Keep the tier reported by /api/quota; the /ask body carries only counters.
         setQuota((prev) => ({
           ...prev,
-          limit: data.quota!.limit,
-          used: typeof data.quota!.used === "number" ? data.quota!.used : null,
-          remaining: data.quota!.remaining,
+          limit: resolvedData.quota!.limit,
+          used: typeof resolvedData.quota!.used === "number" ? resolvedData.quota!.used : null,
+          remaining: resolvedData.quota!.remaining,
         }));
       }
       // Switch UI language to match the detected prompt language
-      if (data.lang_detected !== false && data.lang !== lang) {
-        setLang(data.lang);
+      if (resolvedData.lang_detected !== false && resolvedData.lang !== lang) {
+        setLang(resolvedData.lang);
       }
       // Atomically replace the thread's single-source-of-truth state with the
       // backend's merged `response.state` / `response.derived`, and clear the pending
       // UI edits (now confirmed server-side). Older backends that only return the
       // legacy `dossier` are migrated into a state on the fly.
       const nextState =
-        data.state ?? (data.dossier ? stateFromLegacyDossier(data.dossier) : threadState);
-      const nextDerived = data.derived ?? null;
+        resolvedData.state ?? (resolvedData.dossier ? stateFromLegacyDossier(resolvedData.dossier) : threadState);
+      const nextDerived = resolvedData.derived ?? null;
       setThreads((prev) =>
         prev.map((th) =>
           th.id === threadId
@@ -761,9 +910,11 @@ export function AskClient({ statusSlot }: AskClientProps) {
       setPendingUiEdits({});
       updateTurn({
         status: "done",
-        response: data,
+        response: resolvedData,
         error: undefined,
-        nationality: nationalityFromIso(nextState.profile.nationality_iso),
+        streamStage: undefined,
+        streamBrief: undefined,
+        nationality: nationalityFromProfile(nextState.profile.nationality_iso, nextState.profile.regime_override),
         stage: (nextState.frame?.stage ?? "") as JourneyStage | "",
         permitType: (nextState.profile.current_permit ?? "") as PermitType | "",
       });
@@ -803,24 +954,26 @@ export function AskClient({ statusSlot }: AskClientProps) {
     void runTurn(example.question, lang, null, edits);
   }
 
-  function handleFollowUp(followUpQuestion: string) {
+  function handleFollowUp(
+    followUpQuestion: string,
+    uiEdits?: Record<string, unknown>,
+    pickedLocation?: CommuneOption | null,
+  ) {
     if (isBusy || !activeThread) return;
-    void runTurn(followUpQuestion, lang, activeThread.id, pendingUiEdits);
+    const mergedEdits = uiEdits ? { ...pendingUiEdits, ...uiEdits } : pendingUiEdits;
+    if (uiEdits && Object.keys(uiEdits).length > 0) {
+      setPendingEdits(uiEdits);
+    }
+    if (pickedLocation) {
+      setLocation(pickedLocation);
+    }
+    void runTurn(followUpQuestion, lang, activeThread.id, mergedEdits, undefined, pickedLocation);
   }
 
   function handleRetry(turn: ThreadTurn) {
     if (isBusy || !activeThread) return;
     // Re-run with the same explicit UI edits the turn originally carried.
     void runTurn(turn.question, turn.lang, activeThread.id, turn.uiEdits ?? {}, turn.id);
-  }
-
-  /** Structured context collection (backend `missing_context`): replaces the turn in place
-   *  by re-running the SAME question with the newly provided `ui_edits` — a clean re-run,
-   *  not an intake-question answer sent back as user text. */
-  function handleRerunWithContext(turn: ThreadTurn, patch: ContextPatch) {
-    if (isBusy || !activeThread) return;
-    setPendingEdits(patch.uiEdits);
-    void runTurn(turn.question, turn.lang, activeThread.id, patch.uiEdits, turn.id);
   }
 
   /** Thumbs feedback on a turn's logged query (POST /feedback, optimistic — the first
@@ -869,6 +1022,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
     if (!activeThread) return;
     const resetEdits: Record<string, unknown> = {
       nationality_iso: null,
+      regime_override: null,
       commune_code: null,
       current_permit: null,
       salary_gross: null,
@@ -879,6 +1033,8 @@ export function AskClient({ statusSlot }: AskClientProps) {
       employer_query: null,
       domain: null,
       subject_permit: null,
+      subject_nationality_iso: null,
+      subject_regime_override: null,
       stage: null,
       intent_topic: null,
       topic_summary_fr: null,
@@ -949,6 +1105,37 @@ export function AskClient({ statusSlot }: AskClientProps) {
       </div>
     ) : null;
 
+  const apiStatusBanner =
+    apiStatus === "waking" ? (
+      <div
+        role="status"
+        aria-live="polite"
+        className="flex w-full items-center justify-between gap-2.5 rounded-xl border border-amber-200/80 bg-amber-50/85 px-3.5 py-2 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/35 dark:text-amber-200"
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-75" />
+            <span className="relative inline-flex h-2 w-2 rounded-full bg-amber-500" />
+          </span>
+          <span className="leading-snug">{t.apiWakingNotice}</span>
+        </span>
+        {wakeSeconds > 0 && (
+          <span className="shrink-0 font-mono text-[11px] font-medium text-amber-700 dark:text-amber-300">
+            {wakeSeconds}s
+          </span>
+        )}
+      </div>
+    ) : showReadyBanner ? (
+      <div
+        role="status"
+        aria-live="polite"
+        className="flex w-full items-center gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50/85 px-3.5 py-2 text-xs font-medium text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/35 dark:text-emerald-200"
+      >
+        <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" aria-hidden="true" />
+        <span>{t.apiReadyNotice}</span>
+      </div>
+    ) : null;
+
   function renderComposer(mode: "hero" | "docked") {
     const isHero = mode === "hero";
     return (
@@ -978,12 +1165,10 @@ export function AskClient({ statusSlot }: AskClientProps) {
             }}
             onKeyDown={handleKeyDown}
             onFocus={(e) => {
-              setComposerFocused(true);
               // Fallback for browsers where the shell did not resize with the
               // keyboard: make sure the input itself is on screen immediately.
               e.currentTarget.scrollIntoView({ block: "nearest" });
             }}
-            onBlur={() => setComposerFocused(false)}
             placeholder={isHero ? t.questionPlaceholder : t.followUpPlaceholder}
             disabled={isBusy}
             aria-label={isHero ? t.questionPlaceholder : t.followUpPlaceholder}
@@ -1077,6 +1262,8 @@ export function AskClient({ statusSlot }: AskClientProps) {
           </button>
         </div>
 
+        {/* Scrollable sidebar body so expanded CONTEXTE + HISTORIQUE stay accessible on short phones */}
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         {/* Mobile-only mode / model / language controls — on desktop these live
             borderless in the header, so they are hidden here at md and up */}
         <div className="flex flex-col gap-1.5 px-3 pb-3 md:hidden">
@@ -1125,9 +1312,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
                   }))}
                   onChange={(next) => {
                     const nat = next as Nationality;
-                    // "unknown"/"other" carry no ISO code: clearing the ISO lets the
-                    // backend re-derive the nationality label.
-                    setPendingEdits({ nationality_iso: NATIONALITY_ISO[nat] ?? null });
+                    setPendingEdits(nationalityUiEdits(nat));
                   }}
                 />
               </div>
@@ -1206,7 +1391,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
         </div>
 
         {/* History list - always visible in left sidebar */}
-        <div className="flex flex-1 flex-col gap-1.5 overflow-y-auto px-3 py-2">
+        <div className="flex flex-col gap-1.5 px-3 py-2">
           <div className="flex items-center justify-between px-1.5 pb-1">
             <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#5F6368] dark:text-zinc-500">
               {t.sections.history}
@@ -1264,7 +1449,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
                       onClick={() => deleteThread(th.id)}
                       aria-label={t.deleteThread}
                       title={t.deleteThread}
-                      className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-1 text-[#5F6368] opacity-0 transition-opacity hover:bg-black/[0.06] hover:text-[#1F1F1F] group-hover:opacity-100 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                      className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-1 text-[#5F6368] opacity-60 transition-opacity hover:bg-black/[0.06] hover:text-[#1F1F1F] sm:opacity-0 sm:group-hover:opacity-100 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
                     >
                       <CloseIcon className="h-3.5 w-3.5" />
                     </button>
@@ -1273,6 +1458,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
               })}
             </ul>
           )}
+        </div>
         </div>
 
         {/* Sidebar Footer — account row (sign in / create account, or a full-width
@@ -1389,12 +1575,14 @@ export function AskClient({ statusSlot }: AskClientProps) {
         {!activeThread ? (
           <>
             <main className="min-h-0 flex-1 overflow-y-auto md:flex md:flex-col">
-              <div className="m-auto flex w-full max-w-3xl flex-col gap-8 px-4 py-10 sm:px-6 sm:py-12">
-                <div className="flex flex-col items-center gap-2.5 text-center">
+              <div className="m-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-5 sm:gap-8 sm:px-6 sm:py-12">
+                {apiStatusBanner}
+
+                <div className="flex flex-col items-center gap-2 text-center sm:gap-2.5">
                   <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-[#5F6368] dark:text-zinc-500">
                     {t.heroCaption}
                   </p>
-                  <h1 className="max-w-2xl text-[28px] font-medium tracking-[-0.02em] text-[#1F1F1F] sm:text-4xl dark:text-zinc-50">
+                  <h1 className="max-w-2xl text-[26px] font-medium tracking-[-0.02em] text-[#1F1F1F] sm:text-4xl dark:text-zinc-50">
                     {t.heroTitle}
                   </h1>
                   <p className="hidden max-w-xl text-sm leading-relaxed text-[#5F6368] sm:block sm:text-[15px] dark:text-zinc-400">
@@ -1402,16 +1590,17 @@ export function AskClient({ statusSlot }: AskClientProps) {
                   </p>
                 </div>
 
-                {/* Borderless starter rows: icon + one-line label, no cards, no
-                    section heading */}
+                {/* Borderless starter rows: top 3 on phones with 1-tap toggle, all 6 on desktop */}
                 <section aria-label={t.examplesLabel}>
                   <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
-                    {t.examples.map((ex) => (
+                    {t.examples.map((ex, idx) => (
                       <button
                         key={ex.question}
                         type="button"
                         onClick={() => handlePickExample(ex)}
-                        className="group flex items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+                        className={`group ${
+                          idx >= 3 && !showAllExamples ? "hidden sm:flex" : "flex"
+                        } items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-black/[0.04] dark:hover:bg-white/[0.06]`}
                       >
                         <ExampleIcon name={ex.icon} />
                         <span className="truncate text-sm text-[#1F1F1F]/80 transition-colors group-hover:text-[#1F1F1F] dark:text-zinc-300 dark:group-hover:text-zinc-50">
@@ -1426,53 +1615,54 @@ export function AskClient({ statusSlot }: AskClientProps) {
                       </button>
                     ))}
                   </div>
+                  {t.examples.length > 3 && (
+                    <div className="mt-1 flex justify-center sm:hidden">
+                      <button
+                        type="button"
+                        onClick={() => setShowAllExamples((v) => !v)}
+                        aria-expanded={showAllExamples}
+                        className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium text-[#5F6368] transition-colors hover:bg-black/[0.04] hover:text-[#1F1F1F] dark:text-zinc-400 dark:hover:bg-white/[0.06] dark:hover:text-zinc-100"
+                      >
+                        <span>
+                          {showAllExamples
+                            ? t.fewerExamples
+                            : t.moreExamples(t.examples.length - 3)}
+                        </span>
+                        <ChevronDownIcon
+                          className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                            showAllExamples ? "rotate-180" : ""
+                          }`}
+                        />
+                      </button>
+                    </div>
+                  )}
                 </section>
 
-                {/* Static trust strip: the 5 public data sources, centered below
-                    the starter rows */}
+                {/* Trust strip: compact toggle on phones, full 5-chip strip on desktop */}
                 <div className="flex justify-center">
                   <SourcesPill lang={lang} />
                 </div>
+
               </div>
             </main>
 
-            {/* Bottom-docked composer on the empty state too (Gemini-style) */}
-            <div className="relative z-20 shrink-0 px-4 pt-2 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] sm:px-6 sm:pb-3">
+            {/* Bottom-docked composer kept clean with zero footer text underneath */}
+            <div className="relative z-20 shrink-0 px-3.5 pt-2 pb-[calc(env(safe-area-inset-bottom)+0.5rem)] sm:px-6 sm:pb-3">
               <div
-                className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-background via-background/85 to-transparent"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-background via-background/85 to-transparent"
                 aria-hidden="true"
               />
               <div className="relative mx-auto flex w-full max-w-3xl flex-col gap-1.5">
                 {quotaPill}
                 {renderComposer("hero")}
-                {/* Landing-only notices (AGENTS.md rules 5 & 7): the 30-day
-                    retention notice and the Licence Ouverte 2.0 attribution stay
-                    attached under the composer on the empty state. While the
-                    landing textarea is focused they hide on small screens and on
-                    very short viewports (mobile keyboard open) so the keyboard
-                    does not lift them up; desktop and unfocused mobile keep
-                    them visible. */}
-                <p
-                  className={`text-center text-[11px] text-[#5F6368] dark:text-zinc-500 ${
-                    composerFocused ? "max-sm:hidden [@media(max-height:520px)]:hidden" : ""
-                  }`}
-                >
-                  {t.privacyNotice}
-                </p>
-                <p
-                  className={`text-center text-[11px] text-[#5F6368] dark:text-zinc-500 ${
-                    composerFocused ? "max-sm:hidden [@media(max-height:520px)]:hidden" : ""
-                  }`}
-                >
-                  {t.licenceFooter}
-                </p>
               </div>
             </div>
           </>
         ) : (
           /* Active Multi-Turn Thread View */
           <>
-            <main className="mx-auto flex w-full max-w-3xl min-h-0 flex-1 flex-col gap-8 overflow-y-auto px-4 pt-8 pb-6 sm:px-6">
+            <main className="mx-auto flex w-full max-w-3xl min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-3.5 pt-4 pb-4 sm:gap-8 sm:px-6 sm:pt-8 sm:pb-6">
+              {apiStatusBanner}
               <DossierStrip
                 lang={lang}
                 state={activeThread.state}
@@ -1490,7 +1680,6 @@ export function AskClient({ statusSlot }: AskClientProps) {
                     disabled={isBusy}
                     onFollowUp={handleFollowUp}
                     onRetry={handleRetry}
-                    onRerunWithContext={handleRerunWithContext}
                     onFeedback={handleFeedback}
                     collapseOfficeCard={Boolean(
                       currentKey &&

@@ -377,3 +377,48 @@ def test_cli_end_to_end_with_dump(monkeypatch: pytest.MonkeyPatch, tmp_path: Pat
         "list_code.json",
         "search.json",
     ]
+
+
+def test_version_in_force_accepts_abroge_diff_before_sunset_and_rejects_after() -> None:
+    """`ABROGE_DIFF` (deferred repeal, e.g. CESEDA L. 435-4 until 2026-12-31) is in force
+    before `dateFin` and drops out automatically on or after `dateFin`."""
+    ms_2024_01_28 = 1706400000000
+    ms_2026_12_31 = 1798675200000
+    sunset_id = "LEGIARTI000049044146"
+    payload = {
+        "article": {
+            "id": sunset_id,
+            "cid": "LEGIARTI000049043979",
+            "num": "L435-4",
+            "etat": "ABROGE_DIFF",
+            "dateDebut": ms_2024_01_28,
+            "dateFin": ms_2026_12_31,
+            "texte": "Texte experimental en vigueur jusqu'au 31 decembre 2026.",
+            "articleVersions": [
+                {
+                    "id": sunset_id,
+                    "etat": "ABROGE_DIFF",
+                    "dateDebut": ms_2024_01_28,
+                    "dateFin": ms_2026_12_31,
+                }
+            ],
+        }
+    }
+
+    def handler(req: httpx2.Request) -> httpx2.Response:
+        if req.url == ENDPOINTS.oauth_url:
+            return httpx2.Response(200, json={"access_token": "tok", "expires_in": 3600})
+        return httpx2.Response(200, json=payload)
+
+    client = LegifranceClient(
+        ENDPOINTS,
+        CLIENT_ID,
+        CLIENT_SECRET,
+        http=httpx2.Client(transport=httpx2.MockTransport(handler)),
+    )
+    in_force = client.version_in_force(sunset_id, date(2026, 12, 14))
+    assert in_force.id == sunset_id
+    assert in_force.status == "ABROGE_DIFF"
+    assert in_force.in_force_to == date(2026, 12, 31)
+    with pytest.raises(NotFoundError):
+        client.version_in_force(sunset_id, date(2026, 12, 31))

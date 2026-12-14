@@ -1,11 +1,18 @@
+"use client";
+
+import { useId, useState } from "react";
 import Image from "next/image";
+
+import { ChevronDownIcon } from "./icons";
 
 type Lang = "fr" | "en";
 
 /**
- * The 5 public data sources queried by PermiPath, as a static inline trust strip
- * (Google-style): all chips visible at a glance — no dropdown, no popover, nothing
- * that can clip or overlap the footer.
+ * The 5 public data sources queried by PermiPath.
+ *
+ * Desktop renders all 5 chips inline as a centered trust strip. On narrow screens
+ * (`< sm`), the strip collapses behind a compact 1-line button showing the source
+ * favicons and count so the landing viewport stays uncluttered.
  *
  * Favicons are served locally from /public/sources (zero external hotlinking, no
  * referrer leakage, no third-party request at runtime). Compliance: these are public
@@ -80,15 +87,58 @@ const COPY: Record<Lang, { label: string }> = {
   en: { label: "Official sources" },
 };
 
-/** Static centered trust strip: micro-label above a responsive row of 5 source chips. */
+/** Centered trust strip: expanded on desktop, compact 1-tap toggle on phones. */
 export function SourcesPill({ lang }: { lang: Lang }) {
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const listId = useId();
   const copy = COPY[lang];
+
   return (
-    <div className="flex flex-col items-center gap-2.5">
-      <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400 dark:text-zinc-500">
+    <div className="flex flex-col items-center gap-2 sm:gap-2.5">
+      <button
+        type="button"
+        onClick={() => setMobileOpen((v) => !v)}
+        aria-expanded={mobileOpen}
+        aria-controls={listId}
+        className="inline-flex items-center gap-2 rounded-full border border-slate-200/80 bg-white/75 px-3 py-1.5 text-xs font-medium text-slate-600 transition hover:border-slate-300 hover:text-slate-900 sm:hidden dark:border-zinc-800 dark:bg-zinc-900/60 dark:text-zinc-300 dark:hover:border-zinc-700"
+      >
+        <span className="flex items-center -space-x-1" aria-hidden="true">
+          {SOURCES.map((source) => (
+            <span
+              key={source.id}
+              className="flex h-4 w-4 items-center justify-center rounded-full bg-white ring-1 ring-slate-200/80 dark:bg-zinc-900 dark:ring-zinc-800"
+            >
+              <Image
+                src={source.icon}
+                alt=""
+                width={12}
+                height={12}
+                unoptimized
+                className="h-3 w-3 object-contain"
+              />
+            </span>
+          ))}
+        </span>
+        <span>
+          {copy.label} ({SOURCES.length})
+        </span>
+        <ChevronDownIcon
+          className={`h-3.5 w-3.5 text-slate-400 transition-transform duration-200 dark:text-zinc-500 ${
+            mobileOpen ? "rotate-180" : ""
+          }`}
+        />
+      </button>
+
+      <p className="hidden text-[11px] font-medium uppercase tracking-wider text-slate-400 sm:block dark:text-zinc-500">
         {copy.label}
       </p>
-      <ul className="flex flex-wrap items-center justify-center gap-2">
+
+      <ul
+        id={listId}
+        className={`${
+          mobileOpen ? "flex" : "hidden sm:flex"
+        } flex-wrap items-center justify-center gap-1.5 sm:gap-2`}
+      >
         {SOURCES.map((source) => (
           <li key={source.id}>
             <a

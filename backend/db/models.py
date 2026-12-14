@@ -230,6 +230,7 @@ class Rule(Base):
     label_fr: Mapped[str] = mapped_column(Text)
     label_en: Mapped[str] = mapped_column(Text)
     value: Mapped[str] = mapped_column(Text)
+    value_en: Mapped[str | None] = mapped_column(Text)
     quote: Mapped[str] = mapped_column(Text)
     source_type: Mapped[str] = mapped_column(Text)
     source_id: Mapped[str] = mapped_column(Text)

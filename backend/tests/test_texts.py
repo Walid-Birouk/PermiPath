@@ -31,9 +31,29 @@ def test_oqtf_links_put_the_topic_sheet_first_then_the_shared_defaults_en() -> N
     assert all(link["label"] and link["url"].startswith("https://") for link in links)
 
 
-@pytest.mark.parametrize("topic", ["refusal_appeal", "expired_permit", "detention"])
-def test_other_urgent_topics_get_the_shared_defaults_only(topic: str) -> None:
-    links = texts.handoff_links(topic, "fr")
+EXPIRED_URL = "https://www.service-public.gouv.fr/particuliers/vosdroits/F31969"
+
+
+def test_expired_permit_links_put_difficulties_sheet_first() -> None:
+    links = texts.handoff_links("expired_permit", "en")
+    assert [link["url"] for link in links] == [EXPIRED_URL, *DEFAULT_URLS]
+    assert all(link["url"] != OQTF_URL for link in links)
+
+
+TELERECOURS_URL = "https://citoyens.telerecours.fr/"
+
+
+def test_refusal_appeal_links_put_difficulties_and_telerecours_first() -> None:
+    links = texts.handoff_links("refusal_appeal", "fr")
+    assert [link["url"] for link in links] == [EXPIRED_URL, TELERECOURS_URL, *DEFAULT_URLS]
+    assert all(link["url"] != OQTF_URL for link in links)
+    links_en = texts.handoff_links("refusal_appeal", "en")
+    assert [link["url"] for link in links_en] == [EXPIRED_URL, TELERECOURS_URL, *DEFAULT_URLS]
+    assert "administrative court" in links_en[1]["label"]
+
+
+def test_detention_gets_the_shared_defaults_only() -> None:
+    links = texts.handoff_links("detention", "fr")
     assert [link["url"] for link in links] == DEFAULT_URLS
     assert all(link["url"] != OQTF_URL for link in links)
 

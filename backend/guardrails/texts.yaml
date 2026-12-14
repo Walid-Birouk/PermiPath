@@ -39,6 +39,20 @@ notices:
     en: >-
       For Algerian nationals, the Franco-Algerian agreement governs residence rights; the general
       CESEDA rules apply only to the procedure.
+  tunisian_agreement_governs:
+    fr: >-
+      Pour les ressortissants tunisiens, l'accord franco-tunisien du 17 mars 1988 prévaut sur
+      les points qu'il régit ; le droit commun (CESEDA) s'applique pour le reste.
+    en: >-
+      For Tunisian nationals, the Franco-Tunisian agreement of 17 March 1988 overrides CESEDA
+      on the provisions it covers; general CESEDA rules govern the rest.
+  moroccan_agreement_governs:
+    fr: >-
+      Pour les ressortissants marocains, l'accord franco-marocain du 9 octobre 1987 prévaut sur
+      les points qu'il régit ; le droit commun (CESEDA) s'applique pour le reste.
+    en: >-
+      For Moroccan nationals, the Franco-Moroccan agreement of 9 October 1987 overrides CESEDA
+      on the provisions it covers; general CESEDA rules govern the rest.
   unindexed_bilateral_agreement:
     fr: >-
       Un accord bilatéral entre la France et votre pays ({agreement}) existe mais n'est pas
@@ -83,6 +97,7 @@ topics:
   asylum: {fr: "asile", en: "asylum"}
   family_reunification: {fr: "regroupement familial", en: "family reunification"}
   naturalisation: {fr: "naturalisation", en: "naturalisation"}
+  short_stay_visa: {fr: "visa de court séjour ou Schengen", en: "short-stay or Schengen visa"}
   other_permit: {fr: "autre catégorie de titre de séjour", en: "another permit category"}
   prompt_injection: {fr: "demande non prise en charge", en: "unsupported request"}
   oqtf: {fr: "obligation de quitter le territoire", en: "order to leave the territory"}
@@ -101,6 +116,17 @@ handoff_links:
       en: "Service-Public — Order to leave French territory (OQTF)"
   # Jev handoff override on an in-scope question: same official OQTF/recourse sheet.
   jev_refusal_appeal: *oqtf_link
+  expired_permit:
+    - url: https://www.service-public.gouv.fr/particuliers/vosdroits/F31969
+      fr: "Service-Public — Difficultés lors d'une demande ou d'un renouvellement de titre de séjour"
+      en: "Service-Public — Difficulties during a residence permit application or renewal"
+  refusal_appeal:
+    - url: https://www.service-public.gouv.fr/particuliers/vosdroits/F31969
+      fr: "Service-Public — Difficultés lors d'une demande ou d'un renouvellement de titre de séjour"
+      en: "Service-Public — Difficulties during a residence permit application or renewal"
+    - url: https://citoyens.telerecours.fr/
+      fr: "Télérecours citoyens — déposer un recours devant le tribunal administratif"
+      en: "Télérecours citoyens — file an appeal with the administrative court"
   default:
     - url: https://www.aidejuridictionnelle.justice.fr/
       fr: "Aide juridictionnelle — demande en ligne (justice.fr)"

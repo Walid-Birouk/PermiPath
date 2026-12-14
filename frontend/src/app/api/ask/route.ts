@@ -2,6 +2,8 @@ import { NextRequest } from "next/server";
 import { proxyBackend, readJsonBody, sessionAccessToken } from "@/app/api/_backend";
 import { forwardedClientIpHeaders } from "../proxy-client-ip";
 
+export const maxDuration = 120;
+
 export async function POST(request: NextRequest) {
   const body = await readJsonBody(request);
   if (!body.ok) return body.response;

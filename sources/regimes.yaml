@@ -63,7 +63,7 @@ regimes:
     treaty_source_ids:
       - accord-franco-tunisien-1988
     non_applicable_permits: []
-    notice_key: null
+    notice_key: tunisian_agreement
     residual_clause_source_id: "accord-franco-tunisien-1988:article-11"
 
   - id: moroccan_1987
@@ -75,7 +75,7 @@ regimes:
     treaty_source_ids:
       - accord-franco-marocain-1987
     non_applicable_permits: []
-    notice_key: null
+    notice_key: moroccan_agreement
     residual_clause_source_id: "accord-franco-marocain-1987:article-9"
 
   - id: eu_eea_swiss
@@ -106,3 +106,6 @@ unindexed_bilateral_agreements:
   MR: "Accord bilatéral franco-mauritanien"
   NE: "Accord bilatéral franco-nigérien"
   CF: "Accord bilatéral franco-centrafricain"
+  GB: "Accord de retrait Royaume-Uni / Union européenne (Brexit)"
+  MC: "Convention de voisinage franco-monégasque"
+  AD: "Accord franco-andorran"

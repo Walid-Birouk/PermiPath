@@ -90,6 +90,16 @@ fact_sheets:
       title: "Quel justificatif fournir pour s'inscrire à France Travail (anciennement Pôle emploi) ?"
       journey_stages: [working]
       note: Unemployment-registration rights of foreign workers (title verified live 2026-12-10).
+    - id: F1636
+      title: "Chômage : inscription à France Travail (anciennement Pôle emploi)"
+      journey_stages: [working]
+      domain: labor
+      note: Bridges unemployment/layoff queries to France Travail registration (verified live 2026-12-14).
+    - id: F38881
+      title: "Allocation chômage d'aide au retour à l'emploi (ARE) d'un salarié du secteur privé dont la fin de contrat de travail intervient à compter du 1er avril 2025"
+      journey_stages: [working]
+      domain: labor
+      note: Current post-April-2025 private-sector ARE unemployment benefit rules (verified live 2026-12-14).
     # --- Algerian nationals -------------------------------------------------------------
     - id: F2215
       title: "Certificat de résidence d'1 an pour Algérien"
@@ -134,6 +144,12 @@ fact_sheets:
       nationality_scope: eu_eea
       domain: immigration
       note: Phase 2 expansion (v2_034).
+    - id: F22117
+      title: "Carte de séjour d'un retraité (ou inactif) citoyen UE/EEE/Suisse"
+      journey_stages: [arriving, settling]
+      nationality_scope: eu_eea
+      domain: immigration
+      note: EU/EEA/Swiss inactive or retired citizen residence card (verified live in 3.5 feed 2026-12-14).
     # --- Broader French immigration & naturalisation (Phase 2, D-029) ------------------
     - id: F17359
       title: "Carte de résident de longue durée - UE"
@@ -177,6 +193,11 @@ fact_sheets:
       domain: civil_status
       note: >-
         Step B corpus expansion (D-037); pulls cited Code civil art. 21-2.
+    - id: F11926
+      title: "Nationalité française : comment justifier de son niveau en français ?"
+      journey_stages: []
+      domain: civil_status
+      note: Official French language level and francophone-diploma exemption rules for naturalisation/marriage (verified live 2026-12-14).
     - id: F2718
       title: "Document de circulation pour étranger mineur (DCEM)"
       journey_stages: []
@@ -232,6 +253,37 @@ fact_sheets:
       journey_stages: []
       domain: immigration
       note: Step B corpus expansion (D-037).
+    # --- Bucket 3 corpus expansion (verified live in 3.5 feed 2026-12-14) ---------------
+    - id: F11201
+      title: "Carte de résident permanent d'un étranger en France"
+      journey_stages: [settling]
+      domain: immigration
+      note: Permanent resident card after 10-year resident card (verified live 2026-12-14).
+    - id: F16053
+      title: "Qu'est-ce que la régularisation d'un étranger par le travail ?"
+      journey_stages: [working, job_offer]
+      domain: immigration
+      note: Admission exceptionnelle au séjour (AES) by work and métiers en tension (verified live 2026-12-14).
+    - id: F17146
+      title: "Qu'est-ce que la régularisation pour motif humanitaire ou exceptionnel d'un étranger en situation irrégulière ?"
+      journey_stages: []
+      domain: immigration
+      note: Admission exceptionnelle au séjour (AES) on humanitarian or exceptional grounds (verified live 2026-12-14).
+    - id: F17164
+      title: "Comment un étranger habitant en France et gravement malade peut-il obtenir un titre de séjour ?"
+      journey_stages: []
+      domain: immigration
+      note: Medical residence permit (étranger malade, CESEDA L. 425-9; verified live 2026-12-14).
+    - id: F35032
+      title: "Que doit faire un Britannique ou un membre de sa famille pour vivre en France ?"
+      journey_stages: [arriving, renewing, settling]
+      domain: immigration
+      note: UK nationals and Brexit Withdrawal Agreement residence rules (verified live 2026-12-14).
+    - id: F18362
+      title: "Obligation de quitter le territoire français (OQTF)"
+      journey_stages: []
+      domain: immigration
+      note: General statutory OQTF procedure paired with mandatory lawyer handoff (AGENTS.md; verified live 2026-12-14).
   excluded: []
 
 laws:
@@ -359,6 +411,31 @@ laws:
           label: L436-5
           journey_stages: [renewing]
           note: 180 € regularisation visa fee for a late renewal.
+        # Bucket 3 pinned VIGUEUR articles (verified live on PISTE 2026-12-14).
+        - article_id: LEGIARTI000046872799
+          label: L436-10
+          journey_stages: [job_offer, working]
+          note: Employer foreign-worker hiring tax (55% gross monthly salary capped at 2.5x SMIC for >= 12-month hires).
+        - article_id: LEGIARTI000043982311
+          label: L435-1
+          journey_stages: []
+          note: Admission exceptionnelle au séjour (humanitarian / exceptional grounds; 10-year commission referral).
+        - article_id: LEGIARTI000049044146
+          label: L435-4
+          journey_stages: [working, job_offer]
+          note: Admission exceptionnelle au séjour for shortage occupations (métiers en tension; 12 months in 24 + 3 years residence).
+        - article_id: LEGIARTI000042776510
+          label: L425-9
+          journey_stages: []
+          note: Medical residence permit (étranger malade; 1-year VPF after OFII medical board opinion).
+        - article_id: LEGIARTI000042776490
+          label: L426-4
+          journey_stages: [settling]
+          note: Carte de résident permanent (indefinite duration at expiry of 10-year resident card).
+        - article_id: LEGIARTI000049059458
+          label: L411-5
+          journey_stages: [settling]
+          note: Expiry (péremption) of 10-year resident card / EU long-term resident card after > 3 consecutive years abroad.
       annexes:
         # Annexe 10: supporting documents for each residence permit, a table of 69 rows
         # ("points"). The 35 regular-stay points are indexed, one source per point;

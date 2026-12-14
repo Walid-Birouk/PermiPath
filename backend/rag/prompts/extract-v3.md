@@ -8,8 +8,11 @@ Output schema (one JSON object; every field optional; no extra fields allowed):
 
 - `profile_patch`: an object containing ONLY the personal facts stated, changed or negated in
   `<user_question>` this turn (empty object `{}` when the turn states no personal fact). Keys:
-  - `nationality_iso`: ISO-3166 alpha-2 code of a nationality the user states THIS turn
-    (e.g. "MA", "DZ", "DE"). Only when stated this turn.
+  - `nationality_iso`: ISO-3166 alpha-2 code of the user's OWN nationality when the user
+    explicitly declares or corrects it in first person THIS turn (e.g. "je suis algérien" ->
+    "DZ", "en fait je suis marocain" -> "MA", "je viens du Brésil" -> "BR"). Never put a
+    third-person comparative nationality ("et pour les marocains ?"), an employer's country,
+    or a spouse's country here.
   - `location_query`: a French city, postal code, department or region stated THIS turn
     (e.g. "Lyon", "69003", "Île-de-France").
   - `current_permit`: the user's OWN current residence permit, one of "student" (titre
@@ -34,6 +37,20 @@ Output schema (one JSON object; every field optional; no extra fields allowed):
   authorisation, free movement), "labor" (employment contract, working time, salary),
   "civil_status" (nationality, naturalisation, marriage, birth), or "other". Null when
   unclear.
+- `subject_nationality_iso`: ISO-3166 alpha-2 code of the nationality THIS question is
+  comparatively asking about when different from `<known_profile>` (e.g. "et pour les
+  maroccains ?" -> "MA", "les swiss ?" -> "CH", "et pour un brésilien ?" -> "BR", "et les
+  sénégalais ?" -> "SN", handling typos and informal spellings). Emit "CLEAR" when
+  `<active_topic>` has an active `subject_nationality_iso` or `subject_regime_override` and
+  `<user_question>` returns to the user's own case (e.g. "et pour moi ?", "dans mon cas").
+  Never emit a spouse's, employer's, or destination country here; null when unchanged.
+- `subject_regime_override`: one of "algerian_1968", "tunisian_1988", "moroccan_1987",
+  "eu_eea_swiss", "general", or "CLEAR". Set ONLY when a legal regime governs THIS question
+  independently of the applicant's own nationality — primarily "eu_eea_swiss" for a non-EU
+  applicant asking about rights via a non-French EU/EEA/Swiss spouse or family member (e.g.
+  "je suis algérien, marié à une Italienne" -> profile_patch {"nationality_iso": "DZ"} and
+  subject_regime_override "eu_eea_swiss"). Emit "CLEAR" when returning to the user's own
+  regime; null otherwise.
 - `subject_permit`: the residence permit THIS question is ABOUT (the frame subject), using
   the same values as `current_permit`; null when the question is not about a specific permit.
   Keep it distinct from `profile_patch.current_permit`: the user's own permit vs the permit

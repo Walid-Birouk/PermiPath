@@ -96,6 +96,15 @@ MAX_DUAL_REGIMES = 2
 
 # Lazy-prompt triage: below this, the `extract` LLM call is skipped entirely.
 EXTRACT_SKIP_THRESHOLD = 0.30
+
+# Companion Noul thresholds for `mentions_subject_nationality` (TypeSafe Companion Noul pattern).
+MENTIONS_NATIONALITY_SKIP_THRESHOLD = 0.30
+"""At or above this, the extractor is never skipped so any nationality/country can be resolved."""
+MENTIONS_NATIONALITY_OVERRIDE_THRESHOLD = 0.70
+"""At or above this, Jev's `subject_regime` can override a stale prior regime on fallback."""
+SUBJECT_REGIME_UNCERTAIN_PROB = 0.80
+"""In the uncertain 0.30..0.70 Noul band, require at least this probability on `subject_regime`
+before overriding a prior regime on extractor fallback."""
 """When `needs_slot_extraction` Noul is below this, the `mistral-small-2506` extract call is
 skipped to cut p50 latency and token spend."""
 
@@ -165,6 +174,9 @@ class JevRouting:
     updates_profile: float = 0.0
     """Noul: the question states/updates/clears at least one personal fact (nationality,
     location, current permit, salary, occupation, employer)."""
+    mentions_subject_nationality: float = 0.0
+    """Companion Noul: `question` itself mentions a nationality, country, EU/EEA/Swiss status,
+    or bilateral agreement governing the permit at stake (incl. comparative follow-ups/typos)."""
     confidences: dict[str, float] = field(default_factory=dict)
 
 
@@ -474,6 +486,33 @@ _QUESTIONS: dict[str, Choice | Noul] = {
             ),
         },
     ),
+    "mentions_subject_nationality": Noul(
+        instructions=(
+            "Does `question` itself mention or refer to a nationality, country, EU/EEA/Swiss "
+            "status, or bilateral agreement that determines which residence or work regime "
+            "applies to the person whose permit is being asked about?"
+        ),
+        criteria={
+            "true": (
+                "`question` itself names or refers to the applicant's or comparative subject's "
+                "nationality, country, EU/EEA/Swiss status, or bilateral treaty — including "
+                "informal wording or spelling typos (e.g. 'et pour les maroccains ?', 'les "
+                "swiss ?', 'et pour un brésilien ?', 'et les sénégalais ?', 'je suis algérien') "
+                "— OR names a non-French EU/EEA/Swiss spouse or family member whose EU status "
+                "triggers EU free movement (e.g. 'marié à une Italienne', 'conjoint d'un "
+                "citoyen européen')."
+            ),
+            "false": (
+                "`question` mentions no nationality or country at all (e.g. 'et quel est le "
+                "coût ?', 'et pour moi ?'), OR only mentions France as the destination ('étudier "
+                "en France'), a French spouse or parent without stating the applicant's "
+                "nationality ('marié à une Française'), an employer or company nationality "
+                "('mon employeur est suisse', 'une boîte allemande'), a birthplace unrelated to "
+                "citizenship ('mon fils est né en Espagne'), or a negated phrasing ('étudiant "
+                "hors UE', 'non-EU student')."
+            ),
+        },
+    ),
 }
 
 
@@ -522,6 +561,11 @@ async def classify_routing(
         missing_field = choices["missing_field"].choice
         turn_relation = str(choices["turn_relation"].choice)
         updates_profile = nouls["updates_profile"].noul
+        mentions_nat = (
+            nouls["mentions_subject_nationality"].noul
+            if "mentions_subject_nationality" in nouls
+            else 0.0
+        )
         return JevRouting(
             domain=choices["domain"].choice,  # type: ignore[arg-type]
             stage=choices["stage"].choice,  # type: ignore[arg-type]
@@ -535,6 +579,7 @@ async def classify_routing(
             missing_field=str(missing_field),
             turn_relation=turn_relation,
             updates_profile=updates_profile,
+            mentions_subject_nationality=mentions_nat,
             confidences={
                 "domain": choices["domain"].confidence,
                 "stage": choices["stage"].confidence,
@@ -547,6 +592,7 @@ async def classify_routing(
                 "missing_field": choices["missing_field"].confidence,
                 "turn_relation": choices["turn_relation"].confidence,
                 "updates_profile": updates_profile,
+                "mentions_subject_nationality": mentions_nat,
             },
         )
 

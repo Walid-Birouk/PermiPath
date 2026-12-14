@@ -34,6 +34,8 @@ services:
         sync: false
       - key: TYPESAFE_API_KEY # TypeSafe (Jev System One) router/reranker control loop (D-040)
         sync: false
+      - key: GEMINI_API_KEY # fast System 1 entailment tier (gemini-decision-1; falls back to Jev when unset)
+        sync: false
       - key: LANGFUSE_PUBLIC_KEY
         sync: false
       - key: LANGFUSE_SECRET_KEY
@@ -66,6 +68,12 @@ services:
         value: "5"
       - key: ENABLED_TOPICS # indexed Phase 2 topics unlocked (D-029, D-032): visiteur, VPF, regroupement familial, naturalisation
         value: "naturalisation,family_reunification,other_permit"
+      - key: REGIME_PACK_ENABLED # deterministic Regime Pack CAG layer merged into hybrid retrieval
+        value: "true"
+      - key: TWO_TIER_ENTAILMENT_ENABLED # fast System 1 Noul entailment + mid-band DeepSeek judge
+        value: "true"
+      - key: ENTAILMENT_FAST_PROVIDER # use jev-1.14.0 (bundled in pyproject.toml) as the fast tier
+        value: jev
 
 # Shared environment variable group: ONE value per key, attached to every service that needs
 # it via `- fromGroup: permipath-shared` in its envVars. INTERNAL_PROXY_SECRET lives here so

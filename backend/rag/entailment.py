@@ -37,8 +37,10 @@ _NOUL_INSTRUCTIONS = (
 _NOUL_TRUE = (
     "Supported ONLY if every claim is stated by the cited source (a faithful translation or "
     "paraphrase counts); every figure (amount, hours, duration, deadline, percentage, article "
-    "number) refers to the same thing as in the source; conditions are kept; the meaning is "
-    "not reversed or strengthened."
+    "number) refers to the same thing as in the source; conditions are kept (a prerequisite "
+    "already stated in the user's question or established profile, such as holding a student "
+    "permit, does not need to be repeated verbatim in every sentence); the meaning is not "
+    "reversed or strengthened."
 )
 _NOUL_FALSE = (
     "Unsupported if any claim or figure is missing, attached to another quantity or condition, "
@@ -59,7 +61,16 @@ class EntailmentConfig:
 
 
 def _gemini_key() -> str | None:
-    return os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+    env = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+    if env:
+        return env
+    try:
+        from app.config import get_settings
+
+        key = get_settings().gemini_api_key
+        return key.get_secret_value() if key is not None else None
+    except Exception:
+        return None
 
 
 def _typesafe_key() -> str | None:
@@ -165,7 +176,12 @@ class TwoTierEntailmentGate:
             return list(self._fast(question, sentences, sources))
         provider = resolve_fast_provider(self.config)
         if provider == "gemini":
-            return self._gemini_fast(question, sentences, sources)
+            probs = self._gemini_fast(question, sentences, sources)
+            if probs is not None:
+                return probs
+            if self.config.fast_provider == "auto" and _typesafe_key():
+                return self._jev_fast(question, sentences, sources)
+            return None
         if provider == "jev":
             return self._jev_fast(question, sentences, sources)
         return None

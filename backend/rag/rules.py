@@ -60,6 +60,10 @@ TOPICS: dict[str, re.Pattern[str]] = {
         r"temps partiel",
         r"part-time",
         r"(work|working) time",
+        r"switch\w*\s+employer",
+        r"chang\w*\s+(d'|de\s+)?employeur",
+        r"new\s+employer",
+        r"nouvel\s+employeur",
     ),
     "resources": _rx(
         r"\bressources\b",
@@ -110,6 +114,13 @@ TOPICS: dict[str, re.Pattern[str]] = {
         r"\bans\b",
         r"\bmois\b",
         r"\bmonths?\b",
+        r"\bunemploy",
+        r"\bch[ôo]mage\b",
+        r"\bare\b",
+        r"perte\s+d'emploi",
+        r"\blayoff",
+        r"licenciement",
+        r"france\s+travail",
     ),
     "salary_threshold": _rx(
         r"\bsalaire",
@@ -143,12 +154,22 @@ TOPICS: dict[str, re.Pattern[str]] = {
         r"dipl[ôo]me",
         r"long[- ]term",
         r"carte de r[ée]sident",
+        r"\bmari[ée]",
+        r"\bmarried\b",
+        r"\bmariage\b",
+        r"\bmarriage\b",
+        r"\bpermanent\b",
     ),
     "internship": _rx(r"\bstages?\b", r"\binternships?\b", r"\bstagiaire", r"\bgratification"),
     "documents": _rx(r"\bdocuments?\b", r"\bpi[èe]ces\b", r"\bjustificatifs?\b", r"\bpapers\b"),
     "language_requirement": _rx(
         r"niveau (de|en) langue",
+        r"niveau (de|en) fran[çc]ais",
         r"connaissance (suffisante )?(de la|du) fran",
+        r"french (level|language|proficiency|test|diploma)",
+        r"\b[ab][12]\b",
+        r"\btcf\b",
+        r"\btef\b",
         r"\blangue\b",
         r"\blanguage\b",
         r"assimilation",
@@ -219,6 +240,17 @@ PERMITS: dict[str, re.Pattern[str]] = {
         r"membre de la famille",
         r"family member",
     ),
+    "eu_citizen": _rx(
+        r"citoyen europ[ée]en",
+        r"europ[ée]en(?:ne)?s?\b",
+        r"\bue\s*/\s*eee\b",
+        r"\beu\s*/\s*eea\b",
+        r"\beu\s+citizen",
+        r"\beuropean\s+(citizen|student|worker|national)",
+        r"\beea\b",
+        r"\bswiss\b",
+        r"\bsuisse\b",
+    ),
     "cr_tunisien_10_ans": _rx(
         r"\bdix ans\b", r"\b10 ans\b", r"10-year", r"ten-year", r"conjoint tunisien"
     ),
@@ -271,6 +303,8 @@ class RuleRow:
     verified_at: date | None
     stage: str = ""
     """Journey stage the row belongs to (`rules.yaml` `stage`); empty for legacy rows."""
+    value_en: str | None = None
+    """Verified English rendering of `value` (`rules.yaml` `value_en`); falls back to regex."""
 
     @property
     def ref(self) -> str:
@@ -283,9 +317,58 @@ class RuleRow:
     def label(self, lang: Literal["fr", "en"]) -> str:
         return self.label_fr if lang == "fr" else self.label_en
 
+    def display_value(self, lang: Literal["fr", "en"] = "fr") -> str:
+        if lang == "en" and self.value_en:
+            return self.value_en
+        return localize_rule_value(self.value, lang)
+
     def text(self, lang: Literal["fr", "en"] = "fr") -> str:
         """What the model sees and the citation checker reads."""
-        return f"{self.label(lang)}: {self.value}\n{self.source_title}: « {self.quote} »"
+        return (
+            f"{self.label(lang)}: {self.display_value(lang)}\n{self.source_title}: « {self.quote} »"
+        )
+
+
+_EN_VALUE_REPLACEMENTS: tuple[tuple[str, str], ...] = (
+    (r"\bdroit de timbre de\s+(\d[\d\s.,]*\s*€)", r"\1 stamp duty"),
+    (r"\btaxe de\s+(\d[\d\s.,]*\s*€)", r"\1 tax"),
+    (r"\bau minimum\b", "at least"),
+    (r"\bau moins égales à\b", "at least"),
+    (r"\bau moins\b", "at least"),
+    (r"\bau maximum\b", "at most"),
+    (r"\bmaximum\b", "max"),
+    (r"\bpar mois\b", "per month"),
+    (r"\bpar an\b", "per year"),
+    (r"\bsoit\b", "i.e."),
+    (r"\bdans les\s+(\d+)\s+derniers mois\b", r"in the last \1 months"),
+    (r"\bdurée du contrat de travail, dans la limite de\b", "duration of the work contract, up to"),
+    (
+        r"\brenouvelée pour une durée équivalente à celle des droits acquis "
+        r"à l'allocation d'assurance chômage\b",
+        "renewed for the duration of acquired unemployment-insurance rights",
+    ),
+    (r"\bdu code du travail\b", "of the Labour Code"),
+    (r"\bjours\b", "days"),
+    (r"\bheures\b", "hours"),
+    (r"\bmois\b", "months"),
+    (r"\bans\b", "years"),
+    (r"\bun an\b", "1 year"),
+    (r"\bgratuit(?:e|s)?\b", "free of charge"),
+    (r"\bdont\b", "including"),
+    (r"\bnon remboursables\b", "non-refundable"),
+    (r"\bou\b", "or"),
+)
+
+
+def localize_rule_value(value: str, lang: Literal["fr", "en"]) -> str:
+    """Translate recurring French administrative value phrases into English while keeping
+    every figure 100% verbatim (AGENTS.md, rule 6). French values are returned unchanged."""
+    if lang == "fr":
+        return value
+    out = value
+    for pattern, repl in _EN_VALUE_REPLACEMENTS:
+        out = re.sub(pattern, repl, out, flags=re.IGNORECASE)
+    return out
 
 
 GENERIC_PERMITS = frozenset({"cst_etudiant", "cr_etudiant"})
@@ -306,7 +389,7 @@ def terms(text: str) -> frozenset[str]:
 
 
 def _row_terms(row: RuleRow) -> frozenset[str]:
-    return terms(f"{row.label_fr} {row.label_en} {row.value}")
+    return terms(f"{row.label_fr} {row.label_en} {row.value} {row.value_en or ''}")
 
 
 def resolve_scope(algerian: bool, nationality_scope: str | None) -> str:
@@ -469,4 +552,5 @@ def _row(rule: Rule) -> RuleRow:
         source_checked_at=rule.source_checked_at,
         verified_at=rule.verified_at,
         stage=rule.stage or "",
+        value_en=rule.value_en,
     )

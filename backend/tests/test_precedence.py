@@ -329,8 +329,12 @@ def test_unindexed_agreements_table_is_loaded_from_regimes_yaml() -> None:
     from rag.precedence import _load_regimes_config
 
     table = _load_regimes_config().unindexed_bilateral_agreements
-    assert set(table) == {"SN", "CI", "ML", "CM", "GA", "CG", "BF", "BJ", "TG", "MR", "NE", "CF"}
-    assert all(label.startswith("Accord bilatéral franco-") for label in table.values())
+    francophone = {"SN", "CI", "ML", "CM", "GA", "CG", "BF", "BJ", "TG", "MR", "NE", "CF"}
+    assert set(table) == francophone | {"GB", "MC", "AD"}
+    assert all(table[code].startswith("Accord bilatéral franco-") for code in francophone)
+    assert "Brexit" in table["GB"]
+    assert "monégasque" in table["MC"]
+    assert "andorran" in table["AD"]
 
 
 def test_decide_attaches_unindexed_agreement_under_general_regime() -> None:

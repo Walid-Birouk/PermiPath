@@ -220,3 +220,38 @@ test("buildStatePills lists known facts in stable order, using derived geo/label
   );
   assert.deepEqual(preview, [{ key: "nationality", value: "tunisian" }]);
 });
+
+
+test("buildStatePills classifies Swiss and EU/EEA ISO codes as eu_eea instead of other", () => {
+  const chState: ConversationState = { profile: { nationality_iso: "CH" }, frame: null };
+  const chDerived: DerivedProfile = {
+    nationality_label: "eu_eea",
+    profile_regime_id: "eu_eea_swiss",
+    effective_regime_id: "eu_eea_swiss",
+  };
+  assert.deepEqual(buildStatePills(chState, chDerived), [
+    { key: "nationality", value: "eu_eea" },
+    { key: "regime", value: "eu_eea_swiss" },
+  ]);
+  assert.deepEqual(
+    buildStatePills({ profile: { regime_override: "eu_eea_swiss" }, frame: null }, null),
+    [
+      { key: "nationality", value: "eu_eea" },
+      { key: "regime", value: "eu_eea_swiss" },
+    ],
+  );
+  // Comparative focus on Morocco does not corrupt the sticky Algerian dossier bar.
+  const compState: ConversationState = {
+    profile: { nationality_iso: "DZ" },
+    frame: { subject_nationality_iso: "MA" },
+  };
+  const compDerived: DerivedProfile = {
+    nationality_label: "algerian",
+    profile_regime_id: "moroccan_1987",
+    effective_regime_id: "moroccan_1987",
+  };
+  assert.deepEqual(buildStatePills(compState, compDerived), [
+    { key: "nationality", value: "algerian" },
+    { key: "regime", value: "algerian_1968" },
+  ]);
+});

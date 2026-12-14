@@ -1,6 +1,10 @@
 import pytest
 
-from guardrails.nationality import detect_nationality, detect_regime, detect_unindexed_iso
+from guardrails.nationality import (
+    detect_nationality,
+    detect_regime,
+    detect_unindexed_iso,
+)
 
 
 @pytest.mark.parametrize(
@@ -84,6 +88,10 @@ def test_detect_regime_resolves_iso_and_explicit_mentions(
         ("Je suis nigérien (du Niger)", "NE"),
         ("Ressortissant burkinabè à Lyon", "BF"),
         ("République centrafricaine", "CF"),
+        ("I am a British citizen living in Paris after Brexit", "GB"),
+        ("Ressortissant britannique avec carte article 50", "GB"),
+        ("Je suis monégasque", "MC"),
+        ("Citoyen andorran travaillant en France", "AD"),
         ("Je suis algérien", None),
         ("Je suis japonais", None),
     ],

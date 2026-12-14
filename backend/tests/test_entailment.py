@@ -273,3 +273,28 @@ def test_full_unsupported_drop_abstains_even_with_gap_sentence() -> None:
     assert state["response"]["kind"] == "abstain"
     assert state["response"]["abstain_reason"] == "no_supported_sentence"
     assert [d.reason for d in state["checked"].dropped] == ["unsupported"]
+
+
+def test_auto_fast_provider_falls_back_from_gemini_to_jev(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When fast_provider is auto and Gemini returns None (e.g. missing google-genai),
+    TwoTierEntailmentGate falls back to Jev instead of escalating every sentence."""
+    monkeypatch.setattr("rag.entailment._gemini_key", lambda: "gem-key")
+    monkeypatch.setattr("rag.entailment._typesafe_key", lambda: "ts-key")
+    judge = _FakeJudge("unsupported")
+    gate = TwoTierEntailmentGate(EntailmentConfig(fast_provider="auto"), judge=judge)
+    monkeypatch.setattr(gate, "_gemini_fast", lambda q, s, src: None)
+    jev_calls: list[int] = []
+
+    def fake_jev(q: Any, s: Any, src: Any) -> list[float]:
+        jev_calls.append(len(s))
+        return [0.95 for _ in s]
+
+    monkeypatch.setattr(gate, "_jev_fast", fake_jev)
+    verdict = gate.check(
+        "Durée ?", [AnswerSentence("La carte dure 7 lunes.", (SHEET.id,))], {SHEET.id: SHEET.text}
+    )
+    assert jev_calls == [1]
+    assert judge.calls == []
+    assert verdict.verdicts[0].verdict == "supported"

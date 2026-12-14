@@ -56,7 +56,13 @@ from guardrails.scope import ScopeDecision, classify, detect_history_injection
 from ingestion.annuaire.client import LocalOffice
 from rag.abstain import abstain_reason
 from rag.answer import MISSING_CONTEXT_KEYS, Answerer, DraftAnswer
-from rag.citations import AnswerSentence, CheckedAnswer, DroppedSentence, check
+from rag.citations import (
+    AnswerSentence,
+    CheckedAnswer,
+    DroppedSentence,
+    check,
+    sanitise_summary,
+)
 from rag.dossier import Dossier
 from rag.entailment import TwoTierEntailmentGate
 from rag.extract import ExtractedIntent, IntentExtractor
@@ -64,8 +70,11 @@ from rag.faithfulness import citable_texts
 from rag.jev_router import (
     EXTRACT_SKIP_THRESHOLD,
     JEV_TOPIC_MIN_CONFIDENCE,
+    MENTIONS_NATIONALITY_OVERRIDE_THRESHOLD,
+    MENTIONS_NATIONALITY_SKIP_THRESHOLD,
     MISSING_CONTEXT_THRESHOLD,
     RERANK_THRESHOLD,
+    SUBJECT_REGIME_UNCERTAIN_PROB,
     JevRouting,
     classify_routing_sync,
     handoff_override_allowed,
@@ -74,7 +83,7 @@ from rag.jev_router import (
 from rag.jev_router import enabled as jev_enabled
 from rag.jev_router import rerank_opted_in as jev_rerank_opted_in
 from rag.local_office import LocalOfficeLookup, office_to_dict
-from rag.precedence import Topic, get_regime, order, regime_governs_domain
+from rag.precedence import Topic, get_regime, order, regime_for_iso, regime_governs_domain
 from rag.regime_pack import RegimePackSource, merge_pack
 from rag.retrieval import RetrievedChunk
 from rag.rules import RuleRow, RulesLookup, scoped_lookup
@@ -89,8 +98,11 @@ from rag.turn_state import (
     TurnDelta,
     TurnPlan,
     TurnRelation,
+    active_nationality_iso,
+    active_permit,
     compile_turn_plan,
     derive_profile,
+    has_comparative_focus,
     ingest_request,
     reduce_turn_state,
     to_legacy_dossier,
@@ -398,10 +410,16 @@ def _missing_context(
     what the user already provided (explicit request fields, extraction, history detection):
     a variable flagged by the model, Jev lazy-prompt triage, or the orient branch but already
     present is never asked for again. `forced` adds candidates regardless of the model."""
+    plan = state.get("plan")
     provided = {
         "nationality": state.get("nationality", "unknown") != "unknown",
-        "permit_type": bool(state.get("permit_type")),
-        "city": bool(state.get("commune_code")),
+        "permit_type": bool(
+            (plan.effective_permit if plan is not None else None) or state.get("permit_type")
+        ),
+        "city": bool(
+            (plan.effective_state.profile.commune_code if plan is not None else None)
+            or state.get("commune_code")
+        ),
     }
     jev_flagged = state.get("jev_missing_fields") or []
     wanted = {k for k in (*flagged, *forced, *jev_flagged) if k in MISSING_CONTEXT_KEYS}
@@ -822,6 +840,251 @@ def _jev_frame_map(jev: JevRouting | None) -> dict[str, Any] | None:
     return {"topic": topic}
 
 
+# Service-Public sheets covering CESEDA permits absent from complete-exclusivity treaties
+# (e.g. algerian_1968). Used only to avoid spurious figure-matching auto-appends in
+# `rag.citations.check`: explicit LLM citations remain untouched.
+_NON_APPLICABLE_PERMIT_SHEETS: dict[str, tuple[str, ...]] = {
+    "talent": ("F16922",),
+    "talent_salarie_qualifie": ("F16922",),
+    "rece": ("F17319",),
+    "csp_etudiant": ("F35799",),
+    "csp_salarie": ("F35799",),
+    "cr_ld_ue": ("F17359",),
+}
+
+_REGIME_LABELS_EN: dict[str, str] = {
+    "general": "General Regime (CESEDA)",
+    "algerian_1968": "Franco-Algerian Agreement of 27 December 1968",
+    "tunisian_1988": "Franco-Tunisian Agreement of 17 March 1988",
+    "moroccan_1987": "Franco-Moroccan Agreement of 9 October 1987",
+    "eu_eea_swiss": "EU / EEA / Swiss Free Movement",
+}
+
+_BRIEF_THRESHOLD_LABELS: dict[str, dict[Literal["fr", "en"], str]] = {
+    "smic_salarie": {"fr": "Seuil SMIC (salarié)", "en": "SMIC floor (salarié)"},
+    "rece_master_exemption": {
+        "fr": "Seuil dispense opposable (RECE/Master)",
+        "en": "Labour-test exemption (RECE/Master)",
+    },
+    "talent_salarie_qualifie": {
+        "fr": "Seuil Talent salarié qualifié",
+        "en": "Talent qualified employee threshold",
+    },
+    "carte_bleue_europeenne": {
+        "fr": "Seuil Carte bleue européenne",
+        "en": "EU Blue Card threshold",
+    },
+}
+
+
+def _excluded_fallback_ids(chunks: Sequence[RetrievedChunk], regime_id: str) -> set[str]:
+    """Chunk ids of non-applicable CESEDA permit sheets for complete-exclusivity regimes."""
+    regime = get_regime(regime_id)
+    if regime.exclusivity != "complete" or not regime.non_applicable_permits:
+        return set()
+    blocked_sheets: set[str] = set()
+    for permit in regime.non_applicable_permits:
+        blocked_sheets.update(_NON_APPLICABLE_PERMIT_SHEETS.get(permit, ()))
+    return {c.id for c in chunks if c.source_type == "fact_sheet" and c.source_id in blocked_sheets}
+
+
+def _fmt_eur(amount: Any, lang: Literal["fr", "en"]) -> str:
+    val = float(amount)
+    if lang == "fr":
+        formatted = f"{val:,.2f}".replace(",", " ").replace(".", ",")
+        if formatted.endswith(",00"):
+            formatted = formatted[:-3]
+        return f"{formatted} €"
+    formatted = f"{val:,.2f}"
+    if formatted.endswith(".00"):
+        formatted = formatted[:-3]
+    return f"€{formatted}"
+
+
+def build_legal_brief(
+    regime_id: str,
+    lang: Literal["fr", "en"],
+    rules: Sequence[RuleRow],
+    tool_outputs: Sequence[ToolOutput],
+    sources: Sequence[dict[str, Any]],
+    local_office: LocalOffice | None,
+    *,
+    cited_rule_refs: Sequence[str] | None = None,
+) -> dict[str, Any]:
+    """Build a deterministic `LegalBriefOut` payload from verified runtime artifacts only.
+
+    Zero LLM-generated text or figures enter this object. Used both by `respond()` and by
+    the `/ask/stream` early `brief` SSE frame.
+    """
+    regime = get_regime(regime_id)
+    fr = lang == "fr"
+    source_num_by_ref = {
+        str(s.get("ref")): int(s["n"]) for s in sources if s.get("ref") and s.get("n")
+    }
+    facts: list[dict[str, Any]] = []
+
+    for out in tool_outputs:
+        card = out.card or {}
+        tool_src = source_num_by_ref.get(f"tool:{out.tool_name}")
+        if out.tool_name == "compute_salary_thresholds":
+            monthly_gross = card.get("monthly_gross_eur")
+            monthly_net = card.get("estimated_monthly_net_eur")
+            if monthly_gross is not None:
+                val = (
+                    f"{_fmt_eur(monthly_gross, lang)} brut/mois"
+                    if fr
+                    else f"{_fmt_eur(monthly_gross, lang)} gross/mo"
+                )
+                if monthly_net is not None:
+                    val += f" (~{_fmt_eur(monthly_net, lang)} net)"
+                facts.append(
+                    {
+                        "label": "Salaire évalué (URSSAF)" if fr else "Salary evaluated (URSSAF)",
+                        "value": val,
+                        "status": "info",
+                        "source": tool_src,
+                    }
+                )
+            thresholds = card.get("thresholds")
+            if isinstance(thresholds, dict):
+                for key in (
+                    "smic_salarie",
+                    "talent_salarie_qualifie",
+                    "rece_master_exemption",
+                    "carte_bleue_europeenne",
+                ):
+                    entry = thresholds.get(key)
+                    if not isinstance(entry, dict):
+                        continue
+                    applicable = entry.get("applicable", True)
+                    meets = entry.get("meets")
+                    req_annual = entry.get("required_annual_eur")
+                    req_monthly = entry.get("required_monthly_eur")
+                    if req_annual is not None:
+                        req_text = (
+                            f"{_fmt_eur(req_annual, lang)}/an"
+                            if fr
+                            else f"{_fmt_eur(req_annual, lang)}/yr"
+                        )
+                    elif req_monthly is not None:
+                        req_text = (
+                            f"{_fmt_eur(req_monthly, lang)}/mois"
+                            if fr
+                            else f"{_fmt_eur(req_monthly, lang)}/mo"
+                        )
+                    else:
+                        continue
+                    status: Literal["meets", "fails", "not_applicable", "info"]
+                    if not applicable:
+                        status = "not_applicable"
+                    elif meets is True:
+                        status = "meets"
+                    elif meets is False:
+                        status = "fails"
+                    else:
+                        status = "info"
+                    # Keep applicable checks and notable non-applicable checks (talent/rece for DZ).
+                    if status == "not_applicable" and key not in (
+                        "talent_salarie_qualifie",
+                        "rece_master_exemption",
+                    ):
+                        continue
+                    label = _BRIEF_THRESHOLD_LABELS[key][lang]
+                    facts.append(
+                        {
+                            "label": label,
+                            "value": req_text,
+                            "status": status,
+                            "source": tool_src,
+                        }
+                    )
+        elif out.tool_name == "lookup_job_tension":
+            if card.get("applicable") is False:
+                facts.append(
+                    {
+                        "label": "Métiers en tension" if fr else "Shortage occupation list",
+                        "value": (
+                            "Non applicable sous ce régime"
+                            if fr
+                            else "Not applicable under this regime"
+                        ),
+                        "status": "not_applicable",
+                        "source": tool_src,
+                    }
+                )
+            elif card.get("in_tension") is True:
+                facts.append(
+                    {
+                        "label": "Métier en tension" if fr else "Shortage occupation",
+                        "value": str(card.get("job_label") or ("Oui" if fr else "Yes")),
+                        "status": "meets",
+                        "source": tool_src,
+                    }
+                )
+        elif out.tool_name == "lookup_employer" and card.get("name"):
+            active = card.get("active")
+            facts.append(
+                {
+                    "label": "Employeur (DINUM)" if fr else "Employer (DINUM)",
+                    "value": str(card["name"]),
+                    "status": (
+                        "meets" if active is True else ("fails" if active is False else "info")
+                    ),
+                    "source": tool_src,
+                }
+            )
+
+    allowed_rules = set(cited_rule_refs) if cited_rule_refs is not None else None
+    seen_rule_vals: set[str] = set()
+    for rule in rules:
+        if len(facts) >= 6:
+            break
+        if allowed_rules is not None and rule.ref not in allowed_rules:
+            continue
+        r_label = rule.label_fr if fr else rule.label_en
+        if rule.value in seen_rule_vals:
+            continue
+        seen_rule_vals.add(rule.value)
+        facts.append(
+            {
+                "label": r_label,
+                "value": rule.display_value(lang),
+                "status": "info",
+                "source": source_num_by_ref.get(rule.source_ref),
+            }
+        )
+
+    portals: list[dict[str, str]] = []
+    seen_urls: set[str] = set()
+    if local_office is not None:
+        office_url = (
+            local_office.appointment_url
+            or local_office.website_url
+            or local_office.service_public_url
+        )
+        if office_url and office_url not in seen_urls:
+            seen_urls.add(office_url)
+            portals.append({"label": local_office.office_name, "url": office_url})
+    for s in sources:
+        if len(portals) >= 4:
+            break
+        url = str(s.get("url") or "")
+        title = str(s.get("title") or "")
+        if url and title and url not in seen_urls:
+            seen_urls.add(url)
+            portals.append({"label": title, "url": url})
+
+    return {
+        "governing_regime": {
+            "id": regime.id,
+            "label": regime.label if fr else _REGIME_LABELS_EN.get(regime.id, regime.label),
+            "exclusivity": regime.exclusivity,
+        },
+        "verified_facts": facts[:6],
+        "official_portals": portals[:4],
+    }
+
+
 def build_graph(deps: Deps) -> Any:
     tracer = deps.tracer
     jev_lookup = deps.jev if deps.jev is not None else _DefaultJevLookup()
@@ -943,13 +1206,19 @@ def build_graph(deps: Deps) -> Any:
         vague_renewal = bool(
             _RENEWAL_INTENT_RE.search(question)
             and _detect_permit_type(question) is None
-            and (
-                frame is None
-                or (frame.subject_permit is None and prior.profile.current_permit is None)
-            )
+            and active_permit(prior) is None
         )
+        # Never skip extraction while a comparative focus is active (so snap-back turns
+        # like "Et pour moi ?" can clear `frame.subject_nationality_iso`) or whenever
+        # Jev's Companion Noul flags a subject nationality/country mention (>= 0.30).
+        comparative_focus_active = has_comparative_focus(prior)
         mentions_nationality = (
-            detect_regime(question, None) != "general" or detect_unindexed_iso(question) is not None
+            jev.mentions_subject_nationality >= MENTIONS_NATIONALITY_SKIP_THRESHOLD
+            if jev is not None
+            else (
+                detect_regime(question, None) != "general"
+                or detect_unindexed_iso(question) is not None
+            )
         )
         skip = (
             deps.extractor is not None
@@ -963,6 +1232,7 @@ def build_graph(deps: Deps) -> Any:
             and not unparsed_ui_edit_keys(ui_edits)
             and not vague_renewal
             and not mentions_nationality
+            and not comparative_focus_active
         )
         if deps.extractor is None:
             return {"turn_delta": TurnDelta()}
@@ -1059,35 +1329,91 @@ def build_graph(deps: Deps) -> Any:
         conv_state = reduce_turn_state(
             prior, ui_edits, delta, _jev_frame_map(jev), turn_relation, fallbacks
         )
-        # Free-text nationality detection on THIS turn's question: when neither the
-        # extractor nor explicit ui_edits set `nationality_iso` this turn, an explicit
-        # nationality/regime mention in `question` (e.g. "un marocain ?" after an Algerian
-        # turn) overrides any stale prior `nationality_iso`.
+        # Turn-level subject nationality / regime fallback when neither `ui_edits` nor
+        # the structured extractor set/cleared nationality or regime on THIS turn:
+        #   - Primary path (Jev active): use the `mentions_subject_nationality` Companion
+        #     Noul + `subject_regime` truth table to set `frame.subject_regime_override`
+        #     (keeping `profile.nationality_iso` untouched; actively overrides prior treaty
+        #     state even when `jev.regime == "general"`).
+        #   - Degraded offline fallback (`jev is None` only): minimal regex detection into
+        #     `frame.subject_nationality_iso` (still never mutating `profile`).
         explicit_nat_this_turn = (
-            "nationality_iso" in delta.profile_patch or "nationality_iso" in ui_edits
+            "nationality_iso" in delta.profile_patch
+            or "regime_override" in delta.profile_patch
+            or "nationality_iso" in ui_edits
+            or "regime_override" in ui_edits
+            or delta.subject_nationality_iso is not None
+            or delta.subject_regime_override is not None
+            or "subject_nationality_iso" in ui_edits
+            or "subject_regime_override" in ui_edits
         )
-        if not explicit_nat_this_turn:
-            iso = detect_unindexed_iso(question)
-            if iso is None:
-                detected = detect_regime(question, None)
-                if detected != "general":
-                    spec = get_regime(detected)
-                    if spec.iso_codes:
-                        iso = spec.iso_codes[0]
-            if iso is not None and iso != conv_state.profile.nationality_iso:
-                conv_state = conv_state.model_copy(
-                    update={
-                        "profile": conv_state.profile.model_copy(update={"nationality_iso": iso})
-                    }
+        cur_frame = conv_state.frame
+        if not explicit_nat_this_turn and cur_frame is not None:
+            use_offline_fallback = jev is None or (
+                deps.extractor is None
+                and jev.mentions_subject_nationality < MENTIONS_NATIONALITY_SKIP_THRESHOLD
+            )
+            if not use_offline_fallback and jev is not None:
+                prior_active_iso = active_nationality_iso(conv_state)
+                prior_reg_obj = regime_for_iso(prior_active_iso) if prior_active_iso else None
+                prior_reg_id = (
+                    cur_frame.subject_regime_override
+                    or (prior_reg_obj.id if prior_reg_obj is not None else None)
+                    or conv_state.profile.regime_override
+                    or "general"
                 )
-        # Regime precedence: stated nationality ISO > explicit panel label > non-general Jev
-        # regime > regex detection; an explicit request `regime_id` always wins (below).
+                noul_val = jev.mentions_subject_nationality
+                jev_reg_prob = jev.regime_probabilities.get(
+                    jev.regime, jev.confidences.get("subject_regime", 0.0)
+                )
+                should_override = noul_val >= MENTIONS_NATIONALITY_OVERRIDE_THRESHOLD or (
+                    noul_val >= MENTIONS_NATIONALITY_SKIP_THRESHOLD
+                    and jev.regime != prior_reg_id
+                    and jev_reg_prob >= SUBJECT_REGIME_UNCERTAIN_PROB
+                )
+                if should_override:
+                    conv_state = conv_state.model_copy(
+                        update={
+                            "frame": cur_frame.model_copy(
+                                update={
+                                    "subject_nationality_iso": None,
+                                    "subject_regime_override": jev.regime,
+                                }
+                            )
+                        }
+                    )
+            else:
+                offline_iso = detect_unindexed_iso(question)
+                if offline_iso is None:
+                    detected = detect_regime(question, None)
+                    if detected != "general":
+                        spec = get_regime(detected)
+                        if spec.iso_codes:
+                            offline_iso = spec.iso_codes[0]
+                if offline_iso is not None and offline_iso != active_nationality_iso(conv_state):
+                    conv_state = conv_state.model_copy(
+                        update={
+                            "frame": cur_frame.model_copy(
+                                update={
+                                    "subject_nationality_iso": offline_iso,
+                                    "subject_regime_override": None,
+                                }
+                            )
+                        }
+                    )
+        # Regime precedence: frame focus > stated profile ISO/override > explicit panel
+        # label > non-general Jev regime > regex fallback; explicit request `regime_id` wins.
         jev_regime = jev.regime if (jev is not None and jev.regime != "general") else None
         explicit_nat = state.get("nationality", "unknown")
-        if explicit_nat not in ("unknown", "") and conv_state.profile.nationality_iso is None:
+        if (
+            explicit_nat not in ("unknown", "")
+            and conv_state.profile.nationality_iso is None
+            and conv_state.profile.regime_override is None
+        ):
             # Explicit non-treaty panel label ("other", ...): beats Jev's regime guess.
             jev_regime = None
-        regex_regime = detect_regime(question, conv_state.profile.nationality_iso)
+        active_iso = active_nationality_iso(conv_state)
+        regex_regime = detect_regime(question, active_iso)
         derived = derive_profile(conv_state, jev_regime=jev_regime, regex_regime=regex_regime)
         request_regime = state.get("regime_id")
         if request_regime and request_regime != derived.profile_regime_id:
@@ -1117,7 +1443,35 @@ def build_graph(deps: Deps) -> Any:
                 jev_missing.append(mapped)
         profile = conv_state.profile
         frame = conv_state.frame
-        label: NationalityLabel = derived.nationality_label
+        # Active turn nationality for notices, missing-context checks, and legacy callers:
+        # reflects comparative frame focus when set, else sticky profile label, else regime.
+        if frame is not None and frame.subject_nationality_iso:
+            subj_reg = regime_for_iso(frame.subject_nationality_iso)
+            label: NationalityLabel = (
+                cast(
+                    "NationalityLabel",
+                    {
+                        "algerian_1968": "algerian",
+                        "tunisian_1988": "tunisian",
+                        "moroccan_1987": "moroccan",
+                        "eu_eea_swiss": "eu_eea",
+                    }.get(subj_reg.id, "other"),
+                )
+                if subj_reg is not None
+                else "other"
+            )
+        elif frame is not None and frame.subject_regime_override is not None:
+            label = cast(
+                "NationalityLabel",
+                {
+                    "algerian_1968": "algerian",
+                    "tunisian_1988": "tunisian",
+                    "moroccan_1987": "moroccan",
+                    "eu_eea_swiss": "eu_eea",
+                }.get(frame.subject_regime_override, "other"),
+            )
+        else:
+            label = derived.nationality_label
         if label == "unknown":
             # No stated ISO code: fall back to the detected regime / explicit request label
             # so a known nationality never shows as "unknown" (nor fires the disclaimer).
@@ -1150,8 +1504,8 @@ def build_graph(deps: Deps) -> Any:
             # Legacy keys synced from the plan (compatibility for evals and downstream nodes).
             "nationality": legacy_nationality,
             "regime_id": derived.profile_regime_id,
-            "nationality_code": profile.nationality_iso,
-            "permit_type": frame.subject_permit if frame is not None else None,
+            "nationality_code": plan.effective_nationality_iso,
+            "permit_type": plan.effective_permit,
             "stage": frame.stage if frame is not None else None,
             "domain": frame.domain if frame is not None else None,
             "commune_code": profile.commune_code,
@@ -1174,8 +1528,7 @@ def build_graph(deps: Deps) -> Any:
     def after_clarify(state: AskState) -> str:
         """Vague renewal question with no known permit type: orient instead of dumping all types."""
         plan = state.get("plan")
-        frame = plan.effective_state.frame if plan is not None else None
-        if frame is not None and frame.subject_permit:
+        if plan is not None and plan.effective_permit is not None:
             return "eligibility"
         jev = state.get("jev")
         if (
@@ -1266,7 +1619,7 @@ def build_graph(deps: Deps) -> Any:
         scope = regime.nationality_scope
         frame = plan.effective_state.frame
         stage = frame.stage if frame is not None else None
-        algerian = plan.derived.nationality_label == "algerian"
+        algerian = plan.derived.effective_regime_id == "algerian_1968"
         with tracer.observe("lookup-rules", "tool", input=text(tracer, query)) as obs:
             rows = scoped_lookup(deps.rules, query, algerian, scope, stage=stage)
             obs.update(
@@ -1373,7 +1726,7 @@ def build_graph(deps: Deps) -> Any:
         profile = plan.effective_state.profile
         frame = plan.effective_state.frame
         lang = state["lang"]
-        algerian = plan.derived.nationality_label == "algerian"
+        algerian = plan.derived.effective_regime_id == "algerian_1968"
         history = state.get("history") or ()
         # The retriever always runs `precedence.decide` and the vector ranking on the raw
         # question text; the plan's `retrieval_query` only replaces it on short anaphoric
@@ -1387,7 +1740,7 @@ def build_graph(deps: Deps) -> Any:
         query = _enrich_query_with_permit_type(
             base_query,
             state["question"],
-            frame.subject_permit if frame is not None else None,
+            plan.effective_permit,
             lang,
         )
         tool_tasks = _planned_tools(state)
@@ -1428,7 +1781,7 @@ def build_graph(deps: Deps) -> Any:
                     state["on"],
                     retrieval_regimes=list(retrieval_regimes),
                     domains=None if drop_domain else state.get("domains"),
-                    nationality_iso=profile.nationality_iso,
+                    nationality_iso=plan.effective_nationality_iso,
                     stage=frame.stage if frame is not None else None,
                     retrieval_query=lexical_query,
                     topic_override=topic_override,
@@ -1632,7 +1985,10 @@ def build_graph(deps: Deps) -> Any:
                 ],
             ),
         ) as obs:
-            checked = check(state["draft"].sentences, citable)
+            excluded_fb = _excluded_fallback_ids(
+                state["search"].chunks, state["search"].decision.regime_id
+            )
+            checked = check(state["draft"].sentences, citable, excluded_fallback_ids=excluded_fb)
             # Same grounded fallback when the model answered but every sentence was dropped:
             # tool facts are citable, so answer from them instead of abstaining.
             if not checked.kept and tool_facts and not state["draft"].declined:
@@ -1738,17 +2094,18 @@ def build_graph(deps: Deps) -> Any:
                     else:
                         sources.append(_source(by_id[cited], numbers[ref], state["on"]))
                 refs.append(numbers[ref])
-            item = {"text": sentence.text, "sources": sorted(set(refs))}
+            item = {"text": sentence.text, "sources": sorted(set(refs)), "role": sentence.role}
             sentences.append(item)
             block_inputs.append((sentence.section, sentence.style, item))
         extra = []
-        # Only the Algerian agreement carries the notice (`notice_key` in regimes.yaml):
-        # Tunisian and Moroccan agreements govern partially, without that wording.
-        if (
-            found.decision.governing == "agreement"
-            and get_regime(found.decision.regime_id).notice_key == "algerian_agreement"
-        ):
-            extra.append("agreement_governs")
+        regime_notice_map = {
+            "algerian_agreement": "agreement_governs",
+            "tunisian_agreement": "tunisian_agreement_governs",
+            "moroccan_agreement": "moroccan_agreement_governs",
+        }
+        regime_notice_key = get_regime(found.decision.regime_id).notice_key
+        if found.decision.governing == "agreement" and regime_notice_key in regime_notice_map:
+            extra.append(regime_notice_map[regime_notice_key])
         if state["nationality"] == "unknown":
             extra.append("algerian_rules_differ")
         if state["scope"].personal:
@@ -1765,12 +2122,25 @@ def build_graph(deps: Deps) -> Any:
             if state.get("commune_code") or deps.extractor is not None
             else _NEXT_QUESTION_LOCATION[state["lang"]]
         )
+        kept_claim_ids = {
+            cid for sent in checked.kept if sent.role == "claim" for cid in sent.chunk_ids
+        }
+        all_citable = citable_texts(
+            found.chunks, state.get("rules", []), state["lang"], _collect_tool_facts(tool_outputs)
+        )
+        kept_citable = {cid: txt for cid, txt in all_citable.items() if cid in kept_claim_ids}
+        clean_summary = sanitise_summary(
+            state["draft"].summary,
+            kept_citable,
+            has_claims=bool(kept_claim_ids),
+        )
         return {
             "response": {
                 "kind": "answer",
                 "lang": state["lang"],
                 "lang_detected": state.get("lang_detected", True),
                 "model": state["draft"].model or None,
+                "summary": clean_summary,
                 "sentences": sentences,
                 "blocks": _group_blocks(block_inputs),
                 # Never suggest a follow-up the system cannot deliver: keep only questions
@@ -1791,6 +2161,17 @@ def build_graph(deps: Deps) -> Any:
                 "links": [],
                 "governing": found.decision.governing,
                 "regime_id": found.decision.regime_id,
+                "brief": build_legal_brief(
+                    found.decision.regime_id,
+                    state["lang"],
+                    state.get("rules", []),
+                    tool_outputs,
+                    sources,
+                    office,
+                    cited_rule_refs=[
+                        cid for sent in checked.kept for cid in sent.chunk_ids if cid in rules
+                    ],
+                ),
                 "notices": _notices(state, *extra)
                 + (
                     [texts.unindexed_agreement_notice(state["lang"], unindexed_agreement)]
@@ -1803,12 +2184,131 @@ def build_graph(deps: Deps) -> Any:
     def refuse(state: AskState) -> AskState:
         return {"response": _fixed(state, "refuse", state["scope"].reason)}
 
+    _HANDOFF_GENERAL_HEADING: dict[Literal["fr", "en"], str] = {
+        "fr": "Règles générales (à titre informatif)",
+        "en": "General rules (for information only)",
+    }
+    _HANDOFF_GENERAL_PROFILES: dict[str, tuple[str, str, str, str | None]] = {
+        "expired_permit": (
+            "renouvellement tardif titre de séjour expiré délai six mois visa de régularisation "
+            "admission exceptionnelle au séjour difficultés préfecture ANEF",
+            "Quelles sont les règles générales et démarches officielles en cas de renouvellement "
+            "tardif, d'expiration d'un titre de séjour ou de régularisation exceptionnelle ? "
+            "(Règles générales uniquement, sans conseil personnel.)",
+            "What are the general official rules and procedures for a late renewal, expired "
+            "residence permit, or exceptional admission to residence? (General rules only, no "
+            "personal legal advice.)",
+            None,
+        ),
+        "oqtf": (
+            "obligation de quitter le territoire français OQTF délai 30 jours sans délai "
+            "recours tribunal administratif délai recours aide juridictionnelle",
+            "Quelles sont les règles générales et délais légaux applicables à une obligation de "
+            "quitter le territoire français (OQTF) et aux recours devant le tribunal "
+            "administratif ? "
+            "(Procédure générale uniquement, sans stratégie ni conseil personnel.)",
+            "What are the general official rules and statutory deadlines for an order to leave "
+            "French territory (OQTF) and administrative court appeals? (General procedure only, "
+            "no personal legal advice or litigation strategy.)",
+            None,
+        ),
+        "refusal_appeal": (
+            "refus titre de séjour recours gracieux hiérarchique contentieux délai 90 jours "
+            "rejet implicite commission du titre de séjour difficultés préfecture",
+            "Quelles sont les règles générales, types de recours et délais légaux en cas de refus "
+            "ou de rejet implicite d'une demande de titre de séjour ? (Procédure générale "
+            "uniquement, sans stratégie ni conseil personnel.)",
+            "What are the general official rules, appeal types, and statutory deadlines for a "
+            "residence permit refusal or implicit rejection? (General procedure only, no personal "
+            "legal advice or litigation strategy.)",
+            None,
+        ),
+        "jev_refusal_appeal": (
+            "refus titre de séjour recours gracieux hiérarchique contentieux délai 90 jours "
+            "rejet implicite commission du titre de séjour difficultés préfecture",
+            "Quelles sont les règles générales, types de recours et délais légaux en cas de refus "
+            "ou de rejet implicite d'une demande de titre de séjour ? (Procédure générale "
+            "uniquement, sans stratégie ni conseil personnel.)",
+            "What are the general official rules, appeal types, and statutory deadlines for a "
+            "residence permit refusal or implicit rejection? (General procedure only, no personal "
+            "legal advice or litigation strategy.)",
+            None,
+        ),
+    }
+
     def handoff(state: AskState) -> AskState:
-        response = _fixed(state, "handoff", state["scope"].reason)
-        response["links"] = texts.handoff_links(state["scope"].reason, state["lang"])
+        reason = state["scope"].reason
+        response = _fixed(state, "handoff", reason)
+        response["links"] = texts.handoff_links(reason, state["lang"])
         office = _lookup_office(state.get("commune_code"))
         if office is not None:
             response["local_office"] = office_to_dict(office)
+        # AGENTS.md Scope ("Inform + Protect"): when general official procedure is indexed
+        # (expired permit, OQTF via F18362/L6xx, refusal/appeal via F31969/L432/R432), attach
+        # <=4 strictly cited general-rule claims below the urgent lawyer handoff. Active
+        # detention stays an immediate zero-retrieval handoff.
+        profile = _HANDOFF_GENERAL_PROFILES.get(reason or "")
+        if profile is not None:
+            query, prompt_fr, prompt_en, handoff_stage = profile
+            try:
+                found = search(
+                    deps.retriever,
+                    query,
+                    algerian=state.get("nationality") == "algerian",
+                    on=state["on"],
+                    regime_id="general",
+                    stage=handoff_stage,
+                    topic_override="procedure",
+                )
+                if found.chunks:
+                    handoff_q = prompt_fr if state["lang"] == "fr" else prompt_en
+                    draft = _invoke_answerer(
+                        deps.answerer, state, found, [], [], question=handoff_q
+                    )
+                    citable = citable_texts(found.chunks, [], state["lang"], [])
+                    checked = check(draft.sentences, citable)
+                    claims = [s for s in checked.kept if s.role == "claim"]
+                    if claims and not draft.declined:
+                        by_id = {c.id: c for c in found.chunks}
+                        numbers: dict[str, int] = {}
+                        sources: list[dict[str, Any]] = []
+                        info_items: list[dict[str, Any]] = []
+                        for sent in claims[:4]:
+                            refs: list[int] = []
+                            for cid in sent.chunk_ids:
+                                ref = by_id[cid].source_ref
+                                if ref not in numbers:
+                                    numbers[ref] = len(numbers) + 1
+                                    sources.append(_source(by_id[cid], numbers[ref], state["on"]))
+                                refs.append(numbers[ref])
+                            info_items.append(
+                                {
+                                    "text": sent.text,
+                                    "sources": sorted(set(refs)),
+                                    "role": "claim",
+                                }
+                            )
+                        urgent_item = {**response["sentences"][0], "role": "claim"}
+                        response["sentences"] = [urgent_item, *info_items]
+                        response["blocks"] = [
+                            {"heading": None, "style": "prose", "items": [urgent_item]},
+                            {
+                                "heading": _HANDOFF_GENERAL_HEADING[state["lang"]],
+                                "style": "prose",
+                                "items": info_items,
+                            },
+                        ]
+                        response["sources"] = sources
+                        response["brief"] = build_legal_brief(
+                            "general",
+                            state["lang"],
+                            [],
+                            [],
+                            sources,
+                            office,
+                        )
+            except Exception:
+                log.warning("%s grounded handoff lookup failed; using canned handoff", reason)
         return {"response": response}
 
     def abstain(state: AskState) -> AskState:

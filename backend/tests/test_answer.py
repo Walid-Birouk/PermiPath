@@ -610,9 +610,12 @@ def test_prompt_carries_strict_translation_anti_dump_and_scoped_absence_rules() 
     assert "translate all rules, obligations and document descriptions" in general
     assert "never copy French clauses or sentences verbatim into a non-French answer" in general
     assert "alongside their English meaning" in general
-    # Anti-dump: answer only what was asked; name uncovered gaps instead of padding.
+    # Anti-dump: answer only what was asked; name uncovered gaps instead of padding,
+    # and omit `role: "gap"` when the sources already answer what was asked.
     assert "Answer only what the user asked" in general
     assert "state that gap clearly" in general
+    assert 'Omit `role: "gap"`' in general
+    assert "never volunteer a gap for unasked adjacent topics" in general
     # The anti-padding rule is scoped by turn: Turn 1 weaves the essential practical details
     # for the specific situation asked about; follow-ups answer only the narrow point asked.
     assert "never pad the answer with unrelated permit categories" in general
@@ -886,3 +889,53 @@ def test_to_draft_maps_labels_in_pack_first_order() -> None:
     )
     draft = to_draft(structured, None, [CHUNK, PACK_CHUNK], pack_chunk_ids=[PACK_CHUNK.id])
     assert draft.sentences[0].chunk_ids == (PACK_CHUNK.id, CHUNK.id)
+
+
+def test_deepseek_answerer_disables_thinking() -> None:
+    """DeepSeekAnswerer must explicitly disable thinking mode so answer latency stays low."""
+    captured: list[dict[str, object]] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        captured.append(json.loads(request.content))
+        body = {
+            "choices": [
+                {
+                    "message": {
+                        "content": json.dumps(
+                            {
+                                "declined": False,
+                                "sentences": [
+                                    {"text": "Texte fictif.", "source_ids": ["S1"], "role": "claim"}
+                                ],
+                            }
+                        )
+                    }
+                }
+            ],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 5},
+        }
+        return httpx2.Response(200, json=body)
+
+    client = httpx2.Client(
+        base_url="https://api.deepseek.test",
+        transport=httpx2.MockTransport(handler),
+    )
+    answerer = DeepSeekAnswerer("k", client=client)
+    draft = answerer.answer("Q ?", "fr", [CHUNK], PrecedenceDecision("general", None))
+    assert draft.sentences
+    assert captured[0]["thinking"] == {"type": "disabled"}
+
+
+def test_to_draft_threads_clean_summary_and_clears_on_decline() -> None:
+    structured = StructuredAnswer.model_validate(
+        {
+            "declined": False,
+            "summary": "Plain summary (S1).",
+            "sentences": [{"text": "Texte fictif.", "source_ids": ["S1"]}],
+        }
+    )
+    assert to_draft(structured, None, [CHUNK]).summary == "Plain summary."
+    declined = StructuredAnswer.model_validate(
+        {"declined": True, "summary": "Should disappear.", "sentences": []}
+    )
+    assert to_draft(declined, None, [CHUNK]).summary is None

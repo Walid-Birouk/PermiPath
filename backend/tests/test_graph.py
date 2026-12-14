@@ -246,7 +246,7 @@ def test_unsupported_sentences_are_removed_and_the_rest_is_answered() -> None:
     ("question", "kind", "reason"),
     [
         ("Comment demander l'asile ?", "refuse", "asylum"),
-        ("J'ai reçu une OQTF, que faire ?", "handoff", "oqtf"),
+        ("Je suis placé en centre de rétention, que faire ?", "handoff", "detention"),
     ],
 )
 def test_refuse_and_handoff_paths_never_retrieve(question: str, kind: str, reason: str) -> None:
@@ -266,7 +266,6 @@ def test_oqtf_handoff_carries_the_official_recourse_links() -> None:
     )
     response = state["response"]
     assert (response["kind"], response["reason"]) == ("handoff", "oqtf")
-    assert response["sources"] == []
     assert [link["url"] for link in response["links"]] == [
         "https://www.service-public.gouv.fr/particuliers/vosdroits/F18362",
         "https://www.aidejuridictionnelle.justice.fr/",
@@ -274,6 +273,15 @@ def test_oqtf_handoff_carries_the_official_recourse_links() -> None:
         "https://cnb.avocat.fr/annuaire-des-avocats-de-france",
     ]
     assert all(link["label"] for link in response["links"])
+    assert len(response["sentences"]) == 2
+    assert len(response["sources"]) == 1
+    assert response["blocks"][1]["heading"] == "Règles générales (à titre informatif)"
+
+    empty_state = build_graph(Deps(FakeRetriever([]), FakeAnswerer(SUPPORTED))).invoke(
+        {"question": "J'ai reçu une OQTF, que faire ?", "on": ON}
+    )
+    assert empty_state["response"]["kind"] == "handoff"
+    assert empty_state["response"]["sources"] == []
 
 
 @pytest.mark.parametrize(
@@ -341,8 +349,8 @@ def test_algerian_rights_question_puts_the_agreement_first() -> None:
     [("algérien", True), ("tunisien", False), ("marocain", False)],
 )
 def test_agreement_governs_notice_is_algerian_only(mention: str, notice_expected: bool) -> None:
-    # All three bilateral regimes can govern rights questions, but the notice wording is
-    # Algerian-specific: only the 1968 agreement carries `notice_key: algerian_agreement`.
+    # All three bilateral regimes carry their own regime-specific notice; the Algerian-only
+    # `agreement_governs` notice must never appear on Tunisian or Moroccan answers.
     draft = DraftAnswer(
         False, [AnswerSentence("La carte fictive est valable 7 lunes.", ("fact_sheet:F1:0",))]
     )
@@ -350,6 +358,10 @@ def test_agreement_governs_notice_is_algerian_only(mention: str, notice_expected
     assert response["_answerer"].seen[0].governing == "agreement"
     notice = texts.notice("agreement_governs", "fr")
     assert (notice in response["notices"]) is notice_expected
+    if mention == "tunisien":
+        assert texts.notice("tunisian_agreement_governs", "fr") in response["notices"]
+    elif mention == "marocain":
+        assert texts.notice("moroccan_agreement_governs", "fr") in response["notices"]
 
 
 def test_algerian_sources_are_excluded_for_other_nationalities() -> None:
@@ -3023,7 +3035,9 @@ def test_comparative_nationality_followup_overrides_prior_regime_and_keeps_topic
             "history": [(q1, "Réponse RECE.")],
         }
     )
-    assert r2["conv_state"].profile.nationality_iso == "DZ"
+    assert r2["conv_state"].profile.nationality_iso is None
+    assert r2["conv_state"].frame is not None
+    assert r2["conv_state"].frame.subject_nationality_iso == "DZ"
     assert r2["derived"].effective_regime_id == "algerian_1968"
     assert "RECE" in r2["plan"].retrieval_query
 
@@ -3036,7 +3050,9 @@ def test_comparative_nationality_followup_overrides_prior_regime_and_keeps_topic
             "history": [(q1, "Réponse RECE."), ("et pour un algérien ?", "Accord 1968.")],
         }
     )
-    assert r3["conv_state"].profile.nationality_iso == "MA"
+    assert r3["conv_state"].profile.nationality_iso is None
+    assert r3["conv_state"].frame is not None
+    assert r3["conv_state"].frame.subject_nationality_iso == "MA"
     assert r3["derived"].effective_regime_id == "moroccan_1987"
     assert r3["plan"].retrieval_regimes == ["moroccan_1987", "general"]
     assert "RECE" in r3["plan"].retrieval_query
@@ -3055,6 +3071,317 @@ def test_comparative_nationality_followup_overrides_prior_regime_and_keeps_topic
             ],
         }
     )
-    assert r4["conv_state"].profile.nationality_iso == "MA"
+    assert r4["conv_state"].frame is not None
+    assert r4["conv_state"].frame.subject_nationality_iso == "MA"
     assert r4["derived"].effective_regime_id == "moroccan_1987"
     assert "RECE" in r4["plan"].retrieval_query
+
+
+def test_expired_permit_handoff_attaches_grounded_general_rules() -> None:
+    """Expired-permit handoff pairs the urgent lawyer notice + F31969 link with grounded
+    general-rule sentences from indexed official texts (Inform + Protect)."""
+    state = build_graph(Deps(FakeRetriever([SHEET]), FakeAnswerer(SUPPORTED))).invoke(
+        {
+            "question": "My student permit expired 10 days ago. Will I get an OQTF?",
+            "on": ON,
+        }
+    )
+    response = state["response"]
+    assert (response["kind"], response["reason"]) == ("handoff", "expired_permit")
+    assert response["links"][0]["url"] == (
+        "https://www.service-public.gouv.fr/particuliers/vosdroits/F31969"
+    )
+    assert len(response["sentences"]) == 2
+    assert response["sentences"][1]["sources"] == [1]
+    assert response["sources"][0]["url"] == "https://example.test/F1"
+    assert len(response["blocks"]) == 2
+    assert response["blocks"][1]["heading"] == "General rules (for information only)"
+
+
+def test_refusal_appeal_handoff_attaches_grounded_general_rules() -> None:
+    """Live refusal/appeal handoff pairs the urgent lawyer notice + F31969/Telerecours links
+    with grounded general-rule sentences from indexed official texts."""
+    state = build_graph(Deps(FakeRetriever([SHEET]), FakeAnswerer(SUPPORTED))).invoke(
+        {
+            "question": "The prefecture refused my permit renewal, how do I appeal?",
+            "on": ON,
+        }
+    )
+    response = state["response"]
+    assert (response["kind"], response["reason"]) == ("handoff", "refusal_appeal")
+    urls = [link["url"] for link in response["links"]]
+    assert urls[0] == "https://www.service-public.gouv.fr/particuliers/vosdroits/F31969"
+    assert urls[1] == "https://citoyens.telerecours.fr/"
+    assert len(response["sentences"]) == 2
+    assert len(response["sources"]) == 1
+
+
+def test_jev_companion_noul_truth_table_comparative_focus_and_snapback() -> None:
+    """Option 2 truth table:
+    1. Companion Noul (`mentions_subject_nationality >= 0.70`) blocks extractor skip and
+       drives `frame.subject_regime_override` on extractor fallback without mutating sticky
+       `profile.nationality_iso` (including treaty -> general reset on Brazilians).
+    2. Extractor comparative ISO (`MA`, `SN`, `CH`) sets `frame.subject_nationality_iso`
+       while keeping `profile.nationality_iso = "DZ"` sticky.
+    3. While a comparative focus is active, snap-back turns ("Et pour moi ?") never skip
+       extraction even when Jev reports `continue` + low Noul, so `CLEAR` restores `DZ`.
+    4. Uncertain Noul band (0.30..0.70) overrides only when `regime_probabilities >= 0.80`.
+    """
+    from rag.turn_state import TurnDelta
+
+    class _ScriptedExtractor:
+        def __init__(self, delta: TurnDelta) -> None:
+            self._delta = delta
+            self.calls = 0
+
+        def extract(
+            self,
+            question: str,
+            history: Sequence[tuple[str, str]] = (),
+            known_profile: str = "",
+            active_topic: str = "",
+        ) -> Any:
+            self.calls += 1
+            return self._delta
+
+    class _FixedJev:
+        def __init__(
+            self,
+            regime: str,
+            *,
+            noul: float,
+            reg_prob: float = 0.90,
+            turn_relation: str = "continue",
+        ) -> None:
+            self._regime = regime
+            self._noul = noul
+            self._reg_prob = reg_prob
+            self._turn_relation = turn_relation
+
+        def classify(
+            self,
+            question: str,
+            previous_question: str | None = None,
+            *,
+            known_profile: str = "",
+            active_topic: str = "",
+        ) -> JevRouting:
+            return JevRouting(
+                domain="immigration",
+                stage="renewing",
+                regime=self._regime,  # type: ignore[arg-type]
+                topic="procedure",
+                handoff=False,
+                personal=False,
+                regime_probabilities={self._regime: self._reg_prob},
+                turn_relation=self._turn_relation,
+                updates_profile=0.05,
+                needs_slot_extraction=0.05,
+                mentions_subject_nationality=self._noul,
+                confidences={
+                    "subject_regime": self._reg_prob,
+                    "turn_relation": 0.95,
+                    "mentions_subject_nationality": self._noul,
+                },
+            )
+
+    dz_state = {
+        "profile": {"nationality_iso": "DZ", "current_permit": "student"},
+        "frame": {
+            "domain": "immigration",
+            "subject_permit": "student",
+            "stage": "renewing",
+            "intent_topic": "procedure",
+            "topic_summary_fr": "renouvellement titre de séjour étudiant",
+        },
+    }
+
+    # 1. Comparative typo ("maroccains") via extractor -> frame focus MA, profile stays DZ.
+    ext_ma = _ScriptedExtractor(TurnDelta(subject_nationality_iso="MA"))
+    r_ma = build_graph(
+        Deps(
+            retriever=FakeRetriever([SHEET]),
+            answerer=FakeAnswerer(SUPPORTED),
+            extractor=ext_ma,
+            jev=_FixedJev("moroccan_1987", noul=0.99, reg_prob=0.92),
+        )
+    ).invoke(
+        {
+            "question": "Et pour les maroccains, la meme procédure ?",
+            "lang": "fr",
+            "on": date(2026, 6, 1),
+            "state": dz_state,
+            "history": [("Précision : Algérienne (Accord 1968)", "Accord 1968.")],
+        }
+    )
+    assert ext_ma.calls == 1
+    assert r_ma["conv_state"].profile.nationality_iso == "DZ"
+    assert r_ma["conv_state"].frame is not None
+    assert r_ma["conv_state"].frame.subject_nationality_iso == "MA"
+    assert r_ma["derived"].effective_regime_id == "moroccan_1987"
+    assert r_ma["response"]["regime_id"] == "moroccan_1987"
+
+    # 2. Snap-back ("Et pour moi ?") while comparative focus MA is active: must NOT skip
+    #    extractor even though Jev says continue + low Noul -> CLEAR restores DZ.
+    ext_clear = _ScriptedExtractor(TurnDelta(subject_nationality_iso="CLEAR"))
+    r_back = build_graph(
+        Deps(
+            retriever=FakeRetriever([SHEET]),
+            answerer=FakeAnswerer(SUPPORTED),
+            extractor=ext_clear,
+            jev=_FixedJev("algerian_1968", noul=0.04, reg_prob=0.85, turn_relation="continue"),
+        )
+    ).invoke(
+        {
+            "question": "Et pour moi ?",
+            "lang": "fr",
+            "on": date(2026, 6, 1),
+            "state": r_ma["conv_state"].model_dump(mode="json"),
+            "history": [("Et pour les maroccains, la meme procédure ?", "Accord 1987.")],
+        }
+    )
+    assert ext_clear.calls == 1
+    assert not r_back.get("extract_skipped")
+    assert r_back["conv_state"].profile.nationality_iso == "DZ"
+    assert r_back["conv_state"].frame is not None
+    assert r_back["conv_state"].frame.subject_nationality_iso is None
+    assert r_back["derived"].effective_regime_id == "algerian_1968"
+
+    # 3. Treaty -> general reset on extractor timeout/empty: Jev Noul=0.99 + regime=general
+    #    sets subject_regime_override="general", actively clearing inherited DZ for this turn.
+    ext_empty = _ScriptedExtractor(TurnDelta())
+    r_br = build_graph(
+        Deps(
+            retriever=FakeRetriever([SHEET]),
+            answerer=FakeAnswerer(SUPPORTED),
+            extractor=ext_empty,
+            jev=_FixedJev("general", noul=0.99, reg_prob=0.93),
+        )
+    ).invoke(
+        {
+            "question": "Et pour un brésilien ?",
+            "lang": "fr",
+            "on": date(2026, 6, 1),
+            "state": dz_state,
+            "history": [("Précision : Algérienne (Accord 1968)", "Accord 1968.")],
+        }
+    )
+    assert ext_empty.calls == 1
+    assert r_br["conv_state"].profile.nationality_iso == "DZ"
+    assert r_br["conv_state"].frame is not None
+    assert r_br["conv_state"].frame.subject_regime_override == "general"
+    assert r_br["derived"].effective_regime_id == "general"
+
+    # 4. Uncertain band (0.30..0.70): high regime probability (>=0.80) overrides; low stays on DZ.
+    r_unc_hi = build_graph(
+        Deps(
+            retriever=FakeRetriever([SHEET]),
+            answerer=FakeAnswerer(SUPPORTED),
+            extractor=_ScriptedExtractor(TurnDelta()),
+            jev=_FixedJev("eu_eea_swiss", noul=0.55, reg_prob=0.88),
+        )
+    ).invoke(
+        {
+            "question": "Et pour les helvètes ?",
+            "lang": "fr",
+            "on": date(2026, 6, 1),
+            "state": dz_state,
+            "history": [("Précision : Algérienne (Accord 1968)", "Accord 1968.")],
+        }
+    )
+    assert r_unc_hi["derived"].effective_regime_id == "eu_eea_swiss"
+    assert r_unc_hi["conv_state"].profile.nationality_iso == "DZ"
+
+    r_unc_lo = build_graph(
+        Deps(
+            retriever=FakeRetriever([SHEET]),
+            answerer=FakeAnswerer(SUPPORTED),
+            extractor=_ScriptedExtractor(TurnDelta()),
+            jev=_FixedJev("eu_eea_swiss", noul=0.50, reg_prob=0.60),
+        )
+    ).invoke(
+        {
+            "question": "Et sinon pour la suite ?",
+            "lang": "fr",
+            "on": date(2026, 6, 1),
+            "state": dz_state,
+            "history": [("Précision : Algérienne (Accord 1968)", "Accord 1968.")],
+        }
+    )
+    assert r_unc_lo["derived"].effective_regime_id == "algerian_1968"
+
+
+def test_missing_context_never_reasks_permit_type_when_current_permit_set_on_continue() -> None:
+    """Regression: after Turn 1 leaves `frame.subject_permit=None`, selecting a permit via
+    `ui_edits={"current_permit": "student"}` on Turn 2 (`continue`) populates
+    `profile.current_permit`; `_missing_context` must never re-ask for `permit_type` even
+    when the answerer or Jev still flags `permit_type`."""
+    from rag.turn_state import TurnDelta
+
+    class _EmptyExtractor:
+        def extract(
+            self,
+            question: str,
+            history: Sequence[tuple[str, str]] = (),
+            known_profile: str = "",
+            active_topic: str = "",
+        ) -> Any:
+            return TurnDelta()
+
+    class _JevFlagsPermit:
+        def classify(
+            self,
+            question: str,
+            previous_question: str | None = None,
+            *,
+            known_profile: str = "",
+            active_topic: str = "",
+        ) -> JevRouting:
+            return JevRouting(
+                domain="immigration",
+                stage="renewing",
+                regime="general",
+                topic="procedure",
+                handoff=False,
+                personal=True,
+                missing_critical_context=0.90,
+                missing_field="permit_type",
+                turn_relation="continue",
+                confidences={"turn_relation": 0.90, "subject_regime": 0.90},
+            )
+
+    draft_flags_permit = DraftAnswer(
+        False,
+        [AnswerSentence("Le renouvellement se fait en ligne.", ("fact_sheet:F1:0",))],
+        missing_context=("permit_type",),
+    )
+    prior_state = {
+        "profile": {},
+        "frame": {
+            "domain": "immigration",
+            "subject_permit": None,
+            "stage": "renewing",
+            "intent_topic": "procedure",
+            "topic_summary_fr": "Je renouvle, comment faire ?",
+        },
+    }
+    res = build_graph(
+        Deps(
+            retriever=FakeRetriever([SHEET]),
+            answerer=FakeAnswerer(draft_flags_permit),
+            extractor=_EmptyExtractor(),
+            jev=_JevFlagsPermit(),
+        )
+    ).invoke(
+        {
+            "question": "Précision : Étudiant",
+            "lang": "fr",
+            "on": date(2026, 6, 1),
+            "state": prior_state,
+            "ui_edits": {"current_permit": "student"},
+            "history": [("Je renouvle, comment faire ?", "Précisez votre titre.")],
+        }
+    )
+    assert res["conv_state"].profile.current_permit == "student"
+    assert res["permit_type"] == "student"
+    assert "permit_type" not in res["response"]["missing_context"]

@@ -273,3 +273,35 @@ def test_absent_or_computed_figures_still_drop(
     assert result.kept == []
     assert result.dropped[0].reason == "figure_not_in_source"
     assert result.dropped[0].detail == detail
+
+
+def test_figure_fallback_picks_single_best_source_and_skips_excluded() -> None:
+    """When multiple chunks mention the same small figure (e.g. '1'), fallback appends only
+    the single highest-ranked in-regime source rather than stuffing every matching chunk."""
+    pool = {
+        "excluded_talent": "Carte talent valable 1 an.",
+        "c1": "Règle générale sans chiffre.",
+        "c2": "Certificat valable 1 an.",
+        "c3": "Autre fiche qui mentionne 1 an aussi.",
+        "c4": "Encore une fiche avec 1 an.",
+    }
+    result = check(
+        [S("Ce certificat est valable 1 an.", "c1")],
+        pool,
+        excluded_fallback_ids={"excluded_talent"},
+    )
+    assert result.dropped == []
+    assert result.kept[0].chunk_ids == ("c1", "c2")
+
+
+def test_sanitise_summary_keeps_grounded_and_drops_invented_figures() -> None:
+    from rag.citations import sanitise_summary
+
+    kept = sanitise_summary(
+        "The online renewal takes place within 9 jours. Expect to pay 999 € in extra fees.",
+        CHUNKS,
+        has_claims=True,
+    )
+    assert kept == "The online renewal takes place within 9 jours."
+    assert sanitise_summary("All figures match 9 jours.", CHUNKS, has_claims=False) is None
+    assert sanitise_summary("Invented 42 € only.", CHUNKS, has_claims=True) is None

@@ -616,3 +616,74 @@ def test_scoped_lookup_forwards_the_stage_and_falls_back_for_older_tools() -> No
     assert [r.id for r in scope_only] == ["scope-only"]
     legacy = scoped_lookup(LegacyRules(), "q", False, "all", stage="job_offer")  # type: ignore[arg-type]
     assert [r.id for r in legacy] == ["legacy"]
+
+
+def test_localize_rule_value_translates_french_phrases_and_keeps_figures() -> None:
+    from rag.rules import localize_rule_value
+
+    assert (
+        localize_rule_value("100 € (droit de timbre de 50 € + taxe de 50 €)", "en")
+        == "100 € (50 € stamp duty + 50 € tax)"
+    )
+    assert localize_rule_value("au minimum 891,8 € par mois", "en") == "at least 891,8 € per month"
+    assert (
+        localize_rule_value("250 € (taxe de 200 € + droit de timbre de 50 €)", "en")
+        == "250 € (200 € tax + 50 € stamp duty)"
+    )
+    # French stays verbatim.
+    assert localize_rule_value("au minimum 891,8 € par mois", "fr") == "au minimum 891,8 € par mois"
+
+
+def test_value_en_grounding_checks() -> None:
+    """`value_en` is checked with the same figure-in-quote gate as `value` (AGENTS.md rule 6)."""
+    ok = _rule(value_en="up to 321 hours per year")
+    assert check_rules(_file(ok), SOURCES) == []
+
+    word_ok = _rule(value="12 lunes", value_en="twelve moons", quote="soit douze lunes")
+    assert check_rules(_file(word_ok), SOURCES) == []
+
+    bad_digit = _rule(value_en="up to 999 hours per year")
+    errs = check_rules(_file(bad_digit), SOURCES)
+    assert len(errs) == 1 and "value_en states 999" in errs[0]
+
+    bad_word = _rule(value_en="up to seven hours per year")
+    errs_word = check_rules(_file(bad_word), SOURCES)
+    assert len(errs_word) == 1 and "value_en states 7" in errs_word[0]
+
+
+def test_rule_row_display_value_prefers_value_en_in_english() -> None:
+    row = _row(value="100 € par an", value_en="€100 per year")
+    assert row.display_value("fr") == "100 € par an"
+    assert row.display_value("en") == "€100 per year"
+    # Legacy row without value_en still falls back to regex localisation.
+    legacy = _row(value="au minimum 891,8 € par mois", value_en=None)
+    assert legacy.display_value("en") == "at least 891,8 € per month"
+
+
+def test_repository_rules_all_have_clean_english_values() -> None:
+    import re
+
+    fr_leak = re.compile(
+        r"\b(par mois|par an|droit de timbre|timbres fiscaux|valable|au moins|"
+        r"au minimum|au maximum|rémunération|durée|marié|ressortissant|préfecture|séjour)\b",
+        re.IGNORECASE,
+    )
+    rules = load_rules_file().rules
+    assert len(rules) >= 85
+    for r in rules:
+        assert r.value_en is not None and r.value_en.strip(), f"{r.id} missing value_en"
+        assert not fr_leak.search(r.value_en), f"{r.id} leaked French in value_en: {r.value_en}"
+
+
+def test_match_covers_eu_citizen_and_b2_and_marriage_rules() -> None:
+    eu = match("Does an EU citizen need a residence card after 5 years of permanent residence?")
+    assert "eu_citizen" in eu.permits
+    assert "residence_requirement" in eu.topics
+
+    b2 = match("Do I need B2 French level for naturalisation?")
+    assert "naturalisation" in b2.permits
+    assert "language_requirement" in b2.topics
+
+    married = match("How long must I be married to a French spouse for citizenship?")
+    assert "naturalisation" in married.permits
+    assert "residence_requirement" in married.topics
