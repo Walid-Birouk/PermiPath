@@ -13,7 +13,6 @@ import {
   Lang,
   LocalOffice,
   ModelId,
-  NATIONALITY_ISO,
   NATIONALITY_ORDER,
   nationalityUiEdits,
   Nationality,
@@ -274,7 +273,6 @@ export function AskClient({ statusSlot }: AskClientProps) {
   const [authMode, setAuthMode] = useState<AuthMode>("login");
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [quota, setQuota] = useState<QuotaState | null>(null);
-  const [showAllExamples, setShowAllExamples] = useState(false);
   // Backend liveness state: Render cold starts can take ~30s, so a mount ping to
   // `/api/health` warms the API early and shows a calm notice while waking.
   const [apiStatus, setApiStatus] = useState<"checking" | "ready" | "waking">("checking");
@@ -947,9 +945,10 @@ export function AskClient({ statusSlot }: AskClientProps) {
     // The example's starter context becomes explicit `ui_edits` for the new thread.
     const edits: Record<string, unknown> = {};
     if (example.nationality && example.nationality !== "unknown") {
-      edits.nationality_iso = NATIONALITY_ISO[example.nationality] ?? null;
+      Object.assign(edits, nationalityUiEdits(example.nationality));
     }
     if (example.stage) edits.stage = example.stage;
+    if (example.permitType) edits.current_permit = example.permitType;
     setPendingUiEdits(edits);
     void runTurn(example.question, lang, null, edits);
   }
@@ -1590,17 +1589,15 @@ export function AskClient({ statusSlot }: AskClientProps) {
                   </p>
                 </div>
 
-                {/* Borderless starter rows: top 3 on phones with 1-tap toggle, all 6 on desktop */}
+                {/* Borderless starter rows: all 6 visible on mobile and desktop */}
                 <section aria-label={t.examplesLabel}>
                   <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
-                    {t.examples.map((ex, idx) => (
+                    {t.examples.map((ex) => (
                       <button
                         key={ex.question}
                         type="button"
                         onClick={() => handlePickExample(ex)}
-                        className={`group ${
-                          idx >= 3 && !showAllExamples ? "hidden sm:flex" : "flex"
-                        } items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-black/[0.04] dark:hover:bg-white/[0.06]`}
+                        className="group flex items-center gap-3 rounded-xl px-3 py-2 text-left transition-colors hover:bg-black/[0.04] sm:py-2.5 dark:hover:bg-white/[0.06]"
                       >
                         <ExampleIcon name={ex.icon} />
                         <span className="truncate text-sm text-[#1F1F1F]/80 transition-colors group-hover:text-[#1F1F1F] dark:text-zinc-300 dark:group-hover:text-zinc-50">
@@ -1615,27 +1612,6 @@ export function AskClient({ statusSlot }: AskClientProps) {
                       </button>
                     ))}
                   </div>
-                  {t.examples.length > 3 && (
-                    <div className="mt-1 flex justify-center sm:hidden">
-                      <button
-                        type="button"
-                        onClick={() => setShowAllExamples((v) => !v)}
-                        aria-expanded={showAllExamples}
-                        className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium text-[#5F6368] transition-colors hover:bg-black/[0.04] hover:text-[#1F1F1F] dark:text-zinc-400 dark:hover:bg-white/[0.06] dark:hover:text-zinc-100"
-                      >
-                        <span>
-                          {showAllExamples
-                            ? t.fewerExamples
-                            : t.moreExamples(t.examples.length - 3)}
-                        </span>
-                        <ChevronDownIcon
-                          className={`h-3.5 w-3.5 transition-transform duration-200 ${
-                            showAllExamples ? "rotate-180" : ""
-                          }`}
-                        />
-                      </button>
-                    </div>
-                  )}
                 </section>
 
                 {/* Trust strip: compact toggle on phones, full 5-chip strip on desktop */}

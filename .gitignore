@@ -1,5 +1,6 @@
 # Private notes between the maintainer and the coding assistant
 internal coms/
+.gstack/
 
 # Environment
 .env

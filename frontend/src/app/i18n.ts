@@ -226,6 +226,7 @@ export interface StarterExample {
   question: string;
   nationality?: Nationality;
   stage?: JourneyStage;
+  permitType?: PermitType;
 }
 
 export interface SidebarSections {
@@ -307,8 +308,6 @@ export interface Copy {
   loadingSlowNote: string;
   apiWakingNotice: string;
   apiReadyNotice: string;
-  moreExamples: (n: number) => string;
-  fewerExamples: string;
   briefFactCount: (n: number) => string;
   examplesLabel: string;
   examples: StarterExample[];
@@ -570,55 +569,60 @@ export const COPY: Record<Lang, Copy> = {
     apiWakingNotice:
       "Réveil du serveur Render en cours : la première réponse peut prendre environ 30 s.",
     apiReadyNotice: "Serveur prêt",
-    moreExamples: (n) => `Plus d’exemples (${n})`,
-    fewerExamples: "Moins d’exemples",
     briefFactCount: (n) => `${n} point${n > 1 ? "s" : ""} vérifié${n > 1 ? "s" : ""}`,
     examplesLabel: "Exemples pour démarrer",
     examples: [
       {
         category: "Travail & talent",
-        short: "Passer d’étudiant à salarié",
+        short: "Passer d’étudiant à salarié à Lyon",
         icon: "briefcase",
         question:
-          "J'ai une promesse d'embauche à Lyon : comment passer d'un titre étudiant au statut salarié ?",
+          "J’ai un titre étudiant et une promesse d’embauche à Lyon : quelles conditions et quel salaire minimum pour passer salarié ou Passeport Talent ?",
         stage: "job_offer",
+        permitType: "student",
       },
       {
-        category: "Vie privée et familiale",
-        short: "Carte vie privée et familiale",
-        icon: "family",
-        question:
-          "Quelles conditions pour la carte de séjour « vie privée et familiale » en tant que conjoint de Français ?",
-      },
-      {
-        category: "Naturalisation",
-        short: "Naturalisation par décret",
-        icon: "scale",
-        question: "Quelles conditions pour demander la naturalisation par décret ?",
-        stage: "settling",
-      },
-      {
-        category: "Résident longue durée",
-        short: "Carte de résident longue durée",
+        category: "Renouvellement",
+        short: "Renouveler un titre étudiant sur l’ANEF",
         icon: "residence",
-        question: "Quelles conditions pour la carte de résident longue durée-UE ?",
-        stage: "settling",
-      },
-      {
-        category: "Après le diplôme",
-        short: "Titre RECE après le diplôme",
-        icon: "graduation",
         question:
-          "Comment obtenir la carte recherche d'emploi ou création d'entreprise (RECE) après un master ?",
-        stage: "finishing",
+          "Quand et comment renouveler ma carte de séjour étudiant en ligne sur l’ANEF, quelles pièces fournir et quel est le coût ?",
+        stage: "renewing",
+        permitType: "student",
       },
       {
         category: "Accord bilatéral",
-        short: "Accord franco-algérien de 1968",
+        short: "Accord franco-algérien : travailler en étudiant",
         icon: "treaty",
         question:
-          "Ressortissant algérien : quelles règles de l'accord de 1968 s'appliquent à mon certificat de résidence ?",
+          "Ressortissant algérien avec un certificat de résidence étudiant : combien d’heures puis-je travailler et faut-il une autorisation provisoire de travail ?",
         nationality: "algerian",
+        stage: "working",
+        permitType: "student",
+      },
+      {
+        category: "Après le diplôme",
+        short: "Carte RECE après un master",
+        icon: "graduation",
+        question:
+          "Quelles sont les conditions, les pièces à fournir et la durée de la carte recherche d’emploi ou création d’entreprise (RECE) après un master ?",
+        stage: "finishing",
+        permitType: "student",
+      },
+      {
+        category: "Vie privée et familiale",
+        short: "Titre vie privée et familiale (conjoint)",
+        icon: "family",
+        question:
+          "Quelles conditions et quelles pièces pour obtenir une carte de séjour « vie privée et familiale » en tant que conjoint de Français ?",
+      },
+      {
+        category: "Naturalisation",
+        short: "Naturalisation par décret : conditions",
+        icon: "scale",
+        question:
+          "Quelles sont les conditions de résidence, de langue et de ressources pour demander la naturalisation française par décret ?",
+        stage: "settling",
       },
     ],
     kindLabels: {
@@ -1004,55 +1008,60 @@ export const COPY: Record<Lang, Copy> = {
     apiWakingNotice:
       "Waking up the Render server: the first response may take ~30s.",
     apiReadyNotice: "Server ready",
-    moreExamples: (n) => `More examples (${n})`,
-    fewerExamples: "Fewer examples",
     briefFactCount: (n) => `${n} verified fact${n === 1 ? "" : "s"}`,
     examplesLabel: "Try asking",
     examples: [
       {
         category: "Work & talent",
-        short: "Switch from student to salaried",
+        short: "Switch from student to salaried in Lyon",
         icon: "briefcase",
         question:
-          "I have a job offer in Lyon — how do I switch from a student permit to salaried status?",
+          "I hold a student permit with a job offer in Lyon: what conditions and salary thresholds apply to switch to salaried or Passeport Talent status?",
         stage: "job_offer",
+        permitType: "student",
       },
       {
-        category: "Private & family life",
-        short: "Private & family life permit",
-        icon: "family",
-        question:
-          "What are the conditions for a private and family life permit as the spouse of a French national?",
-      },
-      {
-        category: "Naturalisation",
-        short: "Naturalisation by decree",
-        icon: "scale",
-        question: "What are the conditions for naturalisation by decree?",
-        stage: "settling",
-      },
-      {
-        category: "Long-term residence",
-        short: "Long-term residence card",
+        category: "Renewal",
+        short: "Renew a student permit on ANEF",
         icon: "residence",
-        question: "What are the conditions for the EU long-term resident card?",
-        stage: "settling",
-      },
-      {
-        category: "After graduation",
-        short: "RECE job-search permit",
-        icon: "graduation",
         question:
-          "How do I get the job-search / business-creation (RECE) permit after a master's degree?",
-        stage: "finishing",
+          "When and how do I renew my student residence permit online on ANEF, what documents are required, and what are the fees?",
+        stage: "renewing",
+        permitType: "student",
       },
       {
         category: "Bilateral agreement",
-        short: "1968 Franco-Algerian agreement",
+        short: "1968 Algerian agreement: student work rules",
         icon: "treaty",
         question:
-          "As an Algerian national, which rules of the 1968 Agreement apply to my residence certificate?",
+          "As an Algerian national holding a student residence certificate, how many hours can I work and do I need a provisional work authorisation?",
         nationality: "algerian",
+        stage: "working",
+        permitType: "student",
+      },
+      {
+        category: "After graduation",
+        short: "RECE job-search permit after a Master’s",
+        icon: "graduation",
+        question:
+          "What are the eligibility criteria, required documents, and duration for the job-search or business-creation (RECE) permit after a Master’s degree?",
+        stage: "finishing",
+        permitType: "student",
+      },
+      {
+        category: "Private & family life",
+        short: "Private & family life permit (French spouse)",
+        icon: "family",
+        question:
+          "What conditions and documents are required for a private and family life residence permit as the spouse of a French national?",
+      },
+      {
+        category: "Naturalisation",
+        short: "French naturalisation by decree",
+        icon: "scale",
+        question:
+          "What are the residence, language, and income requirements to apply for French naturalisation by decree?",
+        stage: "settling",
       },
     ],
     kindLabels: {

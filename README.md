@@ -1,111 +1,82 @@
 # PermiPath
 
-Bilingual (FR/EN) question-answering service about French immigration for foreign nationals and
-their families — residence permits and visas, work authorisations, family and private-life
-permits, Passeport Talent, long-term residence, naturalisation, the DZ/TN/MA bilateral regimes
-and EU/EEA/Swiss free movement. Every answer is generated only from official sources (Légifrance,
-Service-Public.gouv.fr) and cites them at article level. The service provides general
-information, not legal advice.
+Bilingual (FR/EN) RAG and agent web application for French immigration law. PermiPath answers questions on residence permits, visas, work authorisations, family and private-life permits, Passeport Talent, long-term residence, naturalisation, bilateral regimes (Algeria 1968, Tunisia 1988, Morocco 1987), and EU/EEA/Swiss free movement.
+
+Every legal claim is grounded in official French texts (Légifrance, Service-Public.gouv.fr, bilateral treaties, and Conseil d'État / Cour de cassation decisions), verified against a deterministic citation and figure checker, and cited at article level with in-force and last-checked dates. The application provides general legal information, not legal advice.
 
 ## Why it exists
 
-Official answers about French residence permits are scattered across CESEDA articles, treaty
-texts, service-public fact sheets and prefecture pages, in French, and are hard to navigate for
-non-French speakers. PermiPath answers a question in FR or EN from a retrieval index of those
-official sources only, states which legal text governs (e.g. the 1968 Franco-Algerian agreement
-for Algerian nationals), and abstains when no official source exists instead of guessing. Two
-surfaces share one engine:
+French immigration rules are split across the CESEDA, bilateral agreements that override parts or all of the CESEDA, Service-Public fact sheets, and prefecture-specific procedures, mostly in French. Generic LLMs routinely apply general CESEDA rules to Algerian, Tunisian, or Moroccan nationals, cite outdated fees or salary thresholds, or invent procedures when texts are silent.
 
-- **`/` — conversational advisor** (`POST /ask`): LangGraph agent with Jev (TypeSafe) routing,
-  hybrid retrieval (full-text + vector, RRF fusion), regime precedence, a sourced rules table,
-  deterministic tools, citation checking and a faithfulness judge in the eval loop.
-- **`/check` — structured Hiring Pre-Check (B2B)** (`POST /eligibility/check`, brand API keys):
-  nationality, salary, job, employer and diploma-level offer in; a compliance brief with 4
-  deterministic check cards, article-level `[n]` citations and a client-side PDF export out.
+PermiPath indexes official sources only, enforces data-driven treaty precedence from `sources/regimes.yaml`, runs deterministic public-API lookups for salary thresholds and competent prefectures, and abstains whenever no official text supports a claim.
+
+One backend engine serves two surfaces:
+
+- **`/` (Conversational advisor, `POST /ask` and SSE `POST /ask/stream`):** LangGraph multi-turn agent with calibrated System One triage (TypeSafe Jev), separate user profile vs comparative discourse focus, hybrid retrieval (PostgreSQL FTS + `pgvector` with RRF), structured `LegalBrief` facts, deterministic tools, citation verification, and client-side PDF brief export.
+- **`/check` (B2B Hiring Pre-Check, `POST /eligibility/check`):** Structured compliance brief from nationality, salary, role, employer SIREN, and diploma level, returning deterministic check cards, article-level citations, and PDF export behind brand-scoped API keys.
 
 ## Architecture
 
+```text
+Frontend (Next.js 16, App Router, TS, Tailwind)  --server-side proxies-->  Backend (FastAPI, Python 3.12, uv)
+  /, /check, /metrics, /api/*                                                app/        /ask, /ask/stream, /eligibility/check,
+  @supabase/ssr cookies, SSE client, PDF export                                          /feedback, /locations, /models, /usage,
+                                                                                         /changelog, /health
+                                                                             rag/        LangGraph StateGraph: route -> extract ->
+                                                                                         clarify/eligibility -> retrieve -> answer ->
+                                                                                         check_citations -> respond/abstain;
+                                                                                         Jev router, two-slot TurnPlan, precedence,
+                                                                                         RRF fusion, two-tier entailment, rules tool
+                                                                             ingestion/  manifest-driven CLI (Légifrance PISTE,
+                                                                                         Service-Public XML, treaties, case law)
+                                                                             guardrails/ scope, nationality, injection, PII, texts
+                                                                             tools/      zero-auth DINUM/URSSAF APIs (quarantined)
+                                                                             db/         SQLAlchemy models + Alembic (0001..0014)
+
+Supabase Postgres + pgvector (EU)  <------------- direct SQL (RLS enabled, Data API disabled)
+Supabase Auth                      <------------- JWKS JWT verification (backend) + @supabase/ssr (frontend)
 ```
-frontend (Next.js 16, App Router, TS, Tailwind)  ──server-side proxies──▶  backend (FastAPI, Python 3.12, uv)
-   / , /check , /metrics , /api/*                                              app/  routes: /ask, /eligibility/check,
-   @supabase/ssr session cookies                                              /feedback, /locations, /models, /usage,
-                                                                               /changelog, /health
-                                                                           rag/  LangGraph StateGraph: route → clarify →
-                                                                                 eligibility → retrieve → answer →
-                                                                                 check_citations; Jev router, precedence,
-                                                                                 fusion, rules tool, local-office tool
-                                                                           ingestion/  manifest-driven loaders
-                                                                                 (service-public, Légifrance PISTE,
-                                                                                 treaties, case law), chunker, embed
-                                                                           guardrails/ scope, nationality, injection,
-                                                                                 pii, fixed texts
-                                                                           tools/  zero-auth DINUM/URSSAF lookups
-                                                                           db/   SQLAlchemy models + Alembic migrations
-Supabase Postgres + pgvector (EU) ◀────────────── direct SQL (RLS on, Data API off)
-Supabase Auth ◀── JWKS JWT verification on the backend; @supabase/ssr on the frontend
-```
 
-- **Grounding:** every legal claim comes from a retrieved chunk, a sourced `rules` table row, or
-  a quarantined tool fact. Low confidence or missing sources → abstain, never fabricate.
-- **Regimes:** precedence is data-driven from `sources/regimes.yaml` (DZ complete exclusivity;
-  TN/MA partial; EU free movement), never hardcoded.
-- **Data hygiene:** no raw IPs (daily-salted HMAC counters); `query_logs` keep prompts,
-  retrieval diagnostics and thumbs feedback on a 30-day rolling retention; analytics are
-  aggregate-only; eval sets are anonymized questions only. Secrets live only in `.env`.
-- **Observability:** Langfuse tracing (`TRACING_MODE=off|full|metadata`; production exports
-  metadata only), public `GET /usage` and the `/metrics` page.
-- **Deployment:** backend Docker image on Render Frankfurt (`render.yaml`), frontend on Vercel,
-  database on Supabase EU, nightly source refresh in `.github/workflows/nightly.yml`.
+### Design invariants
 
-## Key capabilities
+- **Strict grounding:** Every legal rule, eligibility threshold, fee, deadline, and citation comes from a retrieved chunk, a sourced row in `sources/rules.yaml` (89 verified rules), or a quarantined tool payload. Uncovered questions end in `abstain` or a calm scope note rather than fabrication.
+- **Data-driven bilateral precedence:** Regime priority is configured in [sources/regimes.yaml](sources/regimes.yaml), not hardcoded. Algeria (1968 agreement) has complete exclusivity over CESEDA for residence rights; Tunisia (1988) and Morocco (1987) override CESEDA on covered provisions; EU/EEA/Swiss nationals follow free-movement rules.
+- **Two-slot multi-turn state:** User identity (`CaseProfile`) stays distinct from comparative discourse focus (`TopicFrame`), so asking "What about Moroccans?" after setting an Algerian profile updates retrieval and the per-turn badge without mutating the user's dossier, and "What about me?" snaps back cleanly.
+- **Read-only deterministic tools:** Zero-auth public APIs compute live SMIC/salary thresholds (URSSAF Publicodes), occupation shortage status (Arrêté du 21 mai 2025), employer SIREN records (API Recherche d'Entreprises), and the competent prefecture (API Géo + Annuaire DILA). All external text is quarantined and URL-sanitised.
+- **Privacy and safety:** Raw IPs are never stored (daily-salted HMAC counters for anonymous quotas); `query_logs` keep prompts, diagnostics, and thumbs feedback on a 30-day rolling auto-purge; urgent litigation topics (asylum, OQTF, refusals, detention, expired permits) trigger a handoff to a lawyer or legal-aid association.
 
-- FR/EN answers with article-level citations, in-force dates and last-checked dates; "not legal
-  advice" notice on every answer; handoff to a lawyer/legal aid for asylum, refusals, OQTF,
-  expired permits and urgent litigation.
-- Hybrid retrieval with metadata filters (nationality scope, in force on date, prefecture),
-  per-source diversity caps and governing-source-first ordering; lexical-only fallback when the
-  embedding provider is down; optional DeepSeek fallback answerer (D-033).
-- Deterministic tools over zero-auth public APIs: salary thresholds (URSSAF Publicodes), job
-  tension list (Arrêté 21 mai 2025), employer lookup (API Recherche d'Entreprises), local
-  prefecture office (API Géo + Annuaire).
-- Two-tier daily question limit (anonymous vs Supabase-auth account) and a monthly spend cap,
-  both in Postgres; brand-scoped API keys and rate limits for B2B (D-030).
-- Published evaluation: golden sets (`evals/golden/`, v3 = 56 verified items), retrieval and
-  end-to-end agent metrics, faithfulness judge, exported to the public `/metrics` page.
+## Published metrics and engineering footprint
 
-Current published numbers (golden_v3, 56 verified items, 1,511-chunk index, 55 verified rules —
-see `/metrics`, `frontend/src/app/metrics/data.json`, `evals/results/current/`):
+Published evaluation numbers from `golden_v3` (56 verified items, 1,511-chunk production index run; full breakdown on `/metrics`, [frontend/src/app/metrics/data.json](frontend/src/app/metrics/data.json), and `evals/results/current/`):
 
-| Metric | Production value |
-|--------|------------------|
+| Metric | Value |
+| --- | --- |
 | Source recall@5 / @10 (hybrid + precedence) | 0.837 / 0.884 |
 | MRR / right-source-wins | 0.799 / 0.929 |
 | Retrieval latency p50 / p95 | 264 ms / 519 ms |
-| Agent behaviour accuracy (deepseek-flash + Jev triage) | 1.000 |
-| Faithfulness (judge: Mistral Large 4) | 0.891 |
+| Agent behaviour accuracy (`deepseek-flash` + Jev triage) | 1.000 |
 | Expected source cited | 1.000 |
+| Faithfulness (judge: Mistral Large 4) | 0.891 |
+| Verified rules table (`sources/rules.yaml`) | 89 rules |
+| Automated tests (`pytest` + Node test runner) | 1,478 backend + 21 frontend |
+| Static typing (`mypy` strict) | 182 backend modules, 0 errors |
 
 ## Quickstart
 
-Prerequisites: Docker with Compose, `uv`, Node.js 24+.
+Prerequisites: Docker with Compose, `uv`, and Node.js 24+.
 
 ```bash
-cp .env.example .env        # fill in the keys you have; .env.example documents every variable
-docker compose up --build   # from the repo root: Postgres+pgvector, backend on :8000, frontend on :3000
+cp .env.example .env        # fill in required keys; every variable is documented in .env.example
+docker compose up --build   # Postgres + pgvector, FastAPI backend (:8000), Next.js frontend (:3000)
 ```
 
-| URL | What |
-|-----|------|
-| http://localhost:3000 | Frontend: `/` advisor, `/check` pre-check, `/metrics` |
-| http://localhost:8000/health | API health |
-| http://localhost:8000/docs | OpenAPI |
+| Local URL | Service |
+| --- | --- |
+| http://localhost:3000 | Frontend (`/` advisor, `/check` pre-check, `/metrics`) |
+| http://localhost:8000/health | Backend health check |
+| http://localhost:8000/docs | OpenAPI specification |
 
-Required environment variables for the running stack: `DATABASE_URL` (the compose stack sets it),
-`MISTRAL_API_KEY` (answers + embeddings; the backend refuses to start with `WARM_START=true`
-without it). For ingestion also `PISTE_CLIENT_ID` / `PISTE_CLIENT_SECRET` (Légifrance sandbox by
-default, `PISTE_ENV=prod` for production). Production additionally needs `SUPABASE_URL`,
-`CORS_ORIGINS`, `BRAND_API_KEYS`, `INTERNAL_PROXY_SECRET`, `IP_HASH_SECRET` — all listed with
-comments in `.env.example`.
+Required environment variables for a running stack: `DATABASE_URL` (set by Compose), `MISTRAL_API_KEY` (embeddings and fallback answerer), and `DEEPSEEK_API_KEY` (default answerer/extractor). Ingestion additionally requires `PISTE_CLIENT_ID` and `PISTE_CLIENT_SECRET` (Légifrance sandbox by default, `PISTE_ENV=prod` for production). Production deployments also configure `SUPABASE_URL`, `TYPESAFE_API_KEY`, `CORS_ORIGINS`, `BRAND_API_KEYS`, `INTERNAL_PROXY_SECRET`, and `IP_HASH_SECRET` (all documented in [.env.example](.env.example)).
 
 ### Backend checks
 
@@ -113,80 +84,66 @@ comments in `.env.example`.
 cd backend
 uv sync
 uv run ruff check . ../evals && uv run ruff format --check . ../evals
-uv run mypy                      # strict
-uv run pytest                    # tests marked `db` skip without TEST_DATABASE_URL
+uv run mypy
+uv run pytest                    # db-marked tests skip unless TEST_DATABASE_URL is set
 TEST_DATABASE_URL=postgresql://permipath:permipath@localhost:5432/permipath_test uv run pytest
 ```
-
-### Ingestion and embedding
-
-```bash
-docker compose up -d db          # local Postgres + pgvector
-cd backend
-uv run alembic upgrade head
-uv run python -m ingestion run --all --dry-run   # load + chunk, no database write
-uv run python -m ingestion run --all             # sync chunks/versions/changelog + rules table
-uv run python -m ingestion embed                 # fill missing embeddings (mistral-embed)
-uv run python -m ingestion.legifrance.check --article L422-1 --date 2026-11-26   # PISTE live check
-```
-
-Sources are selected in `sources/manifest.yaml`; legal texts are fetched in force on a date via
-the Légifrance (PISTE) API. Exit codes: `0` ok, `1` source/provider failure, `2` config error.
-
-### Evaluation
-
-```bash
-# from the repo root, with the backend environment
-uv run --project backend python -m evals.validate                 # schema + consistency (runs in CI)
-uv run --project backend python -m evals.agent --set golden_v3 --judge   # end-to-end agent eval
-uv run --project backend python -m evals.run_evals --set golden_v3 --pipeline hybrid-precedence
-uv run --project backend python -m evals.export_metrics           # refresh /metrics data.json
-uv run --project backend python -m evals.compare reports/A.json reports/B.json --append docs/eval-results.md
-```
-
-Reports are written to git-ignored `reports/`; milestone runs are archived in
-`evals/results/current/` (the files `evals.export_metrics` reads). Metric definitions and the
-comparison history: D-014 in `docs/decisions.md`, `docs/eval-results.md`.
 
 ### Frontend checks
 
 ```bash
 cd frontend
 npm ci
-npm run lint && npm run typecheck && npm run build
+npm test && npm run lint && npm run typecheck && npm run build
 npm run dev
 ```
 
+### Ingestion and embedding
+
+```bash
+docker compose up -d db
+cd backend
+uv run alembic upgrade head
+uv run python -m ingestion run --all --dry-run   # load and chunk without writing to Postgres
+uv run python -m ingestion run --all             # sync chunks, versions, changelog, and rules
+uv run python -m ingestion embed                 # compute missing mistral-embed vectors
+uv run python -m ingestion.legifrance.check --article L422-1 --date 2026-11-26
+```
+
+Sources are declared in [sources/manifest.yaml](sources/manifest.yaml). Legal texts are fetched as in force on a given date through the Légifrance PISTE API. CLI exit codes: `0` success, `1` source or provider error, `2` configuration error.
+
+### Evaluation
+
+```bash
+# run from the repository root
+uv run --project backend python -m evals.validate
+uv run --project backend python -m evals.run_evals --set golden_v3 --pipeline hybrid-precedence
+uv run --project backend python -m evals.agent --set golden_v3 --judge
+uv run --project backend python -m evals.export_metrics
+uv run --project backend python -m evals.compare reports/A.json reports/B.json --append docs/eval-results.md
+```
+
+Generated reports write to git-ignored `reports/`; milestone snapshots live in `evals/results/current/`. Metric definitions and run history are recorded in [docs/decisions.md](docs/decisions.md) and [docs/eval-results.md](docs/eval-results.md).
+
 ## Project structure
 
-```
-├── AGENTS.md                  project rules (scope, grounding, privacy, sources, stack, commands)
+```text
+├── AGENTS.md                  engineering rules (scope, grounding, privacy, sources, commands)
+├── LICENSE                    MIT License (source code)
 ├── README.md
-├── .env.example               every environment variable, documented; secrets only in .env
-├── compose.yaml               root entry point: docker compose up (includes infra/docker-compose.yml)
-├── render.yaml                Render Blueprint for the backend (Frankfurt, Docker)
-├── backend/                   uv project (non-packaged): pytest in backend/tests/
-│   ├── app/                   FastAPI routes, config, limits, brands, Supabase Auth, tracing, usage
-│   ├── rag/                   LangGraph agent, retrieval/fusion/precedence, Jev router, prompts
-│   ├── ingestion/             source loaders, chunker, embedder, drift check, CLI (python -m ingestion)
-│   ├── guardrails/            scope, nationality, injection, PII, fixed refusal/handoff texts
-│   ├── tools/                 deterministic zero-auth tools (salary, tension, employer, runtime)
-│   ├── db/                    SQLAlchemy models + Alembic migrations (schema owner)
-│   └── tests/                 pytest suite + recorded API fixtures
-├── frontend/                  Next.js 16 (App Router, TS, Tailwind): /, /check, /metrics, /api proxies
-├── evals/                     golden sets (evals/golden/), runners (agent, run_evals, judge, ...),
-│                              archived milestone reports (evals/results/current/)
+├── .env.example               all environment variables documented (no secrets)
+├── compose.yaml               root Docker Compose entry point (includes infra/docker-compose.yml)
+├── render.yaml                Render Blueprint for the backend service (Frankfurt, Docker)
+├── backend/                   FastAPI + LangGraph service (uv project, pytest suite in backend/tests/)
+├── frontend/                  Next.js 16 (App Router, TypeScript, Tailwind): /, /check, /metrics, /api/*
+├── evals/                     golden sets (v1..v3), retrieval and agent eval runners, milestone snapshots
 ├── sources/                   manifest.yaml, regimes.yaml, treaty consolidations, rules.yaml, tension CSV
-├── docs/                      architecture.md, decisions.md (D-001..D-044), eval-results.md, analytics.md
+├── docs/                      architecture.md, decisions.md, eval-results.md, analytics.md
 ├── infra/                     Dockerfiles, docker-compose.yml, db-init.sql
-└── .github/workflows/         ci.yml (ruff + mypy + pytest + evals.validate; frontend lint/typecheck/build),
-                               nightly.yml (03:00 UTC source refresh + smoke eval), keepalive.yml
+└── .github/workflows/         ci.yml (lint, strict mypy, pgvector pytest, frontend build), nightly.yml, keepalive.yml
 ```
 
-## Data sources and licences
+## Licences and data attribution
 
-Content from Service-Public.gouv.fr and Légifrance is reused under Licence Ouverte 2.0 (credit:
-Service-Public.gouv.fr / DILA; Légifrance / DILA), with source URL, file name and update date in
-each chunk. The eval baseline dataset "Fiches pratiques Service-Public.fr vectorisées" (DINUM,
-Hugging Face `AgentPublic/service-public`, Licence Ouverte / Etalab 2.0) is used only as an
-evaluation baseline, never indexed by the application.
+- **Source code:** Licensed under the [MIT License](LICENSE).
+- **Official data:** Content from Service-Public.gouv.fr and Légifrance is reused under Licence Ouverte 2.0 (credit: Service-Public.gouv.fr / DILA; Légifrance / DILA), with source URL, document reference, and update date stored per chunk. The DINUM dataset "Fiches pratiques Service-Public.fr vectorisées" (Hugging Face `AgentPublic/service-public`, Licence Ouverte / Etalab 2.0) is used strictly as an evaluation baseline and is never indexed by the application.
