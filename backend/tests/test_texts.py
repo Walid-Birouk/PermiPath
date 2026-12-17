@@ -82,3 +82,27 @@ def test_every_scope_reason_renders_a_human_label_not_a_raw_slug(
         rendered = texts.response(kind, lang, reason)
         assert not SNAKE_CASE.search(rendered), (kind, lang, reason, rendered)
         assert "jev_" not in rendered, (kind, lang, reason, rendered)
+
+
+@pytest.mark.parametrize(
+    ("question", "expected_lang", "expected_conf"),
+    [
+        (
+            "Does a Diplôme d'ingénieur accredited by the CTI count as grade de master "
+            "for Talent - salarié qualifié eligibility?",
+            "en",
+            True,
+        ),
+        ("Can I travel outside Schengen with a récépissé while waiting?", "en", True),
+        ("Am I exempt from opposabilité de l'emploi with a master's degree?", "en", True),
+        ("Je suis algérien et je veux renouveler ma carte étudiant", "fr", True),
+        ("je renouvle, comment?", "fr", True),
+        ("récépissé renouvellement", "fr", True),
+        ("VLS-TS", "fr", False),
+        ("¿Puedo trabajar con un visado de estudiante?", "fr", False),
+    ],
+)
+def test_detect_lang_with_confidence_handles_mixed_english_and_french_legal_terms(
+    question: str, expected_lang: texts.Lang, expected_conf: bool
+) -> None:
+    assert texts.detect_lang_with_confidence(question, "fr") == (expected_lang, expected_conf)

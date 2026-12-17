@@ -10,16 +10,21 @@ import yaml
 Lang = Literal["fr", "en"]
 TEXTS_PATH = Path(__file__).with_name("texts.yaml")
 
-_FRENCH = re.compile(
-    r"[àâçéèêëîïôûùüÿœ]|\b(je|j'|mon|ma|mes|le|la|les|un|une|des|du|est|suis|peut|quel|quelle|"
-    r"quels|quelles|comment|combien|quand|pour|avec|dans|après|titre|séjour|carte|étudiant|"
-    r"étudiante|travailler|travail|renouveler|renouvellement|algérien|algérienne)\b",
+_FRENCH_WORDS = re.compile(
+    r"\b(je|j'|tu|il|elle|nous|vous|mon|ma|mes|votre|notre|le|la|les|un|une|des|du|au|aux|"
+    r"est|suis|sont|peut|peux|puis|dois|faut|quel|quelle|quels|quelles|comment|combien|quand|"
+    r"pourquoi|pour|avec|sans|dans|chez|après|avant|pendant|titre|séjour|carte|étudiant|"
+    r"étudiante|travailler|travail|renouveler|renouvellement|algérien|algérienne|marocain|"
+    r"marocaine|tunisien|tunisienne)\b",
     re.IGNORECASE,
 )
-_ENGLISH = re.compile(
-    r"\b(i|my|the|a|an|is|am|are|can|could|which|what|how|when|where|why|if|for|with|after|"
-    r"permit|residence|card|do|does|student|work|working|hours|renew|renewal|documents|"
-    r"algerian|study|studying)\b",
+_FRENCH_DIACRITIC_WORD = re.compile(r"\b\w*[àâçéèêëîïôûùüÿœ]\w*\b", re.IGNORECASE)
+_ENGLISH_WORDS = re.compile(
+    r"\b(i|my|your|the|a|an|is|am|are|was|were|be|been|do|does|did|can|could|may|might|must|"
+    r"should|would|will|have|has|had|which|what|how|when|where|why|who|if|for|with|without|"
+    r"after|before|during|by|as|from|about|into|need|want|apply|eligible|eligibility|count|"
+    r"require|required|allowed|valid|expired|permit|residence|card|student|work|working|hours|"
+    r"renew|renewal|documents|algerian|moroccan|tunisian|study|studying)\b",
     re.IGNORECASE,
 )
 _OTHER_SCRIPT_OR_DIACRITIC = re.compile(
@@ -32,12 +37,21 @@ _OTHER_SCRIPT_OR_DIACRITIC = re.compile(
 def detect_lang_with_confidence(question: str, default: Lang = "fr") -> tuple[Lang, bool]:
     """Detect French or English from prompt markers.
 
-    Returns `(lang, detected)`. When no clear FR/EN signal is found (for example another language
-    or a bare acronym), returns `(default, False)`.
+    Grammar/domain words carry weight 2, while French diacritic-only tokens carry weight 1
+    (once per word, not per character) so English questions quoting accented French legal
+    terms (e.g. *Diplôme d'ingénieur*, *salarié qualifié*, *récépissé*) still resolve as EN.
+    When no clear FR/EN signal is found (another language or a bare acronym), returns
+    `(default, False)`.
     """
     if _OTHER_SCRIPT_OR_DIACRITIC.search(question):
         return default, False
-    french, english = len(_FRENCH.findall(question)), len(_ENGLISH.findall(question))
+    fr_word_matches = list(_FRENCH_WORDS.finditer(question))
+    fr_spans = {(m.start(), m.end()) for m in fr_word_matches}
+    fr_diacritic_extra = sum(
+        1 for m in _FRENCH_DIACRITIC_WORD.finditer(question) if (m.start(), m.end()) not in fr_spans
+    )
+    french = 2 * len(fr_word_matches) + fr_diacritic_extra
+    english = 2 * len(_ENGLISH_WORDS.findall(question))
     if french == 0 and english == 0:
         return default, False
     if english > french:

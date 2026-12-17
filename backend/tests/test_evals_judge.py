@@ -841,3 +841,88 @@ def test_agent_cli_records_reasoning_effort_none_by_default(
     assert constructed == [{"model": ANSWER_MODEL, "reasoning_effort": None}]
     report = json.loads(out.read_text(encoding="utf-8"))
     assert report["agent"]["answer_reasoning_effort"] is None
+
+
+def test_agent_cli_deepseek_keeps_hybrid_embedder_unless_lexical_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import app.ask as ask_mod
+    import app.config as config_mod
+    import evals.agent as agent_mod
+    import rag.answer as answer_mod
+
+    golden_path = tmp_path / "golden-mini.yaml"
+    golden_path.write_text(
+        "version: 1\n"
+        "items:\n"
+        "  - id: g001\n"
+        "    question: Question fictive de test pour le CLI ?\n"
+        "    lang: fr\n"
+        "    expected_behaviour: refuse\n"
+        "    verified_by: test\n"
+        "    verified_at: 2026-01-01\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(agent_mod, "set_path", lambda name: golden_path)
+
+    class FakeSecret:
+        def get_secret_value(self) -> str:
+            return "key"
+
+    monkeypatch.setattr(
+        config_mod,
+        "get_settings",
+        lambda: SimpleNamespace(
+            deepseek_api_key=FakeSecret(),
+            regime_pack_enabled=True,
+            two_tier_entailment_enabled=True,
+            entailment_fast_provider="jev",
+        ),
+    )
+
+    class FakeDeepSeekAnswerer:
+        temperature = 0.0
+
+        def __init__(self, api_key: str, model: str = "deepseek-flash") -> None:
+            self.model = model
+
+    monkeypatch.setattr(answer_mod, "DeepSeekAnswerer", FakeDeepSeekAnswerer)
+
+    seen_embedders: list[Any] = []
+
+    def fake_agent(*args: Any, **kwargs: Any) -> Any:
+        seen_embedders.append(kwargs.get("embedder"))
+        assert "extractor" not in kwargs
+
+        def run(request: dict[str, Any]) -> dict[str, Any]:
+            return {
+                "response": {
+                    "kind": "refuse",
+                    "sources": [],
+                    "sentences": [],
+                    "follow_ups": [],
+                    "missing_context": [],
+                }
+            }
+
+        return run
+
+    monkeypatch.setattr(ask_mod, "make_agent", fake_agent)
+
+    out_hybrid = tmp_path / "hybrid.json"
+    assert main(["--set", "mini", "--provider", "deepseek", "--out", str(out_hybrid)]) == 0
+    assert seen_embedders[-1] is ask_mod._UNSET
+    hybrid_report = json.loads(out_hybrid.read_text(encoding="utf-8"))
+    assert hybrid_report["agent"]["lexical_only"] is False
+    assert hybrid_report["agent"]["regime_pack_enabled"] is True
+    assert hybrid_report["agent"]["two_tier_entailment_enabled"] is True
+    assert hybrid_report["agent"]["entailment_fast_provider"] == "jev"
+
+    out_lex = tmp_path / "lex.json"
+    assert (
+        main(["--set", "mini", "--provider", "deepseek", "--lexical-only", "--out", str(out_lex)])
+        == 0
+    )
+    assert isinstance(seen_embedders[-1], agent_mod._LexicalOnlyEmbedder)
+    lex_report = json.loads(out_lex.read_text(encoding="utf-8"))
+    assert lex_report["agent"]["lexical_only"] is True

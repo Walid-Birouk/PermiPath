@@ -92,9 +92,24 @@ class HybridEvalRetriever:
 
     def describe(self) -> dict[str, Any]:
         r = self.retriever
+        corpus_info: dict[str, Any] = {}
+        engine = getattr(r, "engine", None)
+        if engine is not None:
+            with Session(engine) as session:
+                rows = session.execute(
+                    select(Chunk.source_type, func.count())
+                    .where(Chunk.embedding.is_not(None))
+                    .group_by(Chunk.source_type)
+                ).all()
+            per_type = Counter({source_type: count for source_type, count in rows})
+            corpus_info = {
+                "chunks": sum(per_type.values()),
+                "chunks_by_source_type": dict(sorted(per_type.items())),
+            }
         return {
             "name": self.name,
             "embedding_model": r.embedder.model,
+            **corpus_info,
             "fusion": {"method": "rrf", "k": r.k, "weights": r.weights},
             "candidates_per_ranking": r.candidates,
             "lexical_config": "french",

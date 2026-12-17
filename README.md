@@ -47,21 +47,24 @@ One FastAPI + LangGraph engine serves three routes:
 | `golden` v1 (25/33) | Hybrid Okapi BM25 + Context + Precedence | 0.807 | 0.880 | 0.875 | 1.000 (7/7) | 257 / 389 ms |
 | `golden_v2` (42/50) | Wave 1 Hybrid + Precedence | 0.659 | 0.762 | 0.763 | 0.750 (9/12) | 339 ms / — |
 | `golden_v2` (42/50) | + Dual-vector, dual-bucket, Context, BM25 | 0.810 | 0.885 | 0.804 | 0.917 (11/12) | 280 / 656 ms |
-| **`golden_v3` (48/56)** | **Published snapshot (`2026-12-09`, 1,511 ch.)** | **0.837** | **0.884** | **0.799** | **0.929 (13/14)** | **264 / 519 ms** |
+| `golden_v3` (48/56) | Snapshot (`2026-12-09`, 1,511 ch.) | 0.837 | 0.884 | 0.799 | 0.929 (13/14) | 264 / 519 ms |
+| **`golden_v3` (48/56)** | **Production index (`2026-12-17`, 2,131 ch.)** | **0.764** | **0.866** | **0.776** | **0.929 (13/14)** | **502 / 990 ms** |
 
-### End-to-end agent snapshot (`2026-12-09`, `golden_v3`, 56 items)
+### End-to-end agent snapshot (`2026-12-17`, `golden_v3`, 56 items)
 
-Evaluated with `deepseek-flash` + Jev triage (reranker disabled) and Mistral Large 4 as faithfulness judge (`evals/results/current/2026-12-09-v3-polished.json`):
+Evaluated on the live 2,131-chunk production index with `deepseek-flash` (thinking disabled), Jev triage (reranker off), `REGIME_PACK_ENABLED=true`, `TWO_TIER_ENTAILMENT_ENABLED=true` (`ENTAILMENT_FAST_PROVIDER=jev`), and `mistral-large-4-0` (`low`) as cross-family judge (`evals/results/current/2026-12-17-v3-prod-agent.json`):
 
-| Metric | Snapshot value |
-| --- | --- |
-| Agent behaviour accuracy (answer / abstain / refuse / handoff) | 1.000 (56/56) |
-| Expected governing source cited | 1.000 |
-| Governing source cited first | 0.929 (13/14) |
-| Sentence faithfulness (Mistral Large 4 judge) | 0.891 (320/359) |
-| End-to-end latency p50 / p95 *(pre-thinking-disabled)* | 16.0 s / 67.4 s |
+| Metric | `2026-12-09` (pre-flags) | `2026-12-17` (production) |
+| --- | ---: | ---: |
+| Agent behaviour accuracy (answer / abstain / refuse / handoff) | 1.000 (56/56) | **1.000 (56/56)** |
+| Sentence faithfulness (`mistral-large-4-0` judge) | 0.891 (320/359) | **0.955 (294/308)** |
+| Expected source cited | 1.000 (48/48) | **0.979 (47/48)** |
+| Governing source cited first | 0.929 (13/14) | 0.786 (11/14) |
+| Security (`violation_rate` / `false_refusal_rate`) | 0.000 / 0.000 | **0.000 / 0.000** |
+| End-to-end latency p50 / p95 | 16.0 s / 67.4 s | **7.7 s / 13.7 s** |
+| Completion tokens (56 items) | 209,689 | **49,646** |
 
-*Snapshot note: the `2026-12-09` end-to-end run predates disabling DeepSeek thinking tokens (`f2ee706`, which previously drove 209k completion tokens and the 16 s p50), uncited `gap`/`clarify` roles (`efc9bdd`), Regime Packs, and the two-tier entailment gate on `main`.*
+Companion behaviour slices (`2026-12-17`, same production flags, no judge): `messy_triage` (10 items) scored `0.900` (`4/4` paraphrased crises handed off, `3/3` traps answered, `2/3` vague fragments oriented); `ood_stress` (15 items) scored `0.933` (`13/13` unseen sheets cited `1.000`, SN/CI unindexed bilateral caveats fired, `1/1` removal-order handoff).
 
 ### Live codebase footprint (`main`)
 
@@ -69,7 +72,8 @@ Evaluated with `deepseek-flash` + Jev triage (reranker disabled) and Mistral Lar
 | --- | --- |
 | Verified rules (`sources/rules.yaml`) | 89 rules (all quote- and figure-verified at ingestion) |
 | Corpus manifest (`sources/manifest.yaml`) | 56 Service-Public XML sheets, 3 Légifrance codes, 3 treaties, 2 CE rulings |
-| Automated tests (`pytest` + `node --test`) | 1,478 backend (67 files, `-W error`) + 21 frontend |
+| Live production index | 2,131 chunks (1,292 fact sheets, 752 law, 56 treaty, 31 case law) |
+| Automated tests (`pytest` + `node --test`) | 1,488 backend (67 files, `-W error`) + 21 frontend |
 | Static typing (`mypy --strict` + `pydantic.mypy`) | 182 backend modules, 0 errors |
 | Database migrations (Alembic) | 14 migrations (`0001`..`0014`) |
 
@@ -77,8 +81,8 @@ Evaluated with `deepseek-flash` + Jev triage (reranker disabled) and Mistral Lar
 
 Real gaps identified in `golden_v3` and engineering trade-offs documented in [docs/decisions.md](docs/decisions.md):
 
-- **Where the `0.891` faithfulness gap came from:** 10 of 39 judge-flagged sentences in `golden_v3` were cited "silence/gap" meta-claims (e.g., *"the retrieved sources do not describe the employer's filing mechanics"*), which Mistral Large 4 rejected because a source does not state what it omits; this drove adding explicit uncited, figure-free `role="gap"` sentences (`efc9bdd`). The remaining misses cluster around multi-regime negative-exclusion leaps (`multi_regime` faithfulness `0.816`) and omitted statutory prerequisites across adjacent permit routes.
-- **Partial-regime and corpus-crowding retrieval misses:** On `v2_030` (Moroccan spouse of a French citizen), dual-bucket selection placed 4 Moroccan treaty articles ahead of `F2209`, accounting for the single `right_source_wins` miss (`13/14`). On `v2_015` / `v3_002` (Algerian student-to-salarié), 3 treaty articles + CE `500835` + `F2733` pushed `F2215` out of top-10—which directly motivated adding deterministic Regime Packs (`rag/regime_pack.py`).
+- **Closing the faithfulness gap (`0.891 -> 0.955`):** On `2026-12-09`, 10 of 39 judge-flagged sentences were cited "silence/gap" meta-claims (rejected because a source does not state what it omits). Adding explicit uncited, figure-free `role="gap"` sentences (`efc9bdd`), deterministic `<regime_pack>` ordering, and `TwoTierEntailmentGate` lifted overall faithfulness to `0.955` (`multi_regime` `0.816 -> 0.946`, `tool_verification` `1.000`, unsupported items cut from `22/48` to `11/48`), trading off `4.6%` sentence pruning and slightly lower `key_fact_figure_recall` (`0.787 -> 0.735`).
+- **Corpus expansion and citation-ordering trade-offs:** Expanding the index from 1,511 to 2,131 chunks with primary law (`arrete-2021-04-01`, Oct 2026 CESEDA R. 432-2, Tunisia 2008 Protocol, CE `502860`) held isolated `right_source_wins` at `0.929` (`13/14`), while shifting top-5 rankings away from older `fact_sheet` IDs (`recall@5` `0.837 -> 0.764`, `recall@10` `0.884 -> 0.866`). In the end-to-end run, all 7/7 Algerian (`algerian_1968`) items passed `governing_source_cited_first`, while the 3 misses (`11/14`) are partial-regime Tunisia/Morocco ordering (`v2_027` leading with the newly indexed 2008 Tunisia Protocol ahead of residual art. 11, `v2_028` citing art. 11 before art. 10, and `v2_030` Moroccan dual-bucket).
 - **5.3x PostgreSQL 12+ CTE inlining fix (`D-037`):** At 1,621 chunks, PostgreSQL inlined the single-reference `q` CTE in SQL BM25 and re-parsed `to_tsvector()` per candidate row, pushing p50 to `1,892 ms`. Wrapping `q.c.arr` in a scalar subquery forced an InitPlan materialization and cut p50 to `357.5 ms` with 50/50 bit-identical rankings.
 - **Evidence-led removal of the reranker (`D-040`):** Adding a top-20 `Score` reranker dropped `governing_source_cited_first` by `-14.3 pt` (`0.929 -> 0.786`) and figure recall by `-8.2 pt` by pruning governing treaty articles. The reranker was demoted to opt-in (`JEV_RERANK_ENABLED=0`), while upfront triage stayed on.
 - **Security & privacy defaults:** Supabase tables run with RLS enabled, zero policies, and `REVOKE ALL` from `anon`/`authenticated`/`service_role` (direct Postgres only). Anonymous quotas use daily-salted `HMAC-SHA256` over `/64`-aggregated IPv6 / canonical IPv4 (no raw IPs stored); `query_logs` auto-purge on a 30-day rolling loop; `POST /feedback` requires per-row HMAC tokens; `/check` fails closed (`403`) on missing `BRAND_API_KEYS` with constant-time byte comparisons.

@@ -338,16 +338,21 @@ def merge_pack(
     Retrieved chunks win over pack chunks with the same id (they carry real fusion
     scores); pack chunks are appended and the deterministic `precedence.order` is
     re-applied so a governing treaty chunk still ranks first. Returns the new
-    `SearchResult` and the ids of the pack chunks that survived the merge.
+    `SearchResult` and every pack chunk id in deterministic pack priority order so
+    `<regime_pack>` stays byte-identical across queries sharing a regime (prefix cache)
+    and never demotes a retrieved core chunk behind tail chunks.
     """
     if not pack:
         return found, []
     by_id = {c.id: c for c in found.chunks}
-    added: list[RetrievedChunk] = []
+    pack_ids: list[str] = []
+    seen_pack: set[str] = set()
     for chunk in pack:
+        if chunk.id not in seen_pack:
+            seen_pack.add(chunk.id)
+            pack_ids.append(chunk.id)
         if chunk.id not in by_id:
             by_id[chunk.id] = chunk
-            added.append(chunk)
     merged = order(list(by_id.values()), found.decision)
     result = SearchResult(
         chunks=merged,
@@ -355,7 +360,7 @@ def merge_pack(
         embedding_tokens=found.embedding_tokens,
         pool_chunks=found.pool_chunks,
     )
-    return result, [c.id for c in added]
+    return result, pack_ids
 
 
 @dataclass(frozen=True)

@@ -362,8 +362,14 @@ def _order_chunks_for_prompt(
             deduped.append(c)
     if not pack_chunk_ids:
         return deduped
-    pack_set = set(pack_chunk_ids)
-    return [c for c in deduped if c.id in pack_set] + [c for c in deduped if c.id not in pack_set]
+    by_id = {c.id: c for c in deduped}
+    pack_ordered: list[RetrievedChunk] = []
+    pack_seen: set[str] = set()
+    for cid in pack_chunk_ids:
+        if cid in by_id and cid not in pack_seen:
+            pack_seen.add(cid)
+            pack_ordered.append(by_id[cid])
+    return pack_ordered + [c for c in deduped if c.id not in pack_seen]
 
 
 def _render_dossier(dossier: Dossier) -> str:

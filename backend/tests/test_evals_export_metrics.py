@@ -48,15 +48,18 @@ def test_export_metrics_builds_valid_snapshot_from_archived_reports() -> None:
     # sibling vector baseline report instead of exporting null.
     assert ret["chunks"] is not None and ret["chunks"] > 0
 
-    # Agent: the golden_v3 polished run is the production milestone (deepseek-flash
-    # default answerer, reranker off, judged by Mistral Large 4); v2/v1 stay as references.
-    assert len(snapshot["agent"]) >= 1
-    v3_agent = next(a for a in snapshot["agent"] if a["id"] == "v3-agent-jev-polished")
+    # Agent: the golden_v3 production run is the active milestone (deepseek-flash + Jev +
+    # Regime Packs + two-tier entailment, judged by mistral-large-4-0); older runs stay references.
+    assert len(snapshot["agent"]) >= 2
+    v3_agent = next(a for a in snapshot["agent"] if a["id"] == "v3-agent-prod")
     assert v3_agent["production"] is True
     assert v3_agent["model"] == "deepseek-flash"
-    assert v3_agent["judge_model"] == "Mistral Large 4"
+    assert v3_agent["judge_model"] == "mistral-large-4-0"
     assert v3_agent["items"] == 56
     assert v3_agent["behaviour_accuracy"] is not None and v3_agent["behaviour_accuracy"] >= 0.9
+    assert v3_agent["faithfulness"] is not None and v3_agent["faithfulness"] >= 0.9
+    v3_prev = next(a for a in snapshot["agent"] if a["id"] == "v3-agent-jev-polished")
+    assert v3_prev["production"] is False
     v2_agent = next((a for a in snapshot["agent"] if a["id"] == "v2-agent-current"), None)
     if v2_agent is not None:
         assert v2_agent["production"] is False

@@ -557,6 +557,11 @@ def main(argv: list[str] | None = None) -> int:
         help="comma-separated OUT_OF_SCOPE topics unlocked for this run (default: the "
         "ENABLED_TOPICS setting; golden_v2 needs naturalisation,family_reunification,other_permit)",
     )
+    parser.add_argument(
+        "--lexical-only",
+        action="store_true",
+        help="disable Mistral embeddings and degrade HybridRetriever to lexical-only (D-033 path)",
+    )
     args = parser.parse_args(argv)
 
     if args.reasoning_effort is not None and args.provider != "mistral":
@@ -599,19 +604,10 @@ def main(argv: list[str] | None = None) -> int:
             model=answer_model,
             reasoning_effort=args.reasoning_effort,
         )
-    # DeepSeek-only runs (Mistral credits exhausted): the in-graph two-tier entailment
-    # gate must escalate to a DeepSeek judge, the query embedder must not call the Mistral
-    # embeddings endpoint (lexical-only retrieval), and the Mistral intent extractor is
-    # disabled (deterministic fallbacks take over) — no Mistral API call is made at all.
-    gate_judge: Any = None
-    eval_embedder: Any = _UNSET
-    eval_extractor: Any = _UNSET
-    if args.provider == "deepseek":
-        if settings.deepseek_api_key is None:
-            raise SystemExit("DEEPSEEK_API_KEY is not set")
-        gate_judge = faithfulness.DeepSeekJudge(settings.deepseek_api_key.get_secret_value())
-        eval_embedder = _LexicalOnlyEmbedder()
-        eval_extractor = None
+    # Production wiring: `make_agent` defaults to MistralEmbedder (`mistral-embed`),
+    # `default_extractor()` (`deepseek-flash`), and `default_judge()` (`DeepSeekJudge`) for the
+    # in-graph entailment gate. Only `--lexical-only` disables vector embeddings.
+    eval_embedder: Any = _LexicalOnlyEmbedder() if args.lexical_only else _UNSET
     agent = make_agent(
         args.rules,
         tracing,
@@ -622,9 +618,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.enabled_topics
             else None
         ),
-        entailment_judge=gate_judge,
         embedder=eval_embedder,
-        extractor=eval_extractor,
     )
     judge: Any = None
     if args.judge:
@@ -769,6 +763,12 @@ def main(argv: list[str] | None = None) -> int:
             "rules": args.rules,
             "jev_router_disabled": not jev_router_enabled(),
             "jev_rerank_enabled": jev_rerank_enabled(),
+            "regime_pack_enabled": bool(getattr(settings, "regime_pack_enabled", False)),
+            "two_tier_entailment_enabled": bool(
+                getattr(settings, "two_tier_entailment_enabled", False)
+            ),
+            "entailment_fast_provider": getattr(settings, "entailment_fast_provider", None),
+            "lexical_only": bool(args.lexical_only),
             **(
                 {
                     "judge_provider": judge.provider,

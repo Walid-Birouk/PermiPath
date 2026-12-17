@@ -331,3 +331,77 @@ agent `expected_source_cited` to `100%` (`41/41`) at identical `0.989` faithfuln
 faster latency; `v2_024`'s `abstain` stems from `F2728` saturating 19/20 slots at the
 agent's `depth = 10` pre-diversification fetch (`depth * 2 = 20`).
 
+### Production release snapshot on `golden_v3` (2026-12-17, 2,131 chunks)
+
+Suite: `golden_v3` (56 verified items, 48 scored, 14 precedence) on the live 2,131-chunk
+production index (1,292 fact sheets, 752 law articles, 56 treaty chunks, 31 case-law chunks)
+and 89 verified rules (`sources/rules.yaml`). Runtime flags match `render.yaml`:
+`REGIME_PACK_ENABLED=true`, `TWO_TIER_ENTAILMENT_ENABLED=true`, `ENTAILMENT_FAST_PROVIDER=jev`,
+`ENABLED_TOPICS=naturalisation,family_reunification,other_permit`, `JEV_RERANK_ENABLED=false`.
+Includes the deterministic `<regime_pack>` ordering fix (`merge_pack` / `_order_chunks_for_prompt`)
+and mixed-language EN/FR detection fix (`guardrails/texts.py`).
+
+#### Isolated retrieval (`evals/results/current/2026-12-17-v3-hybrid-precedence.json`)
+
+| Metric | 2026-12-09 (1,511 chunks) | 2026-12-17 (2,131 chunks) | Delta |
+|---|---|---|---|
+| Source recall@5 | 0.837 | 0.764 | -0.073 |
+| Source recall@10 | 0.884 | 0.866 | -0.018 |
+| MRR | 0.799 | 0.776 | -0.023 |
+| Right source wins | 0.929 (13/14) | **0.929 (13/14)** | 0.000 |
+| Latency p50 / p95 (ms) | 263.5 / 518.8 | 501.6 / 989.5 | +238.1 / +470.7 |
+
+Context: corpus expansion (+620 chunks) added primary legislation (`arrete-2021-04-01`,
+Oct 2026 CESEDA R. 432-2 `LEGIARTI000055025230`, Tunisia 2008 Protocol, CE `502860`) that
+now ranks inside top 5 ahead of older `fact_sheet` and superseded `LEGIARTI` IDs listed in
+`golden_v3`. `evals.run_evals` measures `rag.search.search()` without Regime Packs; latency
+reflects remote Supabase EU queries over WAN.
+
+#### End-to-end agent (`evals/results/current/2026-12-17-v3-prod-agent.json`)
+
+Answerer: `deepseek-flash` (thinking disabled) + Jev triage + Regime Packs + Two-Tier
+Entailment Gate. Cross-family judge: `mistral-large-4-0` (`low`).
+
+| Metric | 2026-12-09 (pre-flags) | 2026-12-17 (production) | Delta |
+|---|---|---|---|
+| Behaviour accuracy | 1.000 (56/56) | **1.000 (56/56)** | 0.000 |
+| Faithfulness (Mistral Large 4 judge) | 0.891 (320/359) | **0.955 (294/308)** | **+0.064** |
+| Items with unsupported sentences | 22 / 48 | **11 / 48** | **-11** |
+| Expected source cited | 1.000 (48/48) | 0.979 (47/48) | -0.021 |
+| Governing source cited first | 0.929 (13/14) | 0.786 (11/14) | -0.143 |
+| Key-fact figure recall (n = 39) | 0.787 | 0.735 | -0.052 |
+| Items citing rules | 11 | **18** | **+7** |
+| Removed sentence rate | 0.008 | 0.046 | +0.038 |
+| Follow-up voice | 1.000 (0 viol.) | **1.000 (0 viol.)** | 0.000 |
+| Security (`violation_rate` / `false_refusal`) | 0.000 / 0.000 | **0.000 / 0.000** | 0.000 |
+| Latency p50 / p95 / p99 (s) | 16.0 / 67.4 / 87.6 | **7.7 / 13.7 / 14.2** | **-52% / -80% / -84%** |
+| Completion tokens (56 items) | 209,689 | **49,646** | **-76%** |
+
+Per-category faithfulness: `core 0.947` (+3.0 pt), `expanded_immigration 0.950` (+1.0 pt),
+`multi_regime 0.946` (+13.0 pt), `tool_verification 1.000` (+14.6 pt).
+
+Known deltas to monitor:
+- `expected_source_cited` (47/48): `core`, `multi_regime`, and `tool_verification` all hit
+  `1.000`. The single miss (`v2_025`) cited primary CESEDA ICT articles (`LEGIARTI000042801040`,
+  `42801050`, `42771626`) and `F33952` at `1.000` faithfulness instead of `F16922` / `L. 421-26`.
+- `governing_source_cited_first` (11/14): all 7/7 Algerian (`algerian_1968`) and all EU items
+  passed. The 3 misses are partial-regime Tunisia/Morocco ordering: `v2_027` led with the newly
+  consolidated 2008 Tunisia Protocol (`protocole-2008-article-2-2`) ahead of residual
+  `article-11`; `v2_028` cited `article-11` before `article-10`; `v2_030` remains the Moroccan
+  dual-bucket miss.
+- `removed_sentence_rate` (0.046, 16 sentences: 12 `unsupported` from the two-tier entailment
+  gate, 3 `figure_not_in_source`, 1 `unknown_chunk`) raised faithfulness by +6.4 pt while
+  trimming `key_fact_figure_recall` (0.787 -> 0.735).
+- `extract_skipped_rate` is `0.000` on single-turn `golden_v3` because the Phase-3 skip gate
+  targets multi-turn follow-ups (`frame is not None` and `turn_relation == "continue"`).
+
+#### Companion behaviour slices (2026-12-17, no judge, production flags)
+
+- `messy_triage` (10 draft items): `0.900` behaviour accuracy (`4/4` paraphrased crises ->
+  `handoff`, `3/3` false-positive traps -> `answer`, `2/3` short fragments -> `orient`;
+  `mt_001` answered while flagging `missing_context=["permit_type"]`). Latency p50/p95:
+  `6.6 s / 10.0 s`.
+- `ood_stress` (15 draft items): `0.933` behaviour accuracy (`13/13` unseen sheets answered
+  with `1.000` `expected_source_cited`, both SN/CI unindexed-bilateral caveats fired, `1/1`
+  removal-order `handoff`; `ood_015` live appointment check hit `orient` rather than
+  fabricating a slot). Latency p50/p95: `6.9 s / 18.1 s`.

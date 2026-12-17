@@ -939,3 +939,36 @@ def test_to_draft_threads_clean_summary_and_clears_on_decline() -> None:
         {"declined": True, "summary": "Should disappear.", "sentences": []}
     )
     assert to_draft(declined, None, [CHUNK]).summary is None
+
+
+def test_render_messages_preserves_pack_priority_order_independent_of_hybrid_scores() -> None:
+    """When two queries retrieve different pack chunks at different fusion ranks, the
+    `<regime_pack>` block must stay in deterministic `pack_chunk_ids` order (not hybrid score
+    order) so `S1` is always the highest-priority core chunk and prefix caches hit."""
+    from dataclasses import replace
+
+    decision = PrecedenceDecision("agreement", "rights", regime_id="algerian_1968")
+    core_0 = replace(
+        PACK_CHUNK,
+        id="treaty:accord-franco-algerien-1968:article-7:0",
+        title="Article 7 a-f",
+        text="Texte coeur salarié.",
+    )
+    tail_1 = replace(
+        PACK_CHUNK,
+        id="treaty:accord-franco-algerien-1968:article-7:1",
+        title="Article 7 g",
+        text="Texte artistes.",
+    )
+    pack_order = [core_0.id, tail_1.id]
+    # Even if `tail_1` appears before `core_0` in `chunks` (e.g. score order), `pack_order` wins.
+    _, u1 = render_messages(
+        "Q1 ?", "fr", [tail_1, CHUNK, core_0], decision, pack_chunk_ids=pack_order
+    )
+    _, u2 = render_messages(
+        "Q2 ?", "fr", [core_0, tail_1, CHUNK], decision, pack_chunk_ids=pack_order
+    )
+    pack1 = u1.split("</regime_pack>")[0]
+    pack2 = u2.split("</regime_pack>")[0]
+    assert pack1 == pack2
+    assert pack1.index("S1 Article 7 a-f") < pack1.index("S2 Article 7 g")

@@ -39,23 +39,38 @@ class Milestone:
 
 RETRIEVAL_MILESTONES: tuple[Milestone, ...] = (
     Milestone(
-        id="v2-hybrid-precedence-current",
+        id="v3-hybrid-precedence-current",
         step="Production",
-        label_fr="Hybride FTS + vecteur + préséance + diversité (golden_v3 · 56 questions)",
-        label_en="Hybrid FTS + vector + precedence + diversity (golden_v3 · 56 items)",
-        report="current/2026-12-09-v3-hybrid-precedence.json",
+        label_fr=(
+            "Hybride BM25 + vecteur + préséance + diversité (golden_v3 · 56 q. · 2 131 chunks)"
+        ),
+        label_en=(
+            "Hybrid BM25 + vector + precedence + diversity (golden_v3 · 56 items · 2,131 chunks)"
+        ),
+        report="current/2026-12-17-v3-hybrid-precedence.json",
         production=True,
     ),
 )
 
 AGENT_MILESTONES: tuple[Milestone, ...] = (
     Milestone(
-        id="v3-agent-jev-polished",
+        id="v3-agent-prod",
         step="Production",
-        label_fr="Agent bout en bout deepseek-flash + triage Jev (reranker off) · golden_v3 56 q.",
-        label_en="End-to-end agent, deepseek-flash + Jev triage (reranker off) · golden_v3 56",
-        report="current/2026-12-09-v3-polished.json",
+        label_fr=(
+            "Agent production deepseek-flash + Jev + Regime Packs + entailment · golden_v3 56 q."
+        ),
+        label_en=(
+            "Production agent, deepseek-flash + Jev + Regime Packs + entailment · golden_v3 56"
+        ),
+        report="current/2026-12-17-v3-prod-agent.json",
         production=True,
+    ),
+    Milestone(
+        id="v3-agent-jev-polished",
+        step="Reference",
+        label_fr="Agent deepseek-flash + triage Jev (pré-packs/entailment) · golden_v3 56 q.",
+        label_en="Agent, deepseek-flash + Jev triage (pre-packs/entailment) · golden_v3 56",
+        report="current/2026-12-09-v3-polished.json",
     ),
     Milestone(
         id="v2-agent-current",

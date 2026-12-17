@@ -142,14 +142,19 @@ class _FakePackSource:
 
 
 # --------------------------------------------------------------------- unit: merge
-def test_merge_pack_dedups_by_chunk_id_and_keeps_retrieval_version() -> None:
+def test_merge_pack_dedups_by_chunk_id_and_keeps_full_pack_order() -> None:
     decision = decide("question fictive", True, regime_id="algerian_1968")
     retrieved = SearchResult([GENERAL_SHEET, F2733], decision, 5)
     pack = [F2733, F2215, R5221_20, ARRETE_3]  # F2733 already retrieved
-    merged, added = merge_pack(retrieved, pack)
+    merged, pack_ids = merge_pack(retrieved, pack)
     ids = [c.id for c in merged.chunks]
     assert ids.count(F2733.id) == 1
-    assert set(added) == {F2215.id, R5221_20.id, ARRETE_3.id}
+    # Retrieved copy wins (preserves its real fusion score), while `pack_ids` keeps EVERY
+    # pack chunk in deterministic pack priority order so `<regime_pack>` stays byte-identical
+    # across requests (prefix cache) and never drops a retrieved core chunk out of the pack.
+    f2733_merged = next(c for c in merged.chunks if c.id == F2733.id)
+    assert f2733_merged.score == F2733.score
+    assert pack_ids == [F2733.id, F2215.id, R5221_20.id, ARRETE_3.id]
     # Governing treaty/agreement chunks still rank first after precedence re-order.
     assert ids[0] == F2733.id or merged.chunks[0].source_type in ("treaty", "fact_sheet")
 
