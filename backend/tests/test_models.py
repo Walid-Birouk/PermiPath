@@ -28,16 +28,22 @@ def test_models_lists_catalog_with_region_tags(client: TestClient) -> None:
     body = client.get("/models").json()
     assert [m["id"] for m in body["models"]] == [
         "deepseek",
+        "mistral-5-flash",
+        "mistral-large-4-0",
         "zai-glm-5-3",
         "deepseek-v4-1-flash-1017",
     ]
     assert {m["id"]: m["region"] for m in body["models"]} == {
         "deepseek": "CN",
+        "mistral-5-flash": "EU",
+        "mistral-large-4-0": "EU",
         "zai-glm-5-3": "EU",
         "deepseek-v4-1-flash-1017": "EU",
     }
     assert {m["id"]: m["provider"] for m in body["models"]} == {
         "deepseek": "deepseek",
+        "mistral-5-flash": "mistral",
+        "mistral-large-4-0": "mistral",
         "zai-glm-5-3": "mistral",
         "deepseek-v4-1-flash-1017": "mistral",
     }

@@ -115,13 +115,18 @@ from tools.tension import JobTensionInput, _normalize_label
 
 Kind = Literal["answer", "refuse", "handoff", "abstain"]
 Nationality = Literal["algerian", "tunisian", "moroccan", "other", "unknown"]
-MissingContext = Literal["nationality", "permit_type", "city"]
+MissingContext = Literal["nationality", "permit_type", "stage", "city"]
 
 log = logging.getLogger(__name__)
 
 # Fixed display order: the most decisive variable first (prompt priority: permit type,
 # then nationality, then city).
-_MISSING_CONTEXT_ORDER: tuple[MissingContext, ...] = ("permit_type", "nationality", "city")
+_MISSING_CONTEXT_ORDER: tuple[MissingContext, ...] = (
+    "permit_type",
+    "nationality",
+    "stage",
+    "city",
+)
 
 # Extractor-skip gate (Phase 3): on a French `continue` turn already covered by a prior
 # frame, the extract LLM call is skipped only when Jev is confident the turn neither updates
@@ -153,7 +158,10 @@ _RENEWAL_INTENT_RE = re.compile(
 )
 
 _STAGE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("renewing", re.compile(r"renouvel|prolong|\brenew|\bextend\b|prolongation", re.IGNORECASE)),
+    (
+        "renewing",
+        re.compile(r"renouvel|renouvl|prolong|\brenew|\bextend\b|prolongation", re.IGNORECASE),
+    ),
     (
         "job_offer",
         re.compile(
@@ -411,11 +419,13 @@ def _missing_context(
     a variable flagged by the model, Jev lazy-prompt triage, or the orient branch but already
     present is never asked for again. `forced` adds candidates regardless of the model."""
     plan = state.get("plan")
+    frame = plan.effective_state.frame if plan is not None else None
     provided = {
         "nationality": state.get("nationality", "unknown") != "unknown",
         "permit_type": bool(
             (plan.effective_permit if plan is not None else None) or state.get("permit_type")
         ),
+        "stage": bool((frame.stage if frame is not None else None) or state.get("stage")),
         "city": bool(
             (plan.effective_state.profile.commune_code if plan is not None else None)
             or state.get("commune_code")

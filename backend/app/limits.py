@@ -63,6 +63,8 @@ class Prices:
 # EU variant. `mistral-medium-2604` keeps its historical rate so past `query_logs` rows
 # still price correctly; it is no longer selectable (D-035).
 MODEL_CHAT_RATES: dict[str, tuple[float, float]] = {
+    "mistral-5-flash": (0.21, 0.6),
+    "mistral-large-4-0": (0.7, 2.1),
     "zai-glm-5-3": (1.4, 4.4),
     "deepseek-v4-1-flash-1017": (0.3, 1.2),
     "deepseek-flash": (0.3, 1.2),

@@ -2917,8 +2917,25 @@ def test_model_declined_abstain_default_wording_unchanged_when_nothing_known() -
     assert nq is not None
     assert "préciser" in nq
     assert "type de poste, salaire, nationalité" in nq
-    # The abstain response now surfaces the genuinely missing context chips too.
-    assert response["missing_context"] == ["permit_type", "nationality", "city"]
+    # The abstain response surfaces all genuinely missing context chips, including stage.
+    assert response["missing_context"] == ["permit_type", "nationality", "stage", "city"]
+
+
+def test_stage_missing_context_dropped_when_provided_and_surfaced_when_flagged() -> None:
+    draft = DraftAnswer(
+        False,
+        [AnswerSentence("La carte est valable 7 lunes.", ("fact_sheet:F1:0",))],
+        missing_context=("city", "stage", "nationality", "permit_type"),
+    )
+    without_stage = run("Quelles démarches pour mon séjour ?", [SHEET], draft)
+    assert without_stage["missing_context"] == ["permit_type", "nationality", "stage", "city"]
+    with_stage = run(
+        "Quelles démarches pour mon séjour ?",
+        [SHEET],
+        draft,
+        stage="working",
+    )
+    assert with_stage["missing_context"] == ["permit_type", "nationality", "city"]
 
 
 def test_model_declined_abstain_never_asks_known_profile_fields_fr() -> None:
@@ -2938,7 +2955,7 @@ def test_model_declined_abstain_never_asks_known_profile_fields_fr() -> None:
     assert "titre de séjour" not in nq
     # Still asks for the genuinely missing job/salary context.
     assert "poste" in nq and "salaire" in nq
-    assert response["missing_context"] == ["city"]
+    assert response["missing_context"] == ["stage", "city"]
 
 
 def test_model_declined_abstain_full_profile_asks_specific_missing_element() -> None:

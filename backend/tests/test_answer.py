@@ -90,7 +90,7 @@ def test_prompt_lists_sources_and_precedence_instruction() -> None:
     # user-voice questions, never as the assistant asking for context.
     assert "written in user voice" in general
     assert "MUST NEVER contain assistant-to-user intake" in general
-    assert '"nationality", "permit_type", "city"' in general
+    assert '"nationality", "permit_type", "stage", "city"' in general
 
 
 def test_unindexed_agreement_decision_gets_no_prompt_caveat() -> None:
@@ -538,6 +538,13 @@ def test_mistral_answerer_defaults_to_glm_with_low_reasoning_effort(
     ]
     assert answerer.model == ANSWER_MODEL
     assert answerer.reasoning_effort == "low"
+    seen.clear()
+    for model_id in ("mistral-large-4-0", "mistral-5-flash"):
+        seen.clear()
+        m = MistralAnswerer("key", model=model_id)
+        assert seen[0]["model"] == model_id
+        assert seen[0]["reasoning_effort"] == "low"
+        assert m.reasoning_effort == "low"
 
 
 def test_mistral_answerer_omits_reasoning_effort_for_models_without_default(
@@ -930,11 +937,13 @@ def test_to_draft_threads_clean_summary_and_clears_on_decline() -> None:
     structured = StructuredAnswer.model_validate(
         {
             "declined": False,
-            "summary": "Plain summary (S1).",
+            "summary": "Plain summary (S1).\n\nSecond paragraph with detail (S1).",
             "sentences": [{"text": "Texte fictif.", "source_ids": ["S1"]}],
         }
     )
-    assert to_draft(structured, None, [CHUNK]).summary == "Plain summary."
+    assert to_draft(structured, None, [CHUNK]).summary == (
+        "Plain summary.\n\nSecond paragraph with detail."
+    )
     declined = StructuredAnswer.model_validate(
         {"declined": True, "summary": "Should disappear.", "sentences": []}
     )

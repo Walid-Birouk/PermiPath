@@ -305,3 +305,18 @@ def test_sanitise_summary_keeps_grounded_and_drops_invented_figures() -> None:
     assert kept == "The online renewal takes place within 9 jours."
     assert sanitise_summary("All figures match 9 jours.", CHUNKS, has_claims=False) is None
     assert sanitise_summary("Invented 42 € only.", CHUNKS, has_claims=True) is None
+
+
+def test_sanitise_summary_preserves_paragraph_breaks_and_drops_bad_sentences() -> None:
+    from rag.citations import sanitise_summary
+
+    multi = (
+        "Direct takeaway without figures.\n\n"
+        "The window is 9 jours. Invented 999 € fee.\n\n"
+        "Only invented 42 € here.\n\n"
+        "Practical closing reminder."
+    )
+    kept = sanitise_summary(multi, CHUNKS, has_claims=True)
+    assert kept == (
+        "Direct takeaway without figures.\n\nThe window is 9 jours.\n\nPractical closing reminder."
+    )

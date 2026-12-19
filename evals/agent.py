@@ -505,22 +505,26 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--judge-provider",
-        choices=("mistral", "deepseek"),
+        choices=("mistral", "deepseek", "gemini"),
         default="mistral",
-        help="primary judge provider (default: mistral)",
+        help="primary judge provider: mistral (default), deepseek, or gemini (third family)",
     )
     parser.add_argument("--judge-model", help="override the primary judge's default model")
     parser.add_argument(
         "--judge-reasoning",
         choices=("low", "medium", "high"),
         default=faithfulness.JUDGE_REASONING_EFFORT,
-        help="reasoning_effort for the Mistral faithfulness judge (default: low)",
+        help="reasoning_effort for Mistral / Gemini faithfulness judges (default: low)",
     )
     parser.add_argument(
         "--cross-judge",
-        choices=("none", "deepseek"),
+        choices=("none", "deepseek", "gemini", "mistral"),
         default="none",
         help="run a second offline cross-family judge and export disagreements to internal coms/",
+    )
+    parser.add_argument(
+        "--cross-judge-model",
+        help="override the cross-family judge's default model",
     )
     parser.add_argument(
         "--disagreements-out",
@@ -620,30 +624,38 @@ def main(argv: list[str] | None = None) -> int:
         ),
         embedder=eval_embedder,
     )
-    judge: Any = None
-    if args.judge:
-        if args.judge_provider == "deepseek":
+
+    def _build_judge(provider: str, model_override: str | None) -> Any:
+        if provider == "deepseek":
             if settings.deepseek_api_key is None:
                 raise SystemExit("DEEPSEEK_API_KEY is not set")
-            judge = faithfulness.DeepSeekJudge(
+            return faithfulness.DeepSeekJudge(
                 settings.deepseek_api_key.get_secret_value(),
-                model=args.judge_model or faithfulness.DEEPSEEK_JUDGE_MODEL,
+                model=model_override or faithfulness.DEEPSEEK_JUDGE_MODEL,
             )
-        else:
-            if settings.mistral_api_key is None:
-                raise SystemExit("MISTRAL_API_KEY is not set")
-            judge = faithfulness.MistralJudge(
-                settings.mistral_api_key.get_secret_value(),
-                model=args.judge_model or faithfulness.JUDGE_MODEL,
+        if provider == "gemini":
+            gemini_key = getattr(settings, "gemini_api_key", None)
+            if gemini_key is None:
+                raise SystemExit("GEMINI_API_KEY is not set")
+            return faithfulness.GeminiJudge(
+                gemini_key.get_secret_value(),
+                model=model_override or faithfulness.GEMINI_JUDGE_MODEL,
                 reasoning_effort=args.judge_reasoning,
             )
+        if settings.mistral_api_key is None:
+            raise SystemExit("MISTRAL_API_KEY is not set")
+        return faithfulness.MistralJudge(
+            settings.mistral_api_key.get_secret_value(),
+            model=model_override or faithfulness.JUDGE_MODEL,
+            reasoning_effort=args.judge_reasoning,
+        )
+
+    judge: Any = _build_judge(args.judge_provider, args.judge_model) if args.judge else None
     cross_judge: Any = None
-    if args.cross_judge == "deepseek":
+    if args.cross_judge != "none":
         if judge is None:
             raise SystemExit("--cross-judge requires --judge")
-        if settings.deepseek_api_key is None:
-            raise SystemExit("DEEPSEEK_API_KEY is not set")
-        cross_judge = faithfulness.DeepSeekJudge(settings.deepseek_api_key.get_secret_value())
+        cross_judge = _build_judge(args.cross_judge, args.cross_judge_model)
     today = datetime.now(UTC).date()
     items = []
     cross_pairs: list[dict[str, Any]] = []

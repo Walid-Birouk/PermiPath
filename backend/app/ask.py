@@ -43,14 +43,20 @@ _UNSET: Any = object()
 log = logging.getLogger(__name__)
 router = APIRouter()
 
-AllowedModel = Literal["deepseek", "zai-glm-5-3", "deepseek-v4-1-flash-1017"]
+AllowedModel = Literal[
+    "deepseek",
+    "mistral-5-flash",
+    "mistral-large-4-0",
+    "zai-glm-5-3",
+    "deepseek-v4-1-flash-1017",
+]
 """Allowlisted answer models: `deepseek` (direct DeepSeek API, default when
 `DEEPSEEK_API_KEY` is set) and optional Mistral-hosted models (see `app.models`)."""
 AllowedPermitType = Literal[
     "student", "employee", "pluriannual", "visitor", "private_family", "receipt", "other"
 ]
 """Mirrors `rag.extract.ExtractedIntent.permit_type` (explicit request fields always win)."""
-MissingContext = Literal["nationality", "permit_type", "city"]
+MissingContext = Literal["nationality", "permit_type", "stage", "city"]
 Question = Annotated[str, StringConstraints(strip_whitespace=True, min_length=5, max_length=1000)]
 
 
@@ -267,7 +273,7 @@ class AskResponse(BaseModel):
     missing_context: list[MissingContext] = Field(
         default_factory=list,
         description=(
-            "Decisive context the user has not provided (nationality, permit type, city); "
+            "Decisive context the user has not provided (nationality, permit type, stage, city); "
             "the UI offers inline chips to set it and re-run the same question."
         ),
     )

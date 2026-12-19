@@ -40,6 +40,10 @@ JUDGE_MODEL = "mistral-large-4-0"
 """Opt-in Mistral judge model (tests/evals injection only — never the default judge)."""
 DEEPSEEK_JUDGE_MODEL = DEEPSEEK_MODEL
 """Default judge model: `deepseek-flash` (DeepSeek-V4.1-Flash) on the direct API."""
+GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
+"""Google Gemini OpenAI-compatible REST base URL (`ai.google.dev/gemini-api/docs/openai`)."""
+GEMINI_JUDGE_MODEL = "gemini-3.8-flash"
+"""Neutral third-family eval judge (Google Gemini, independent of Mistral and DeepSeek)."""
 DEEPSEEK_JUDGE_MAX_TOKENS = 512
 """Tight output cap for the verdicts JSON on the default DeepSeek judge."""
 _THINKING_DISABLED: dict[str, Any] = {"type": "disabled"}
@@ -52,6 +56,26 @@ _JSON_SYSTEM = (
     '{"verdicts": [{"sentence": integer, "reason": string, "supported": boolean}]}. '
     "Include one entry per numbered sentence."
 )
+_VERDICTS_JSON_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "verdicts": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "sentence": {"type": "integer"},
+                    "reason": {"type": "string"},
+                    "supported": {"type": "boolean"},
+                },
+                "required": ["sentence", "reason", "supported"],
+                "additionalProperties": False,
+            },
+        }
+    },
+    "required": ["verdicts"],
+    "additionalProperties": False,
+}
 ReasoningEffort = Literal["low", "medium", "high"]
 JUDGE_REASONING_EFFORT: ReasoningEffort = "low"
 """Mistral Large 4 defaults to `high` when omitted (~6,400 completion tokens per call in the
@@ -288,10 +312,103 @@ class DeepSeekJudge:
         choices = body.get("choices") or []
         if choices:
             content = str((choices[0].get("message") or {}).get("content") or "").strip()
-        try:
-            parsed = StructuredVerdicts.model_validate_json(content) if content else None
-        except ValidationError:
-            parsed = None
+        parsed = _parse_verdicts_json(content)
+        return JudgedAnswer(
+            to_judged(parsed, sentences),
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            model=self.model,
+            prompt_version=PROMPT_VERSION,
+        )
+
+
+def _parse_verdicts_json(content: str) -> StructuredVerdicts | None:
+    cleaned = content.strip()
+    if not cleaned:
+        return None
+    if cleaned.startswith("```"):
+        lines = cleaned.splitlines()
+        if len(lines) >= 2 and lines[-1].strip() == "```":
+            cleaned = "\n".join(lines[1:-1]).strip()
+    try:
+        return StructuredVerdicts.model_validate_json(cleaned)
+    except ValidationError:
+        return None
+
+
+class GeminiJudge:
+    """Neutral third-family eval judge over Google Gemini's OpenAI-compatible API (`httpx2`).
+
+    Uses a separate provider family from both Mistral and DeepSeek so head-to-head evals between
+    Mistral and DeepSeek answer models carry no same-family self-preference bias. Requires
+    `GEMINI_API_KEY`. Defaults to `gemini-3.8-flash` at `reasoning_effort="low"` (Gemini 3.8/4
+    default to `high` when omitted and bill thinking tokens as output).
+    """
+
+    def __init__(
+        self,
+        api_key: str,
+        model: str = GEMINI_JUDGE_MODEL,
+        reasoning_effort: ReasoningEffort = JUDGE_REASONING_EFFORT,
+        temperature: float = JUDGE_TEMPERATURE,
+        base_url: str = GEMINI_BASE_URL,
+        client: Any = None,
+        max_retries: int = JUDGE_MAX_RETRIES,
+        timeout_s: float = JUDGE_TIMEOUT_S,
+        sleep: Callable[[float], None] = time.sleep,
+        jitter: Callable[[float], float] | None = None,
+    ) -> None:
+        import httpx2
+
+        self.provider = "gemini"
+        self.model = model
+        self.temperature = temperature
+        self.reasoning_effort: ReasoningEffort | None = reasoning_effort
+        self._max_retries = max_retries
+        self._sleep = sleep
+        self._jitter = jitter or (lambda d: random.uniform(d * 0.5, d))
+        self._client = client or httpx2.Client(
+            base_url=base_url.rstrip("/"),
+            headers={"Authorization": f"Bearer {api_key}"},
+            timeout=timeout_s,
+        )
+
+    def judge(
+        self, question: str, sentences: Sequence[AnswerSentence], sources: Mapping[str, str]
+    ) -> JudgedAnswer:
+        if not sentences:
+            return JudgedAnswer([], model=self.model, prompt_version=PROMPT_VERSION)
+        body = post_chat(
+            self._client,
+            {
+                "model": self.model,
+                "temperature": self.temperature,
+                "reasoning_effort": self.reasoning_effort,
+                "response_format": {
+                    "type": "json_schema",
+                    "json_schema": {
+                        "name": "structured_verdicts",
+                        "strict": True,
+                        "schema": _VERDICTS_JSON_SCHEMA,
+                    },
+                },
+                "messages": [
+                    {"role": "system", "content": _JSON_SYSTEM},
+                    {"role": "user", "content": render_prompt(question, sentences, sources)},
+                ],
+            },
+            max_retries=self._max_retries,
+            sleep=self._sleep,
+            jitter=self._jitter,
+        )
+        raw_usage = body.get("usage") or {}
+        prompt_tokens = int(raw_usage.get("prompt_tokens", 0))
+        completion_tokens = int(raw_usage.get("completion_tokens", 0))
+        content = ""
+        choices = body.get("choices") or []
+        if choices:
+            content = str((choices[0].get("message") or {}).get("content") or "").strip()
+        parsed = _parse_verdicts_json(content)
         return JudgedAnswer(
             to_judged(parsed, sentences),
             prompt_tokens=prompt_tokens,

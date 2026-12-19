@@ -43,7 +43,7 @@ PermitType = Literal[
     "student", "employee", "pluriannual", "visitor", "private_family", "receipt", "other"
 ]
 """Mirrors `rag.extract.ExtractedIntent.permit_type` / `app.ask.AllowedPermitType`."""
-MissingContextKey = Literal["permit_type", "nationality", "city"]
+MissingContextKey = Literal["permit_type", "nationality", "stage", "city"]
 """Context variables of the D-031 conversational-intake contract (`rag.graph.MissingContext`)."""
 
 SourceRef = Annotated[

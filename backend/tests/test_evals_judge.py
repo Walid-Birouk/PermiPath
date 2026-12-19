@@ -926,3 +926,232 @@ def test_agent_cli_deepseek_keeps_hybrid_embedder_unless_lexical_only(
     assert isinstance(seen_embedders[-1], agent_mod._LexicalOnlyEmbedder)
     lex_report = json.loads(out_lex.read_text(encoding="utf-8"))
     assert lex_report["agent"]["lexical_only"] is True
+
+
+def test_agent_cli_supports_gemini_neutral_judge_and_cross_judge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import app.ask as ask_mod
+    import app.config as config_mod
+    import evals.agent as agent_mod
+    import rag.answer as answer_mod
+    import rag.faithfulness as faith_mod
+
+    golden_path = tmp_path / "golden-mini.yaml"
+    golden_path.write_text(
+        "version: 1\n"
+        "items:\n"
+        "  - id: g001\n"
+        "    question: Question fictive sur un titre de séjour ?\n"
+        "    lang: fr\n"
+        "    stage: renewing\n"
+        "    expected_behaviour: answer\n"
+        "    must_cite: [fact_sheet:F1]\n"
+        "    key_facts: [valable 7 lunes]\n"
+        "    verified_by: test\n"
+        "    verified_at: 2026-01-01\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(agent_mod, "set_path", lambda name: golden_path)
+
+    class FakeSecret:
+        def get_secret_value(self) -> str:
+            return "key"
+
+    monkeypatch.setattr(
+        config_mod,
+        "get_settings",
+        lambda: SimpleNamespace(
+            mistral_api_key=FakeSecret(),
+            deepseek_api_key=FakeSecret(),
+            gemini_api_key=FakeSecret(),
+        ),
+    )
+
+    class FakeAnswerer:
+        temperature = 0.0
+
+        def __init__(
+            self, api_key: str, model: str = "m", reasoning_effort: str | None = None
+        ) -> None:
+            self.model = model
+
+    monkeypatch.setattr(answer_mod, "MistralAnswerer", FakeAnswerer)
+
+    judge_calls: list[dict[str, Any]] = []
+
+    class FakeGeminiJudge:
+        provider = "gemini"
+        temperature = 0.0
+
+        def __init__(
+            self,
+            api_key: str,
+            model: str = faith_mod.GEMINI_JUDGE_MODEL,
+            reasoning_effort: str = "low",
+        ) -> None:
+            self.model = model
+            self.reasoning_effort = reasoning_effort
+            judge_calls.append({"provider": "gemini", "model": model, "effort": reasoning_effort})
+
+        def judge(
+            self, question: str, sentences: Sequence[AnswerSentence], sources: Mapping[str, str]
+        ) -> JudgedAnswer:
+            return JudgedAnswer(
+                [SentenceVerdict(s, "supported", "ok") for s in sentences],
+                prompt_tokens=20,
+                completion_tokens=5,
+                model=self.model,
+                prompt_version=PROMPT_VERSION,
+            )
+
+    class FakeDeepSeekJudge:
+        provider = "deepseek"
+        temperature = 0.0
+        reasoning_effort = None
+
+        def __init__(self, api_key: str, model: str = faith_mod.DEEPSEEK_JUDGE_MODEL) -> None:
+            self.model = model
+            judge_calls.append({"provider": "deepseek", "model": model})
+
+        def judge(
+            self, question: str, sentences: Sequence[AnswerSentence], sources: Mapping[str, str]
+        ) -> JudgedAnswer:
+            return JudgedAnswer(
+                [SentenceVerdict(s, "supported", "ok") for s in sentences],
+                prompt_tokens=15,
+                completion_tokens=4,
+                model=self.model,
+                prompt_version=PROMPT_VERSION,
+            )
+
+    monkeypatch.setattr(faith_mod, "GeminiJudge", FakeGeminiJudge)
+    monkeypatch.setattr(faith_mod, "DeepSeekJudge", FakeDeepSeekJudge)
+
+    sent = AnswerSentence("La carte est valable 7 lunes.", ("fact_sheet:F1:0",))
+
+    def fake_agent(*args: Any, **kwargs: Any) -> Any:
+        def run(request: dict[str, Any]) -> dict[str, Any]:
+            return {
+                "lang": "fr",
+                "search": SimpleNamespace(chunks=[], embedding_tokens=0),
+                "rules": [],
+                "tool_outputs": [],
+                "checked": SimpleNamespace(kept=[sent], dropped=[]),
+                "response": {
+                    "kind": "answer",
+                    "sources": [{"ref": "fact_sheet:F1"}],
+                    "sentences": [{"text": sent.text, "sources": [1], "role": "claim"}],
+                    "follow_ups": [],
+                    "missing_context": [],
+                },
+            }
+
+        return run
+
+    monkeypatch.setattr(ask_mod, "make_agent", fake_agent)
+
+    out = tmp_path / "gemini-judge.json"
+    disagreements = tmp_path / "disagreements.md"
+    code = main(
+        [
+            "--set",
+            "mini",
+            "--provider",
+            "mistral",
+            "--model",
+            "mistral-5-flash",
+            "--reasoning-effort",
+            "low",
+            "--judge",
+            "--judge-provider",
+            "gemini",
+            "--judge-reasoning",
+            "medium",
+            "--cross-judge",
+            "deepseek",
+            "--disagreements-out",
+            str(disagreements),
+            "--out",
+            str(out),
+        ]
+    )
+    assert code == 0
+    assert judge_calls == [
+        {"provider": "gemini", "model": faith_mod.GEMINI_JUDGE_MODEL, "effort": "medium"},
+        {"provider": "deepseek", "model": faith_mod.DEEPSEEK_JUDGE_MODEL},
+    ]
+    report = json.loads(out.read_text(encoding="utf-8"))
+    assert report["agent"]["judge_provider"] == "gemini"
+    assert report["agent"]["judge_model"] == faith_mod.GEMINI_JUDGE_MODEL
+    assert report["agent"]["judge_reasoning_effort"] == "medium"
+    assert report["agent"]["cross_judge_provider"] == "deepseek"
+    assert report["summary"]["faithfulness"] == 1.0
+    assert disagreements.exists()
+
+
+def test_judge_calibration_cli_supports_gemini_provider(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import app.config as config_mod
+    import evals.judge as judge_mod
+    import rag.faithfulness as faith_mod
+
+    class FakeSecret:
+        def get_secret_value(self) -> str:
+            return "key"
+
+    monkeypatch.setattr(
+        config_mod,
+        "get_settings",
+        lambda: SimpleNamespace(gemini_api_key=FakeSecret()),
+    )
+
+    constructed: list[dict[str, Any]] = []
+
+    class FakeGeminiJudge:
+        provider = "gemini"
+        temperature = 0.0
+
+        def __init__(
+            self,
+            api_key: str,
+            model: str = faith_mod.GEMINI_JUDGE_MODEL,
+            reasoning_effort: str = "low",
+        ) -> None:
+            self.model = model
+            self.reasoning_effort = reasoning_effort
+            constructed.append({"model": model, "reasoning_effort": reasoning_effort})
+
+        def judge(
+            self, question: str, sentences: Sequence[AnswerSentence], sources: Mapping[str, str]
+        ) -> JudgedAnswer:
+            return JudgedAnswer(
+                [SentenceVerdict(s, "supported", "ok") for s in sentences],
+                prompt_tokens=10,
+                completion_tokens=2,
+                model=self.model,
+                prompt_version=PROMPT_VERSION,
+            )
+
+    monkeypatch.setattr(faith_mod, "GeminiJudge", FakeGeminiJudge)
+    out = tmp_path / "judge-gemini.json"
+    code = judge_mod.main(
+        [
+            "--include-drafts",
+            "--provider",
+            "gemini",
+            "--model",
+            "gemini-4-hydrogen",
+            "--reasoning",
+            "low",
+            "--out",
+            str(out),
+        ]
+    )
+    assert code == 0
+    assert constructed == [{"model": "gemini-4-hydrogen", "reasoning_effort": "low"}]
+    report = json.loads(out.read_text(encoding="utf-8"))
+    assert report["judge"]["provider"] == "gemini"
+    assert report["judge"]["model"] == "gemini-4-hydrogen"
+    assert report["judge"]["reasoning_effort"] == "low"

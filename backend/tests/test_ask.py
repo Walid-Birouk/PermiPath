@@ -866,7 +866,12 @@ def test_model_agent_factory_routes_catalog_ids_to_matching_answerers(
         factory("deepseek")
         assert isinstance(captured["answerer"], DeepSeekAnswerer)
         assert captured["answerer"].model == "deepseek-flash"
-        for mistral_id in ("zai-glm-5-3", "deepseek-v4-1-flash-1017"):
+        for mistral_id in (
+            "mistral-5-flash",
+            "mistral-large-4-0",
+            "zai-glm-5-3",
+            "deepseek-v4-1-flash-1017",
+        ):
             factory(mistral_id)
             assert isinstance(captured["answerer"], MistralAnswerer)
             assert captured["answerer"].model == mistral_id
@@ -903,3 +908,6 @@ def test_ask_routes_deepseek_to_the_factory_only_when_it_is_not_the_default(
     res = client.post("/ask", json={"question": QUESTION, "model": "zai-glm-5-3"})
     assert res.status_code == 200
     assert seen_models == ["zai-glm-5-3"]
+    res_large = client.post("/ask", json={"question": QUESTION, "model": "mistral-large-4-0"})
+    assert res_large.status_code == 200
+    assert seen_models == ["zai-glm-5-3", "mistral-large-4-0"]

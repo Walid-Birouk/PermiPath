@@ -231,16 +231,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--include-drafts", action="store_true")
     parser.add_argument(
         "--provider",
-        choices=("mistral", "deepseek"),
+        choices=("mistral", "deepseek", "gemini"),
         default="mistral",
-        help="judge provider: mistral (default) or deepseek (offline cross-family check, D-026)",
+        help="judge provider: mistral (default), deepseek, or gemini (neutral third-family judge)",
     )
     parser.add_argument("--model", help="override the provider's default judge model")
     parser.add_argument(
         "--reasoning",
         choices=("low", "medium", "high"),
         default=faithfulness.JUDGE_REASONING_EFFORT,
-        help="reasoning_effort for the Mistral faithfulness judge (default: low)",
+        help="reasoning_effort for Mistral / Gemini faithfulness judges (default: low)",
     )
     parser.add_argument("--out", type=Path)
     args = parser.parse_args(argv)
@@ -257,6 +257,16 @@ def main(argv: list[str] | None = None) -> int:
         model = args.model or faithfulness.DEEPSEEK_JUDGE_MODEL
         judge = faithfulness.DeepSeekJudge(
             settings.deepseek_api_key.get_secret_value(), model=model
+        )
+    elif args.provider == "gemini":
+        gemini_key = getattr(settings, "gemini_api_key", None)
+        if gemini_key is None:
+            raise SystemExit("GEMINI_API_KEY is not set")
+        model = args.model or faithfulness.GEMINI_JUDGE_MODEL
+        judge = faithfulness.GeminiJudge(
+            gemini_key.get_secret_value(),
+            model=model,
+            reasoning_effort=args.reasoning,
         )
     else:
         if settings.mistral_api_key is None:

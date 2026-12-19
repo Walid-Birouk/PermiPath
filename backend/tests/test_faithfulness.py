@@ -6,6 +6,7 @@ from rag import faithfulness
 from rag.citations import AnswerSentence
 from rag.faithfulness import (
     DeepSeekJudge,
+    GeminiJudge,
     JudgedAnswer,
     MistralJudge,
     SentenceVerdict,
@@ -246,3 +247,91 @@ def test_deepseek_judge_marks_unjudged_on_invalid_json() -> None:
     result = judge.judge("Q?", [A], SOURCES)
     assert [v.verdict for v in result.verdicts] == ["unjudged"]
     assert result.score is None
+
+
+def test_gemini_judge_parses_verdicts_and_retries_429() -> None:
+    import json
+
+    import httpx2
+
+    calls = 0
+    payloads: list[dict[str, Any]] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        nonlocal calls
+        calls += 1
+        payloads.append(json.loads(request.content.decode("utf-8")))
+        if calls == 1:
+            return httpx2.Response(429, headers={"Retry-After": "0"})
+        payload = {
+            "choices": [
+                {
+                    "message": {
+                        "content": json.dumps(
+                            {
+                                "verdicts": [
+                                    {"sentence": 1, "supported": True, "reason": "stated"},
+                                    {"sentence": 2, "supported": False, "reason": "missing"},
+                                ]
+                            }
+                        )
+                    }
+                }
+            ],
+            "usage": {"prompt_tokens": 110, "completion_tokens": 35},
+        }
+        return httpx2.Response(200, json=payload)
+
+    sleeps: list[float] = []
+    client = httpx2.Client(
+        base_url="https://generativelanguage.test/v1beta/openai",
+        transport=httpx2.MockTransport(handler),
+    )
+    judge = GeminiJudge("fake-key", client=client, sleep=sleeps.append)
+    result = judge.judge("Q?", [A, B], SOURCES)
+    assert calls == 2
+    assert len(sleeps) == 1
+    assert judge.provider == "gemini"
+    assert judge.model == faithfulness.GEMINI_JUDGE_MODEL
+    assert judge.reasoning_effort == "low"
+    assert [v.verdict for v in result.verdicts] == ["supported", "unsupported"]
+    assert (result.prompt_tokens, result.completion_tokens) == (110, 35)
+    assert judge.judge("Q?", [], SOURCES).verdicts == []
+    assert calls == 2
+    final_payload = payloads[-1]
+    assert final_payload["model"] == faithfulness.GEMINI_JUDGE_MODEL
+    assert final_payload["temperature"] == 0
+    assert final_payload["reasoning_effort"] == "low"
+    assert final_payload["response_format"]["type"] == "json_schema"
+    assert final_payload["response_format"]["json_schema"]["strict"] is True
+    assert "max_tokens" not in final_payload
+
+
+def test_gemini_judge_strips_code_fence_and_handles_invalid_json() -> None:
+    import json
+
+    import httpx2
+
+    fenced = (
+        "```json\n"
+        + json.dumps({"verdicts": [{"sentence": 1, "supported": True, "reason": "ok"}]})
+        + "\n```"
+    )
+    responses = iter([fenced, "not valid json"])
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(
+            200,
+            json={"choices": [{"message": {"content": next(responses)}}], "usage": {}},
+        )
+
+    client = httpx2.Client(
+        base_url="https://generativelanguage.test/v1beta/openai",
+        transport=httpx2.MockTransport(handler),
+    )
+    judge = GeminiJudge("fake-key", client=client)
+    ok = judge.judge("Q?", [A], SOURCES)
+    assert [v.verdict for v in ok.verdicts] == ["supported"]
+    bad = judge.judge("Q?", [A], SOURCES)
+    assert [v.verdict for v in bad.verdicts] == ["unjudged"]
+    assert bad.score is None

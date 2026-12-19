@@ -26,7 +26,7 @@ from rag.retrieval import RetrievedChunk
 from rag.rules import RuleRow
 from tools.runtime import ToolFact
 
-MISSING_CONTEXT_KEYS: tuple[str, ...] = ("nationality", "permit_type", "city")
+MISSING_CONTEXT_KEYS: tuple[str, ...] = ("nationality", "permit_type", "stage", "city")
 """The context variables the UI can collect inline and re-run the query with."""
 
 PROMPT_VERSION = "answer"
@@ -36,15 +36,18 @@ conversational history block, Socratic follow-up, vague-renewal handling); the c
 active prompt is the v10 content."""
 PROMPT_PATH = Path(__file__).parent / "prompts" / f"{PROMPT_VERSION}.md"
 ANSWER_MODEL = "zai-glm-5-3"
-MODEL_DEFAULT_REASONING_EFFORT: dict[str, str] = {"zai-glm-5-3": "low"}
+MODEL_DEFAULT_REASONING_EFFORT: dict[str, str] = {
+    "zai-glm-5-3": "low",
+    "mistral-large-4-0": "low",
+    "mistral-5-flash": "low",
+}
 """Per-model default reasoning effort (D-035); models absent here never send the parameter."""
 ANSWER_TIMEOUT_S = 60.0
 ANSWER_MAX_RETRIES = 2
 DEEPSEEK_MODEL = "deepseek-flash"
-"""Active direct-API model, per the live `GET https://api.deepseek.com/models` listing
-(checked 2026-12-08): only `deepseek-flash` (DeepSeek-V4.1-Flash) and `deepseek-v4-pro`
-remain — the `deepseek-chat` / `deepseek-reasoner` aliases are retired and must never be
-used."""
+"""Active direct-API model alias (`DeepSeek-V4.1-Flash-1214` checkpoint as of Dec 2026).
+Only `deepseek-flash` and `deepseek-v4-pro` remain active on the DeepSeek API; the retired
+`deepseek-chat` / `deepseek-reasoner` aliases must never be used."""
 DEEPSEEK_BASE_URL = "https://api.deepseek.com"
 _THINKING_DISABLED: dict[str, Any] = {"type": "disabled"}
 """Top-level `thinking` payload sent on DeepSeek direct-API calls: thinking mode disabled."""
@@ -60,8 +63,9 @@ _JSON_SYSTEM = (
     '{"plan": "2-3 short lines: the exact question, Turn 1 vs follow-up, which S/R/T facts '
     "answer this turn, what the history already established, any gap or missing detail. "
     'Never shown to the user.", "declined": false, '
-    '"summary": "2-4 short, warm plain-language sentences giving the practical takeaway '
-    '(null when declined).", "sentences": [{"text": "One sentence.", '
+    '"summary": "Warm, approachable plain-language summary (2-4 short sentences, using \\n\\n '
+    "between paragraphs when helpful to separate the takeaway from key conditions or next steps; "
+    'null when declined).", "sentences": [{"text": "One sentence.", '
     '"source_ids": ["S1"], "section": null, "style": "prose", "role": "claim"}], '
     '"follow_ups": ["Short follow-up question?"], "missing_context": []}\n'
     '"role" is "claim" (default) for sourced statements, "gap" ONLY when a core point the user '
@@ -81,7 +85,7 @@ _JSON_SYSTEM = (
     'When declining, return: {"declined": true, "sentences": [], "follow_ups": [], '
     '"missing_context": []}\n'
     '"missing_context" lists the context variables the answer needed but the user did not '
-    'state, using only the values "nationality", "permit_type", "city".'
+    'state, using only the values "nationality", "permit_type", "stage", "city".'
 )
 EXCERPT_CHARS = 2500
 """Aligned with `ingestion.chunker.MAX_CHUNK_CHARS` so the answer model and verifiers see the
@@ -289,8 +293,9 @@ class StructuredAnswer(BaseModel):
     summary: str | None = Field(
         default=None,
         description=(
-            "2 to 4 short, warm, plain-language sentences explaining what the verified legal "
-            "rules below mean practically (framed as general information, never personal advice; "
+            "Warm, approachable plain-language summary (2 to 4 short sentences, using \n\n "
+            "between short paragraphs when helpful to separate the direct takeaway from key "
+            "conditions or next steps; framed as general information, never personal advice; "
             "every figure copied verbatim from cited sources; null when declined)."
         ),
     )
@@ -299,7 +304,7 @@ class StructuredAnswer(BaseModel):
         default_factory=list,
         description="Up to 3 short, figure-free follow-up questions in the answer language.",
     )
-    missing_context: list[Literal["nationality", "permit_type", "city"]] = Field(
+    missing_context: list[Literal["nationality", "permit_type", "stage", "city"]] = Field(
         default_factory=list,
         description=(
             "Context variables this answer needed to be precise but the user did not state "
@@ -518,7 +523,9 @@ def sanitise_follow_ups(items: Sequence[str]) -> tuple[str, ...]:
     return tuple(kept)
 
 
-_INLINE_LABELS_RE = re.compile(r"\s*[\(\[]\s*[SRT]\d+(?:\s*[,;/]\s*[SRT]\d+)*\s*[\)\]]")
+_INLINE_LABELS_RE = re.compile(
+    r"[ \t]*[\(\[][ \t]*[SRT]\d+(?:[ \t]*[,;/][ \t]*[SRT]\d+)*[ \t]*[\)\]]"
+)
 
 _GUILLEMET_FIXES: tuple[tuple[str, str], ...] = (
     ("<<", "«"),
@@ -541,8 +548,11 @@ def _strip_inline_labels(text: str) -> str:
     # A single trailing `>` paired with an opening « (`<< étudiant >` -> `« étudiant >` after
     # the fixes above) closes the guillemet; a standalone `>` (e.g. `> 3 mois`) never matches.
     cleaned = re.sub(r"«([^»<>]*?)>", r"«\1»", cleaned)
-    cleaned = re.sub(r"\s+([.,])", r"\1", cleaned)
-    return re.sub(r" {2,}", " ", cleaned).strip()
+    cleaned = re.sub(r"[ \t]+([.,])", r"\1", cleaned)
+    # Collapse repeated horizontal spaces per line while preserving explicit paragraph breaks.
+    normalised = cleaned.replace("\r\n", "\n").replace("\r", "\n")
+    lines = [re.sub(r"[ \t]{2,}", " ", line).strip() for line in normalised.split("\n")]
+    return "\n".join(lines).strip()
 
 
 def to_draft(

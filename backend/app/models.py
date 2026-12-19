@@ -40,9 +40,21 @@ class ModelsResponse(BaseModel):
 CATALOG: tuple[tuple[str, str, Provider, Region], ...] = (
     (
         DEEPSEEK_MODEL_ID,
-        "DeepSeek Flash (DeepSeek API)",
+        "DeepSeek V4.1 Flash (DeepSeek API)",
         "deepseek",
         "CN",
+    ),
+    (
+        "mistral-5-flash",
+        "Mistral 5 Flash (Mistral API)",
+        "mistral",
+        "EU",
+    ),
+    (
+        "mistral-large-4-0",
+        "Mistral Large 4 (Mistral API)",
+        "mistral",
+        "EU",
     ),
     (
         "zai-glm-5-3",

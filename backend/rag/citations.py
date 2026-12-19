@@ -419,39 +419,55 @@ def sanitise_summary(
     supported_chunks: Mapping[str, str],
     *,
     has_claims: bool,
-    max_chars: int = 750,
+    max_chars: int = 850,
 ) -> str | None:
     """Deterministic Rule 2 / Rule 6 guard on the friendly `summary` layer.
 
     `supported_chunks` MUST contain ONLY sources cited by surviving `claim` sentences. Any
-    summary sentence that states a figure absent from those surviving sources is dropped;
-    returns None when no claims survived or no clean summary sentence remains.
+    summary sentence that states a figure absent from those surviving sources is dropped while
+    preserving clean paragraph breaks (`\n\n`); returns None when no claims survived or no
+    clean summary sentence remains.
     """
     if not summary or not has_claims:
         return None
-    cleaned = re.sub(r"\s+", " ", summary).strip()
-    if not cleaned:
+    normalised = summary.replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not normalised:
         return None
     pool: set[str] = set()
     for text in supported_chunks.values():
         pool |= _pool_figures(text)
-    kept: list[str] = []
-    for raw_sent in _SUMMARY_SENTENCE_SPLIT.split(cleaned):
-        sent = raw_sent.strip()
-        if not sent:
+    paragraphs: list[list[str]] = []
+    for raw_para in re.split(r"\n+", normalised):
+        cleaned = re.sub(r"[ \t]+", " ", raw_para).strip()
+        if not cleaned:
             continue
-        tokens = _figure_tokens(sent, number_words=True)
-        if any(not (readings & pool) for _, readings in tokens):
-            continue
-        kept.append(sent)
-    if not kept:
+        para_kept: list[str] = []
+        for raw_sent in _SUMMARY_SENTENCE_SPLIT.split(cleaned):
+            sent = raw_sent.strip()
+            if not sent:
+                continue
+            tokens = _figure_tokens(sent, number_words=True)
+            if any(not (readings & pool) for _, readings in tokens):
+                continue
+            para_kept.append(sent)
+        if para_kept:
+            paragraphs.append(para_kept)
+    if not paragraphs:
         return None
-    out: list[str] = []
+    out_paragraphs: list[str] = []
     total = 0
-    for sent in kept:
-        extra = len(sent) + (1 if out else 0)
-        if out and total + extra > max_chars:
+    for para in paragraphs:
+        para_out: list[str] = []
+        para_sep = 2 if out_paragraphs else 0
+        for sent in para:
+            sent_sep = 1 if para_out else para_sep
+            extra = len(sent) + sent_sep
+            if (out_paragraphs or para_out) and total + extra > max_chars:
+                break
+            para_out.append(sent)
+            total += extra
+        if para_out:
+            out_paragraphs.append(" ".join(para_out))
+        if len(para_out) < len(para):
             break
-        out.append(sent)
-        total += extra
-    return " ".join(out) if out else None
+    return "\n\n".join(out_paragraphs) if out_paragraphs else None
