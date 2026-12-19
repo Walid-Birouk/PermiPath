@@ -14,6 +14,8 @@ import {
 interface ModelSwitcherProps {
   lang: Lang;
   model: ModelId;
+  /** Ids offered by the running backend; null or absent shows every known model. */
+  models?: readonly ModelId[] | null;
   onModelChange: (model: ModelId) => void;
   disabled?: boolean;
   /** Mobile header: also renders the "PermiPath" wordmark next to the model name. */
@@ -45,12 +47,15 @@ function RegionPill({ region }: { region: "EU" | "CN" }) {
 export function ModelSwitcher({
   lang,
   model,
+  models,
   onModelChange,
   disabled = false,
   showBrand = false,
   align = "left",
 }: ModelSwitcherProps) {
   const t = COPY[lang];
+  const options: readonly ModelId[] =
+    models && models.length > 0 ? MODEL_IDS.filter((id) => models.includes(id)) : MODEL_IDS;
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -74,13 +79,13 @@ export function ModelSwitcher({
 
   function openMenu() {
     if (disabled) return;
-    const idx = MODEL_IDS.findIndex((id) => id === model);
+    const idx = options.findIndex((id) => id === model);
     setActiveIndex(idx >= 0 ? idx : 0);
     setOpen(true);
   }
 
   function commit(index: number) {
-    const id = MODEL_IDS[index];
+    const id = options[index];
     if (id) onModelChange(id);
     setOpen(false);
     triggerRef.current?.focus();
@@ -92,12 +97,12 @@ export function ModelSwitcher({
       case "ArrowDown":
         event.preventDefault();
         if (!open) openMenu();
-        else setActiveIndex((i) => (i + 1) % MODEL_IDS.length);
+        else setActiveIndex((i) => (i + 1) % options.length);
         break;
       case "ArrowUp":
         event.preventDefault();
         if (!open) openMenu();
-        else setActiveIndex((i) => (i - 1 + MODEL_IDS.length) % MODEL_IDS.length);
+        else setActiveIndex((i) => (i - 1 + options.length) % options.length);
         break;
       case "Enter":
       case " ":
@@ -152,7 +157,7 @@ export function ModelSwitcher({
           className={`absolute top-full z-50 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-2xl border border-black/[0.08] bg-white/95 p-1.5 shadow-[0_12px_36px_rgba(15,23,42,0.12)] backdrop-blur-xl dark:border-white/[0.1] dark:bg-zinc-900/95 ${align === "right" ? "right-0" : "left-0"}`}
         >
           <div role="listbox" id={listboxId} aria-label={t.modelLabel} aria-activedescendant={optionId(activeIndex)}>
-            {MODEL_IDS.map((id, index) => {
+            {options.map((id, index) => {
               const active = index === activeIndex;
               const selected = id === model;
               return (

@@ -376,6 +376,8 @@ export interface Copy {
   fallbackFollowUps: Record<JourneyStage | "default", string[]>;
   errors: {
     tooShort: string;
+    modelUnavailable: string;
+    invalidRequest: string;
     rateLimited: (retryHint: string) => string;
     spendCap: string;
     upstreamUnavailable: string;
@@ -774,6 +776,10 @@ export const COPY: Record<Lang, Copy> = {
     },
     errors: {
       tooShort: "Veuillez saisir une question d’au moins 5 caractères (maximum 1 000).",
+      modelUnavailable:
+        "Ce modèle n’est pas disponible sur le serveur actuel. Choisissez un autre modèle et réessayez.",
+      invalidRequest:
+        "La requête n’a pas pu être traitée (contexte de conversation invalide). Démarrez une nouvelle conversation et réessayez.",
       rateLimited: (retryHint) =>
         `Limite quotidienne atteinte pour aujourd’hui. Vous pourrez poser de nouvelles questions ${retryHint}.`,
       spendCap:
@@ -1225,6 +1231,10 @@ export const COPY: Record<Lang, Copy> = {
     },
     errors: {
       tooShort: "Please enter a question between 5 and 1,000 characters.",
+      modelUnavailable:
+        "This model is not available on the current server. Pick another model and try again.",
+      invalidRequest:
+        "The request could not be processed (invalid conversation context). Start a new conversation and try again.",
       rateLimited: (retryHint) =>
         `Daily question limit reached. You can ask more questions ${retryHint}.`,
       spendCap:

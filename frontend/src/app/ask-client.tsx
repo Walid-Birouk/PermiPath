@@ -224,6 +224,26 @@ function isModifiedClick(e: React.MouseEvent): boolean {
   return e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0;
 }
 
+/** Map a FastAPI 422 body to the field that failed validation, so a rejected model or
+ *  malformed context is never reported as a too-short question. */
+async function classify422(res: Response): Promise<"question" | "model" | "other"> {
+  try {
+    const body = (await res.json()) as { detail?: unknown };
+    if (Array.isArray(body.detail)) {
+      const fields = body.detail.flatMap((err) => {
+        const loc = (err as { loc?: unknown }).loc;
+        return Array.isArray(loc) ? [String(loc[loc.length - 1] ?? "")] : [];
+      });
+      const locs = body.detail.map((err) => JSON.stringify((err as { loc?: unknown }).loc ?? []));
+      if (locs.some((l) => l.includes('"model"'))) return "model";
+      if (fields.length > 0 && locs.every((l) => l === '["body","question"]')) return "question";
+    }
+  } catch {
+    // Non-JSON 422 body: fall through.
+  }
+  return "other";
+}
+
 /** Rebuild the sidebar location picker option from a thread's state and derived geo. */
 function locationFromThread(thread: Thread): CommuneOption | null {
   const code = thread.state.profile.commune_code ?? null;
@@ -284,6 +304,8 @@ export function AskClient({ statusSlot }: AskClientProps) {
   const [model, setModel] = useState<ModelId | null>(null);
   // The catalog default, null until /api/models answers (or forever when it is down).
   const [defaultModel, setDefaultModel] = useState<ModelId | null>(null);
+  // Model ids offered by the running backend (`GET /api/models`); null until it answers.
+  const [availableModels, setAvailableModels] = useState<ModelId[] | null>(null);
   const [inputError, setInputError] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const pathname = usePathname();
@@ -450,6 +472,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
       const catalog = (await res.json()) as ModelsCatalog;
       if (!catalog || !Array.isArray(catalog.models)) return;
       const ids = catalog.models.map((entry) => entry.id);
+      setAvailableModels(ids);
       const fallback = ids.find((id) => id === catalog.default) ?? ids[0] ?? null;
       setDefaultModel(fallback);
       setModel((current) => (current != null && ids.includes(current) ? current : null));
@@ -882,7 +905,20 @@ export function AskClient({ statusSlot }: AskClientProps) {
         updateTurn({ status: "error", error: copy.errors.rateLimited(hint) });
         return;
       } else if (streamRes.status === 422) {
-        updateTurn({ status: "error", error: copy.errors.tooShort });
+        const field = await classify422(streamRes);
+        updateTurn({
+          status: "error",
+          error:
+            field === "model"
+              ? copy.errors.modelUnavailable
+              : field === "question"
+                ? copy.errors.tooShort
+                : copy.errors.invalidRequest,
+        });
+        if (field === "model") {
+          setModel(null);
+          void loadModels();
+        }
         return;
       } else if (streamRes.status === 504) {
         updateTurn({ status: "error", error: copy.errors.timeout });
@@ -927,7 +963,20 @@ export function AskClient({ statusSlot }: AskClientProps) {
           return;
         }
         if (response.status === 422) {
-          updateTurn({ status: "error", error: copy.errors.tooShort });
+          const field = await classify422(response);
+          updateTurn({
+            status: "error",
+            error:
+              field === "model"
+                ? copy.errors.modelUnavailable
+                : field === "question"
+                  ? copy.errors.tooShort
+                  : copy.errors.invalidRequest,
+          });
+          if (field === "model") {
+            setModel(null);
+            void loadModels();
+          }
           return;
         }
         if (response.status === 504) {
@@ -1357,7 +1406,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
         <div className="flex flex-col gap-1.5 px-3 pb-3 md:hidden">
           <ModeSwitcher lang={lang} variant="drawer" />
           <div className="flex items-center justify-between px-1.5 pt-1">
-            <ModelSwitcher lang={lang} model={selectedModel} onModelChange={setModel} disabled={isBusy} />
+            <ModelSwitcher lang={lang} model={selectedModel} models={availableModels} onModelChange={setModel} disabled={isBusy} />
             <LangToggle lang={lang} onChange={setLang} />
           </div>
         </div>
@@ -1659,6 +1708,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
               <ModelSwitcher
                 lang={lang}
                 model={selectedModel}
+                models={availableModels}
                 onModelChange={setModel}
                 disabled={isBusy}
                 align="right"
