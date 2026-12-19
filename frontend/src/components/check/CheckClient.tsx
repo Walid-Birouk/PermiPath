@@ -105,12 +105,12 @@ export function CheckClient() {
             <span className="hidden sm:inline">{copy.backToPermiPath}</span>
           </Link>
           <span className="hidden h-5 w-px shrink-0 bg-black/[0.08] lg:block dark:bg-zinc-700" aria-hidden="true" />
-          <span className="hidden min-w-0 items-center gap-2 lg:flex">
+          <Link href="/check" className="hidden min-w-0 items-center gap-2 no-underline lg:flex">
             <BrandMark size={20} />
             <span className="truncate text-sm font-semibold tracking-tight text-[#1F1F1F] dark:text-zinc-100">
               {copy.headerTitle}
             </span>
-          </span>
+          </Link>
         </div>
 
         {/* Center slot: mode switcher, always exactly centered */}

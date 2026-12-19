@@ -6,6 +6,7 @@ import {
   buildStatePills,
   type ConversationState,
   type DerivedProfile,
+  type PendingCityHint,
 } from "../lib/dossier";
 import { CloseIcon } from "../components/icons";
 
@@ -19,6 +20,7 @@ interface DossierStripProps {
    *  `null` clears the field. Rendered as an optimistic preview via
    *  `applyUiEditsPreview`, and sent as `ui_edits` on the next turn. */
   pendingUiEdits: Record<string, unknown>;
+  pendingLocation?: PendingCityHint | null;
   onReset: () => void;
 }
 
@@ -30,9 +32,16 @@ interface DossierStripProps {
  *  locally — the server response is the single source of truth — it writes explicit
  *  `null`s into `pendingUiEdits`, which clears every field on the next `/ask` turn
  *  and hides the pills immediately through the optimistic preview. */
-export function DossierStrip({ lang, state, derived, pendingUiEdits, onReset }: DossierStripProps) {
+export function DossierStrip({
+  lang,
+  state,
+  derived,
+  pendingUiEdits,
+  pendingLocation,
+  onReset,
+}: DossierStripProps) {
   const preview = applyUiEditsPreview(state, pendingUiEdits);
-  const pills = buildStatePills(preview, derived);
+  const pills = buildStatePills(preview, derived, pendingLocation);
   if (pills.length === 0) return null;
   const t = COPY[lang];
   const pillLabel = (key: string): string => {
@@ -47,6 +56,8 @@ export function DossierStrip({ lang, state, derived, pendingUiEdits, onReset }: 
         return t.dossierFields.journey_stage;
       case "city":
         return t.dossierFields.city;
+      case "occupation":
+        return t.dossierFields.occupation;
       case "salary":
         return t.dossierFields.salary_eur;
       default:

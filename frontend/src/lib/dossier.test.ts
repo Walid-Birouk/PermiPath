@@ -255,3 +255,23 @@ test("buildStatePills classifies Swiss and EU/EEA ISO codes as eu_eea instead of
     { key: "regime", value: "algerian_1968" },
   ]);
 });
+
+test("buildStatePills surfaces occupation and pending city names immediately", () => {
+  const state: ConversationState = {
+    profile: {
+      commune_code: "69123",
+      occupation: "Ingénieur logiciel",
+    },
+    frame: { stage: "job_offer" },
+  };
+  const pills = buildStatePills(state, null, {
+    code: "69123",
+    name: "Lyon",
+    department: "69",
+  });
+  assert.deepEqual(pills, [
+    { key: "stage", value: "job_offer" },
+    { key: "city", value: "Lyon · 69" },
+    { key: "occupation", value: "Ingénieur logiciel" },
+  ]);
+});

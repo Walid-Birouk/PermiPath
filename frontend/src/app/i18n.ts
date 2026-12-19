@@ -16,7 +16,7 @@ export type PermitType =
   | "private_family"
   | "receipt"
   | "other";
-export type MissingContext = "nationality" | "permit_type" | "city";
+export type MissingContext = "nationality" | "permit_type" | "stage" | "city";
 
 /** Selector order for the context panel. */
 export const NATIONALITY_ORDER: Nationality[] = [
@@ -51,6 +51,16 @@ export const INLINE_PERMIT_TYPES: PermitType[] = [
   "receipt",
 ];
 
+/** Journey stages offered as inline chips when stage is decisive and missing. */
+export const INLINE_STAGES: JourneyStage[] = [
+  "arriving",
+  "renewing",
+  "working",
+  "finishing",
+  "job_offer",
+  "settling",
+];
+
 /** ISO-3166 alpha-2 code sent as `nationality_code` for bilateral-agreement regimes. */
 export const NATIONALITY_ISO: Partial<Record<Nationality, string>> = {
   algerian: "DZ",
@@ -76,9 +86,20 @@ export function nationalityUiEdits(nat: Nationality): Record<string, unknown> {
 export function isTreatyNationality(nat: Nationality): boolean {
   return nat === "algerian" || nat === "tunisian" || nat === "moroccan";
 }
-export type ModelId = "deepseek" | "zai-glm-5-3" | "deepseek-v4-1-flash-1017";
+export type ModelId =
+  | "deepseek"
+  | "mistral-5-flash"
+  | "mistral-large-4-0"
+  | "zai-glm-5-3"
+  | "deepseek-v4-1-flash-1017";
 /** Selector order for the model switcher. */
-export const MODEL_IDS = ["deepseek", "zai-glm-5-3", "deepseek-v4-1-flash-1017"] as const;
+export const MODEL_IDS = [
+  "deepseek",
+  "mistral-5-flash",
+  "mistral-large-4-0",
+  "zai-glm-5-3",
+  "deepseek-v4-1-flash-1017",
+] as const;
 export type JourneyStage =
   | "arriving"
   | "renewing"
@@ -286,6 +307,7 @@ export interface Copy {
   missingContextPrompts: {
     nationality: string;
     permit_type: string;
+    stage: string;
     city: string;
     multi: string;
   };
@@ -338,6 +360,8 @@ export interface Copy {
   clarifyReplyPlaceholder: string;
   clarifySend: string;
   clarifyPrefix: string;
+  clarifyMultiHint: string;
+  clarifySubmitSelected: (count: number) => string;
   streamStages: Record<"routing" | "extracting" | "retrieving" | "drafting" | "verifying", string>;
   feedbackUp: string;
   feedbackDown: string;
@@ -528,22 +552,30 @@ export const COPY: Record<Lang, Copy> = {
     modelHint:
       "Choisissez le modèle de réponse (DeepSeek Flash par défaut).",
     modelOptions: {
-      deepseek: "DeepSeek Flash (défaut)",
+      deepseek: "DeepSeek V4.1 Flash (défaut)",
+      "mistral-5-flash": "Mistral 5 Flash",
+      "mistral-large-4-0": "Mistral Large 4",
       "zai-glm-5-3": "GLM 5.3",
       "deepseek-v4-1-flash-1017": "DeepSeek Flash (Mistral)",
     },
     modelShortOptions: {
       deepseek: "DeepSeek",
+      "mistral-5-flash": "Mistral 5 Flash",
+      "mistral-large-4-0": "Mistral Large 4",
       "zai-glm-5-3": "GLM 5.3",
       "deepseek-v4-1-flash-1017": "DeepSeek Flash",
     },
     modelRegions: {
       deepseek: "CN",
+      "mistral-5-flash": "EU",
+      "mistral-large-4-0": "EU",
       "zai-glm-5-3": "EU",
       "deepseek-v4-1-flash-1017": "EU",
     },
     modelDescriptions: {
-      deepseek: "Par défaut · API DeepSeek directe",
+      deepseek: "Par défaut · DeepSeek V4.1 Flash",
+      "mistral-5-flash": "Rapide & économique · API Mistral",
+      "mistral-large-4-0": "Modèle phare · API Mistral",
       "zai-glm-5-3": "Précision maximale · API Mistral",
       "deepseek-v4-1-flash-1017": "Rapide · API Mistral",
     },
@@ -670,9 +702,12 @@ export const COPY: Record<Lang, Copy> = {
     hideLegalBasis: "Masquer le cadre juridique détaillé",
     gapLabel: "Point non couvert par les textes indexés",
     clarifyLabel: "Pour préciser votre situation",
-    clarifyReplyPlaceholder: "Répondre en quelques mots…",
+    clarifyReplyPlaceholder: "Ajouter un détail ou répondre…",
     clarifySend: "Envoyer",
     clarifyPrefix: "Précision :",
+    clarifyMultiHint: "Sélectionnez vos critères ci-dessus puis cliquez sur envoyer.",
+    clarifySubmitSelected: (count) =>
+      `Relancer avec ${count} précision${count > 1 ? "s" : ""}`,
     streamStages: {
       routing: "Analyse de votre demande…",
       extracting: "Identification du régime applicable…",
@@ -783,9 +818,10 @@ export const COPY: Record<Lang, Copy> = {
       nationality:
         "Quelle est votre nationalité ? Certains accords bilatéraux (Algérie, Tunisie, Maroc) appliquent des règles spécifiques.",
       permit_type: "Quel titre de séjour détenez-vous actuellement ?",
+      stage: "À quelle étape de votre séjour ou démarche en France êtes-vous ?",
       city: "Dans quelle ville ou commune résidez-vous ?",
       multi:
-        "Cliquez sur une précision ci-dessous (ou répondez en quelques mots) pour cibler la réponse.",
+        "Sélectionnez vos critères ci-dessous (ou ajoutez quelques mots) puis envoyez pour cibler la réponse.",
     },
     permitTypeLabel: "Type de titre",
     permitTypeAny: "Peu importe",
@@ -967,22 +1003,30 @@ export const COPY: Record<Lang, Copy> = {
     modelHint:
       "Choose the answer model (DeepSeek Flash by default).",
     modelOptions: {
-      deepseek: "DeepSeek Flash (default)",
+      deepseek: "DeepSeek V4.1 Flash (default)",
+      "mistral-5-flash": "Mistral 5 Flash",
+      "mistral-large-4-0": "Mistral Large 4",
       "zai-glm-5-3": "GLM 5.3",
       "deepseek-v4-1-flash-1017": "DeepSeek Flash (Mistral)",
     },
     modelShortOptions: {
       deepseek: "DeepSeek",
+      "mistral-5-flash": "Mistral 5 Flash",
+      "mistral-large-4-0": "Mistral Large 4",
       "zai-glm-5-3": "GLM 5.3",
       "deepseek-v4-1-flash-1017": "DeepSeek Flash",
     },
     modelRegions: {
       deepseek: "CN",
+      "mistral-5-flash": "EU",
+      "mistral-large-4-0": "EU",
       "zai-glm-5-3": "EU",
       "deepseek-v4-1-flash-1017": "EU",
     },
     modelDescriptions: {
-      deepseek: "Default · direct DeepSeek API",
+      deepseek: "Default · DeepSeek V4.1 Flash",
+      "mistral-5-flash": "Fast & low-cost · Mistral API",
+      "mistral-large-4-0": "Flagship EU · Mistral API",
       "zai-glm-5-3": "Highest accuracy · Mistral API",
       "deepseek-v4-1-flash-1017": "Fast · Mistral API",
     },
@@ -1109,9 +1153,12 @@ export const COPY: Record<Lang, Copy> = {
     hideLegalBasis: "Hide full legal basis",
     gapLabel: "Not covered in indexed official texts",
     clarifyLabel: "Refine for your situation",
-    clarifyReplyPlaceholder: "Reply in a few words…",
+    clarifyReplyPlaceholder: "Add a detail or reply…",
     clarifySend: "Send",
     clarifyPrefix: "Clarification:",
+    clarifyMultiHint: "Select your details above, then click send.",
+    clarifySubmitSelected: (count) =>
+      `Send with ${count} detail${count === 1 ? "" : "s"}`,
     streamStages: {
       routing: "Analyzing your question…",
       extracting: "Identifying governing regime…",
@@ -1222,9 +1269,10 @@ export const COPY: Record<Lang, Copy> = {
       nationality:
         "What is your nationality? Certain bilateral agreements (Algeria, Tunisia, Morocco) apply specific rules.",
       permit_type: "Which residence permit do you currently hold?",
+      stage: "Which stage of your stay or application in France are you at?",
       city: "Which city or commune do you live in?",
       multi:
-        "Pick a detail below (or reply in a few words) to narrow down the answer.",
+        "Select your details below (or add a short note), then send to narrow down the answer.",
     },
     permitTypeLabel: "Permit type",
     permitTypeAny: "Any",

@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import type { ReactNode } from "react";
 
 import type { EligibilityResponse, Lang, Verdict } from "../../lib/eligibility";
@@ -71,30 +72,47 @@ function WarningCallout({ children }: { children: ReactNode }) {
  * (`turn-card.tsx::renderCitations`): 18px mono pills, anchored to their numbered source
  * in SOURCES OFFICIELLES below. Only numbers that exist in `citations` become pills.
  */
+function isModifiedClick(e: React.MouseEvent): boolean {
+  return e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0;
+}
+
 function CitationPills({
   numbers,
-  cited,
+  citationsByNumber,
   copy,
 }: {
   numbers: number[];
-  cited: Set<number>;
+  citationsByNumber: Map<number, { url: string; title: string }>;
   copy: CheckCopy;
 }) {
-  const shown = numbers.filter((n) => cited.has(n));
+  const shown = numbers.filter((n) => citationsByNumber.has(n));
   if (shown.length === 0) return null;
   return (
     <span className="ml-1 inline-flex flex-wrap items-center gap-0.5 align-baseline">
-      {shown.map((n) => (
-        <a
-          key={n}
-          href={`#check-cite-${n}`}
-          title={copy.citationsHeading}
-          aria-label={`Source ${n}`}
-          className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-slate-200/80 px-1 font-mono text-[10px] font-semibold leading-none text-slate-700 no-underline transition-colors hover:bg-primary-100 hover:text-primary-800 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-primary-950 dark:hover:text-primary-300"
-        >
-          {n}
-        </a>
-      ))}
+      {shown.map((n) => {
+        const cite = citationsByNumber.get(n);
+        const href = cite ? safeHref(cite.url) : null;
+        return (
+          <a
+            key={n}
+            href={href ?? `#check-cite-${n}`}
+            target={href ? "_blank" : undefined}
+            rel={href ? "noopener noreferrer" : undefined}
+            title={cite?.title || copy.citationsHeading}
+            aria-label={`Source ${n}`}
+            onClick={(e) => {
+              if (!href || isModifiedClick(e)) return;
+              e.preventDefault();
+              document
+                .getElementById(`check-cite-${n}`)
+                ?.scrollIntoView({ behavior: "smooth", block: "center" });
+            }}
+            className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-slate-200/80 px-1 font-mono text-[10px] font-semibold leading-none text-slate-700 no-underline transition-colors hover:bg-primary-100 hover:text-primary-800 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-primary-950 dark:hover:text-primary-300"
+          >
+            {n}
+          </a>
+        );
+      })}
     </span>
   );
 }
@@ -112,7 +130,9 @@ function CitedSummary({
   response: EligibilityResponse;
   copy: CheckCopy;
 }) {
-  const cited = new Set(response.citations.map((c) => c.n));
+  const citationsByNumber = new Map(
+    response.citations.map((c) => [c.n, { url: c.url, title: c.title }]),
+  );
   return (
     <p className="text-sm leading-relaxed text-[#3c4043] dark:text-zinc-300">
       {response.summary_sentences?.length ? (
@@ -120,16 +140,20 @@ function CitedSummary({
           <span key={index}>
             {index > 0 ? " " : ""}
             {sentence.text}
-            <CitationPills numbers={sentence.citations} cited={cited} copy={copy} />
+            <CitationPills
+              numbers={sentence.citations}
+              citationsByNumber={citationsByNumber}
+              copy={copy}
+            />
           </span>
         ))
       ) : (
         summarySegments(response.summary).map((segment, index) =>
-          segment.n !== null && cited.has(segment.n) ? (
+          segment.n !== null && citationsByNumber.has(segment.n) ? (
             <CitationPills
               key={index}
               numbers={[segment.n]}
-              cited={cited}
+              citationsByNumber={citationsByNumber}
               copy={copy}
             />
           ) : (
@@ -284,13 +308,18 @@ export function ResultView({ response, lang, onReset }: ResultViewProps) {
 
       <div className="flex flex-wrap items-center gap-3">
         <CompliancePdfButton response={response} lang={lang} />
-        <button
-          type="button"
-          onClick={onReset}
-          className="inline-flex h-10 items-center justify-center rounded-xl px-4 text-sm font-medium text-[#5F6368] transition-colors hover:bg-black/[0.04] hover:text-[#1F1F1F] dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+        <Link
+          href="/check"
+          prefetch={false}
+          onClick={(e) => {
+            if (isModifiedClick(e)) return;
+            e.preventDefault();
+            onReset();
+          }}
+          className="inline-flex h-10 items-center justify-center rounded-xl px-4 text-sm font-medium text-[#5F6368] no-underline transition-colors hover:bg-black/[0.04] hover:text-[#1F1F1F] dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
         >
           + {copy.newCheck}
-        </button>
+        </Link>
       </div>
     </section>
   );

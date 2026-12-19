@@ -305,8 +305,14 @@ export function stateFromLegacyThread(legacy: LegacyThreadSnapshot): Conversatio
 /** One summary pill of the conversation state (dossier strip). Values stay raw
  *  (enum ids / codes); localization happens in the component via i18n labels. */
 export interface StatePill {
-  key: "nationality" | "regime" | "permit" | "stage" | "city" | "salary";
+  key: "nationality" | "regime" | "permit" | "stage" | "city" | "occupation" | "salary";
   value: string | number;
+}
+
+export interface PendingCityHint {
+  code: string;
+  name: string;
+  department?: string;
 }
 
 /** Non-empty pills of a (possibly preview-merged) state, in stable display order.
@@ -315,6 +321,7 @@ export interface StatePill {
 export function buildStatePills(
   state: ConversationState | null | undefined,
   derived: DerivedProfile | null | undefined,
+  pendingCity?: PendingCityHint | null,
 ): StatePill[] {
   const pills: StatePill[] = [];
   if (!state) return pills;
@@ -370,11 +377,17 @@ export function buildStatePills(
   if (state.frame?.stage) pills.push({ key: "stage", value: state.frame.stage });
   const communeCode = state.profile?.commune_code ?? null;
   if (communeCode) {
-    const name = derived?.commune_name;
-    const dept = derived?.department_code;
-    const region = derived?.region_code;
+    const matchesPending = pendingCity && pendingCity.code === communeCode;
+    const name = matchesPending ? pendingCity.name : derived?.commune_name;
+    const dept = matchesPending
+      ? (pendingCity.department || derived?.department_code)
+      : derived?.department_code;
+    const region = matchesPending ? undefined : derived?.region_code;
     const place = [name ?? communeCode, dept, region].filter(Boolean).join(" · ");
     pills.push({ key: "city", value: place });
+  }
+  if (state.profile?.occupation) {
+    pills.push({ key: "occupation", value: state.profile.occupation });
   }
   if (typeof state.profile?.salary_gross === "number") {
     pills.push({ key: "salary", value: state.profile.salary_gross });

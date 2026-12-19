@@ -357,7 +357,7 @@ function JobTensionCard({
             onChange={(e) => setFilter(e.target.value)}
             placeholder={isFr ? "Filtrer les métiers…" : "Filter jobs…"}
             aria-label={isFr ? "Filtrer les métiers" : "Filter jobs"}
-            className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-500 focus:border-primary-500 focus:outline-none dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
+            className="pp-field mt-2 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-500 focus:border-[#1A56DB] focus:ring-[3px] focus:ring-[#1A56DB]/15 focus:outline-none dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
           />
           <ul className="mt-1.5 flex max-h-56 flex-col gap-1 overflow-y-auto">
             {visible.slice(0, 50).map((j, i) => (

@@ -4,9 +4,9 @@ import metricsData from "./data.json";
 import { MetricsClient, MetricsSnapshot } from "./metrics-client";
 
 export const metadata: Metadata = {
-  title: "Metrics & Costs — PermiPath",
+  title: "Metrics & Costs | PermiPath",
   description:
-    "Live Mistral API running costs, monthly budget cap, and verified evaluation benchmarks for PermiPath.",
+    "Verified accuracy benchmarks across official French immigration sources and live API running costs for PermiPath.",
 };
 
 export default function MetricsPage() {

@@ -150,7 +150,7 @@ export function AuthModal({ lang, open, mode, onClose, onModeChange }: AuthModal
   }
 
   const inputClass =
-    "w-full rounded-lg border border-black/[0.1] bg-white px-3 py-2 text-sm text-[#1F1F1F] outline-none focus:border-[#1A56DB] focus:ring-[3px] focus:ring-[#1A56DB]/15 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100";
+    "pp-field w-full rounded-lg border border-black/[0.1] bg-white px-3 py-2 text-sm text-[#1F1F1F] outline-none focus:border-[#1A56DB] focus:ring-[3px] focus:ring-[#1A56DB]/15 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100";
 
   const title = isReset ? t.resetTitle : t.accountTitle;
 

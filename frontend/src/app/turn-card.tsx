@@ -12,6 +12,7 @@ import {
   COPY,
   INLINE_NATIONALITY_ORDER,
   INLINE_PERMIT_TYPES,
+  INLINE_STAGES,
   isTreatyNationality,
   JourneyStage,
   Lang,
@@ -28,6 +29,7 @@ import {
   AlertCircleIcon,
   ArrowUpIcon,
   BookOpenIcon,
+  CheckIcon,
   ChevronDownIcon,
   CloseIcon,
   CopyIcon,
@@ -132,6 +134,14 @@ function cleanSourceTitle(title: string): string {
 
 function formatCopyText(question: string, res: AskResponse): string {
   const lines: string[] = [`# ${question}`, ""];
+  if (res.kind === "answer" && res.summary) {
+    for (const para of res.summary
+      .split(/\n+/)
+      .map((p) => p.trim())
+      .filter(Boolean)) {
+      lines.push(para, "");
+    }
+  }
   const blocks =
     res.blocks && res.blocks.length > 0
       ? res.blocks
@@ -258,13 +268,18 @@ function FeedbackButton({
 }
 
 const OPTION_PILL_CLASS =
-  "rounded-full border border-slate-200/90 bg-white px-3 py-1 text-xs font-medium text-slate-700 transition-colors hover:border-primary-300 hover:bg-primary-50/70 hover:text-primary-800 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-primary-700 dark:hover:bg-primary-950/60 dark:hover:text-primary-300";
+  "inline-flex items-center gap-1 rounded-full border border-slate-200/90 bg-white px-3 py-1 text-xs font-medium text-slate-700 transition-colors hover:border-primary-300 hover:bg-primary-50/70 hover:text-primary-800 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-primary-700 dark:hover:bg-primary-950/60 dark:hover:text-primary-300";
+
+const OPTION_PILL_SELECTED_CLASS =
+  "inline-flex items-center gap-1 rounded-full border border-primary-500 bg-primary-50 px-3 py-1 text-xs font-semibold text-primary-800 ring-1 ring-primary-500/20 transition-colors disabled:opacity-50 dark:border-primary-400 dark:bg-primary-950/70 dark:text-primary-200 dark:ring-primary-400/25";
 
 /**
- * Unified one-click orientation panel placed at the end of the latest turn.
- * Handles both free-form clarifying questions and structured missing-context
- * prompts (nationality, permit type, city) identically: clicking any pill,
- * picking a city, or sending a short reply submits immediately as a follow-up.
+ * Unified orientation panel placed at the end of the latest turn.
+ * Handles clarifying questions and structured missing-context prompts
+ * (permit type, nationality, journey stage, city). When only one option group
+ * is shown, clicking a pill submits immediately; when two or more groups are
+ * shown, selections are staged so the user can combine multiple answers before
+ * sending.
  */
 function OrientationPanel({
   clarifyQuestion,
@@ -285,6 +300,11 @@ function OrientationPanel({
 }) {
   const t = COPY[uiLang];
   const [replyText, setReplyText] = useState("");
+  const [selectedChoice, setSelectedChoice] = useState<string | null>(null);
+  const [selectedPermit, setSelectedPermit] = useState<PermitType | null>(null);
+  const [selectedNationality, setSelectedNationality] = useState<Nationality | null>(null);
+  const [selectedStage, setSelectedStage] = useState<JourneyStage | null>(null);
+  const [selectedCity, setSelectedCity] = useState<CommuneOption | null>(null);
 
   const rawChoices = clarifyQuestion ? extractClarifyChoices(clarifyQuestion) : [];
   const hasMissing = missing.length > 0;
@@ -295,10 +315,23 @@ function OrientationPanel({
     ...(missing.includes("nationality")
       ? INLINE_NATIONALITY_ORDER.map((nat) => t.nationalityOptions[nat])
       : []),
+    ...(missing.includes("stage")
+      ? INLINE_STAGES.map((st) => t.stages[st])
+      : []),
   ];
-  // Avoid showing two overlapping rows of chips (e.g. extracted permit options stacked
-  // above the canonical permit pills): keep the canonical structured pills with ui_edits.
   const choices = choicesOverlapStructuredOptions(rawChoices, structuredLabels) ? [] : rawChoices;
+
+  const hasPermitGroup = missing.includes("permit_type");
+  const hasNationalityGroup = missing.includes("nationality");
+  const hasStageGroup = missing.includes("stage");
+  const hasCityGroup = missing.includes("city");
+  const groupCount =
+    (choices.length > 0 ? 1 : 0) +
+    (hasPermitGroup ? 1 : 0) +
+    (hasNationalityGroup ? 1 : 0) +
+    (hasStageGroup ? 1 : 0) +
+    (hasCityGroup ? 1 : 0);
+  const isMultiGroup = groupCount > 1;
 
   const promptText =
     clarifyQuestion ??
@@ -306,29 +339,80 @@ function OrientationPanel({
       ? t.missingContextPrompts.nationality
       : missing.length === 1 && missing[0] === "permit_type"
         ? t.missingContextPrompts.permit_type
-        : missing.length === 1 && missing[0] === "city"
-          ? t.missingContextPrompts.city
-          : t.missingContextPrompts.multi);
+        : missing.length === 1 && missing[0] === "stage"
+          ? t.missingContextPrompts.stage
+          : missing.length === 1 && missing[0] === "city"
+            ? t.missingContextPrompts.city
+            : t.missingContextPrompts.multi);
 
   const showGroupLabels = choices.length > 0 || missing.length > 1;
+
+  const selectedCount =
+    (selectedChoice ? 1 : 0) +
+    (selectedPermit ? 1 : 0) +
+    (selectedNationality ? 1 : 0) +
+    (selectedStage ? 1 : 0) +
+    (selectedCity ? 1 : 0);
+
+  function resetSelections() {
+    setReplyText("");
+    setSelectedChoice(null);
+    setSelectedPermit(null);
+    setSelectedNationality(null);
+    setSelectedStage(null);
+    setSelectedCity(null);
+  }
 
   function submitChoice(
     label: string,
     uiEdits?: Record<string, unknown>,
     pickedLocation?: CommuneOption | null,
   ) {
-    const formatted = formatClarifyReply(label, t.clarifyPrefix, true);
+    const extra = replyText.trim();
+    const combined = extra ? `${label} · ${extra}` : label;
+    const formatted = formatClarifyReply(combined, t.clarifyPrefix, true);
     if (!formatted || disabled) return;
-    setReplyText("");
+    resetSelections();
     onFollowUp(formatted, uiEdits, pickedLocation);
   }
 
-  function submitFreeText(raw: string) {
-    const formatted = formatClarifyReply(raw, t.clarifyPrefix, false);
-    if (!formatted || disabled) return;
-    setReplyText("");
-    onFollowUp(formatted);
+  function submitStaged() {
+    if (disabled) return;
+    const labels: string[] = [];
+    const edits: Record<string, unknown> = {};
+    if (selectedChoice) {
+      labels.push(selectedChoice);
+    }
+    if (selectedPermit) {
+      labels.push(t.permitTypeOptions[selectedPermit]);
+      edits.current_permit = selectedPermit;
+    }
+    if (selectedNationality) {
+      labels.push(t.nationalityOptions[selectedNationality]);
+      Object.assign(edits, nationalityUiEdits(selectedNationality));
+    }
+    if (selectedStage) {
+      labels.push(t.stages[selectedStage]);
+      edits.stage = selectedStage;
+    }
+    if (selectedCity) {
+      labels.push(`${selectedCity.name} (${selectedCity.department})`);
+      edits.commune_code = selectedCity.code;
+    }
+    const extra = replyText.trim();
+    if (extra) {
+      labels.push(extra);
+    }
+    if (labels.length === 0) return;
+    const raw = labels.join(" · ");
+    const formatted = formatClarifyReply(raw, t.clarifyPrefix, selectedCount > 0);
+    if (!formatted) return;
+    const picked = selectedCity;
+    resetSelections();
+    onFollowUp(formatted, Object.keys(edits).length > 0 ? edits : undefined, picked ?? undefined);
   }
+
+  const canSubmit = !disabled && (selectedCount > 0 || replyText.trim().length > 0);
 
   return (
     <section
@@ -351,17 +435,28 @@ function OrientationPanel({
 
       {choices.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
-          {choices.map((choice) => (
-            <button
-              key={choice}
-              type="button"
-              disabled={disabled}
-              onClick={() => submitChoice(choice)}
-              className={OPTION_PILL_CLASS}
-            >
-              {choice}
-            </button>
-          ))}
+          {choices.map((choice) => {
+            const active = isMultiGroup && selectedChoice === choice;
+            return (
+              <button
+                key={choice}
+                type="button"
+                disabled={disabled}
+                aria-pressed={isMultiGroup ? active : undefined}
+                onClick={() => {
+                  if (isMultiGroup) {
+                    setSelectedChoice((prev) => (prev === choice ? null : choice));
+                  } else {
+                    submitChoice(choice);
+                  }
+                }}
+                className={active ? OPTION_PILL_SELECTED_CLASS : OPTION_PILL_CLASS}
+              >
+                {active && <CheckIcon className="h-3 w-3 shrink-0" />}
+                {choice}
+              </button>
+            );
+          })}
         </div>
       )}
 
@@ -373,7 +468,7 @@ function OrientationPanel({
               : ""
           }`}
         >
-          {missing.includes("permit_type") && (
+          {hasPermitGroup && (
             <div className="flex flex-col gap-1.5">
               {showGroupLabels && (
                 <span className="text-[10px] font-medium uppercase tracking-wide text-slate-500 dark:text-zinc-500">
@@ -381,22 +476,33 @@ function OrientationPanel({
                 </span>
               )}
               <div className="flex flex-wrap gap-1.5">
-                {INLINE_PERMIT_TYPES.map((pt) => (
-                  <button
-                    key={pt}
-                    type="button"
-                    disabled={disabled}
-                    onClick={() => submitChoice(t.permitTypeOptions[pt], { current_permit: pt })}
-                    className={OPTION_PILL_CLASS}
-                  >
-                    {t.permitTypeOptions[pt]}
-                  </button>
-                ))}
+                {INLINE_PERMIT_TYPES.map((pt) => {
+                  const active = isMultiGroup && selectedPermit === pt;
+                  return (
+                    <button
+                      key={pt}
+                      type="button"
+                      disabled={disabled}
+                      aria-pressed={isMultiGroup ? active : undefined}
+                      onClick={() => {
+                        if (isMultiGroup) {
+                          setSelectedPermit((prev) => (prev === pt ? null : pt));
+                        } else {
+                          submitChoice(t.permitTypeOptions[pt], { current_permit: pt });
+                        }
+                      }}
+                      className={active ? OPTION_PILL_SELECTED_CLASS : OPTION_PILL_CLASS}
+                    >
+                      {active && <CheckIcon className="h-3 w-3 shrink-0" />}
+                      {t.permitTypeOptions[pt]}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}
 
-          {missing.includes("nationality") && (
+          {hasNationalityGroup && (
             <div className="flex flex-col gap-1.5">
               {showGroupLabels && (
                 <span className="text-[10px] font-medium uppercase tracking-wide text-slate-500 dark:text-zinc-500">
@@ -404,22 +510,67 @@ function OrientationPanel({
                 </span>
               )}
               <div className="flex flex-wrap gap-1.5">
-                {INLINE_NATIONALITY_ORDER.map((nat) => (
-                  <button
-                    key={nat}
-                    type="button"
-                    disabled={disabled}
-                    onClick={() => submitChoice(t.nationalityOptions[nat], nationalityUiEdits(nat))}
-                    className={OPTION_PILL_CLASS}
-                  >
-                    {t.nationalityOptions[nat]}
-                  </button>
-                ))}
+                {INLINE_NATIONALITY_ORDER.map((nat) => {
+                  const active = isMultiGroup && selectedNationality === nat;
+                  return (
+                    <button
+                      key={nat}
+                      type="button"
+                      disabled={disabled}
+                      aria-pressed={isMultiGroup ? active : undefined}
+                      onClick={() => {
+                        if (isMultiGroup) {
+                          setSelectedNationality((prev) => (prev === nat ? null : nat));
+                        } else {
+                          submitChoice(t.nationalityOptions[nat], nationalityUiEdits(nat));
+                        }
+                      }}
+                      className={active ? OPTION_PILL_SELECTED_CLASS : OPTION_PILL_CLASS}
+                    >
+                      {active && <CheckIcon className="h-3 w-3 shrink-0" />}
+                      {t.nationalityOptions[nat]}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}
 
-          {missing.includes("city") && (
+          {hasStageGroup && (
+            <div className="flex flex-col gap-1.5">
+              {showGroupLabels && (
+                <span className="text-[10px] font-medium uppercase tracking-wide text-slate-500 dark:text-zinc-500">
+                  {t.stageLabel}
+                </span>
+              )}
+              <div className="flex flex-wrap gap-1.5">
+                {INLINE_STAGES.map((st) => {
+                  const active = isMultiGroup && selectedStage === st;
+                  return (
+                    <button
+                      key={st}
+                      type="button"
+                      disabled={disabled}
+                      aria-pressed={isMultiGroup ? active : undefined}
+                      onClick={() => {
+                        if (isMultiGroup) {
+                          setSelectedStage((prev) => (prev === st ? null : st));
+                        } else {
+                          submitChoice(t.stages[st], { stage: st });
+                        }
+                      }}
+                      className={active ? OPTION_PILL_SELECTED_CLASS : OPTION_PILL_CLASS}
+                    >
+                      {active && <CheckIcon className="h-3 w-3 shrink-0" />}
+                      {t.stages[st]}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {hasCityGroup && (
             <div className="flex flex-col gap-1.5">
               {showGroupLabels && (
                 <span className="text-[10px] font-medium uppercase tracking-wide text-slate-500 dark:text-zinc-500">
@@ -428,15 +579,18 @@ function OrientationPanel({
               )}
               <LocationPicker
                 lang={uiLang}
-                value={null}
+                value={isMultiGroup ? selectedCity : null}
                 disabled={disabled}
                 onChange={(commune) => {
-                  if (!commune) return;
-                  submitChoice(
-                    `${commune.name} (${commune.department})`,
-                    { commune_code: commune.code },
-                    commune,
-                  );
+                  if (isMultiGroup) {
+                    setSelectedCity(commune);
+                  } else if (commune) {
+                    submitChoice(
+                      `${commune.name} (${commune.department})`,
+                      { commune_code: commune.code },
+                      commune,
+                    );
+                  }
                 }}
               />
             </div>
@@ -444,12 +598,30 @@ function OrientationPanel({
         </div>
       )}
 
+      {isMultiGroup && selectedCount === 0 && (
+        <p className="text-[11px] text-slate-500 dark:text-zinc-400">{t.clarifyMultiHint}</p>
+      )}
+
+      {isMultiGroup && selectedCount > 0 && (
+        <div className="flex items-center justify-end">
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={submitStaged}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-primary-600 px-3 py-1.5 text-xs font-medium text-white shadow-xs transition-colors hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-primary-500 dark:hover:bg-primary-400"
+          >
+            <span>{t.clarifySubmitSelected(selectedCount)}</span>
+            <ArrowUpIcon className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          submitFreeText(replyText);
+          submitStaged();
         }}
-        className="flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-2.5 py-1.5 focus-within:border-primary-400 focus-within:ring-2 focus-within:ring-primary-500/15 dark:border-zinc-700/80 dark:bg-zinc-950/70 dark:focus-within:border-primary-500"
+        className="pp-field flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-2.5 py-1.5 transition-all focus-within:border-[#1A56DB] focus-within:ring-[3px] focus-within:ring-[#1A56DB]/15 dark:border-zinc-700/80 dark:bg-zinc-950/70 dark:focus-within:border-[#8AB4F8]/70 dark:focus-within:ring-[#8AB4F8]/20"
       >
         <input
           type="text"
@@ -462,7 +634,7 @@ function OrientationPanel({
         />
         <button
           type="submit"
-          disabled={disabled || replyText.trim().length === 0}
+          disabled={!canSubmit}
           aria-label={t.clarifySend}
           title={t.clarifySend}
           className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-primary-600 text-white transition-colors hover:bg-primary-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 dark:bg-primary-500 dark:hover:bg-primary-400 dark:disabled:bg-zinc-800 dark:disabled:text-zinc-600"
@@ -474,6 +646,11 @@ function OrientationPanel({
   );
 }
 
+
+/** True when the user triggers native link opening (middle-click / Mouse 3, Ctrl/Cmd/Shift/Alt+click). */
+function isModifiedClick(e: React.MouseEvent): boolean {
+  return e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0;
+}
 
 const BRIEF_STATUS_BADGE: Record<string, string> = {
   meets:
@@ -488,13 +665,17 @@ const BRIEF_STATUS_BADGE: Record<string, string> = {
 function LegalBriefStrip({
   brief,
   lang,
+  defaultOpen = true,
+  sources,
   onSelectSource,
 }: {
   brief: LegalBrief;
   lang: Lang;
+  defaultOpen?: boolean;
+  sources?: SourceItem[];
   onSelectSource?: (n: number) => void;
 }) {
-  const [mobileOpen, setMobileOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const factsPanelId = useId();
   const t = COPY[lang];
   const hasFacts = brief.verified_facts.length > 0;
@@ -513,10 +694,10 @@ function LegalBriefStrip({
         <>
           <button
             type="button"
-            onClick={() => setMobileOpen((v) => !v)}
-            aria-expanded={mobileOpen}
+            onClick={() => setOpen((v) => !v)}
+            aria-expanded={open}
             aria-controls={factsPanelId}
-            className="flex w-full items-center justify-between gap-2 text-left sm:hidden"
+            className="flex w-full items-center justify-between gap-2 text-left"
           >
             <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-700 dark:text-zinc-300">
@@ -529,58 +710,76 @@ function LegalBriefStrip({
                 {regimeLabel}
               </span>
             </div>
-            <ChevronDownIcon
-              className={`h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform duration-200 dark:text-zinc-500 ${
-                mobileOpen ? "rotate-180" : ""
-              }`}
-            />
+            <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-zinc-400">
+              <span>{open ? t.collapseLabel : t.expandLabel}</span>
+              <ChevronDownIcon
+                className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                  open ? "rotate-180" : ""
+                }`}
+              />
+            </span>
           </button>
-          <div className="hidden flex-wrap items-center justify-between gap-2 sm:flex">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-600 dark:text-zinc-400">
-              {t.briefHeading}
-            </span>
-            <span className="rounded-full border border-emerald-200/80 bg-emerald-50/80 px-2.5 py-0.5 text-[11px] font-medium text-emerald-800 dark:border-emerald-900/70 dark:bg-emerald-950/50 dark:text-emerald-300">
-              {regimeLabel}
-            </span>
-          </div>
-          <div
-            id={factsPanelId}
-            className={`${mobileOpen ? "grid" : "hidden sm:grid"} grid-cols-1 gap-2 sm:grid-cols-2`}
-          >
-            {brief.verified_facts.map((fact, idx) => (
-              <div
-                key={`${fact.label}-${idx}`}
-                className="flex items-start justify-between gap-2 rounded-lg border border-slate-200/75 bg-white px-3 py-2 text-xs dark:border-zinc-800/80 dark:bg-zinc-900/70"
-              >
-                <div className="flex min-w-0 flex-col gap-0.5">
-                  <span className="text-[11px] text-slate-600 dark:text-zinc-400">
-                    {fact.label}
-                  </span>
-                  <span className="font-semibold text-slate-900 dark:text-zinc-100">
-                    {fact.value}
-                  </span>
-                </div>
-                <div className="flex shrink-0 items-center gap-1">
-                  <span
-                    className={`rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${
-                      BRIEF_STATUS_BADGE[fact.status] ?? BRIEF_STATUS_BADGE.info
-                    }`}
-                  >
-                    {t.briefStatusLabels[fact.status] ?? fact.status}
-                  </span>
-                  {fact.source != null && onSelectSource && (
-                    <button
-                      type="button"
-                      onClick={() => onSelectSource(fact.source!)}
-                      className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[10px] font-semibold text-slate-700 hover:bg-primary-100 hover:text-primary-800 dark:bg-zinc-800 dark:text-zinc-300"
+          {open && (
+            <div id={factsPanelId} className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {brief.verified_facts.map((fact, idx) => (
+                <div
+                  key={`${fact.label}-${idx}`}
+                  className="flex items-start justify-between gap-2 rounded-lg border border-slate-200/75 bg-white px-3 py-2 text-xs dark:border-zinc-800/80 dark:bg-zinc-900/70"
+                >
+                  <div className="flex min-w-0 flex-col gap-0.5">
+                    <span className="text-[11px] text-slate-600 dark:text-zinc-400">
+                      {fact.label}
+                    </span>
+                    <span className="font-semibold text-slate-900 dark:text-zinc-100">
+                      {fact.value}
+                    </span>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <span
+                      className={`rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${
+                        BRIEF_STATUS_BADGE[fact.status] ?? BRIEF_STATUS_BADGE.info
+                      }`}
                     >
-                      {fact.source}
-                    </button>
-                  )}
+                      {t.briefStatusLabels[fact.status] ?? fact.status}
+                    </span>
+                    {fact.source != null && onSelectSource && (() => {
+                      const src = sources?.find((s) => s.n === fact.source);
+                      const href = src ? safeHref(src.url) : null;
+                      const badgeClass =
+                        "rounded bg-slate-100 px-1 py-0.5 font-mono text-[10px] font-semibold text-slate-700 no-underline hover:bg-primary-100 hover:text-primary-800 dark:bg-zinc-800 dark:text-zinc-300";
+                      if (href) {
+                        return (
+                          <a
+                            href={href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title={src ? cleanSourceTitle(src.title) : undefined}
+                            onClick={(e) => {
+                              if (isModifiedClick(e)) return;
+                              e.preventDefault();
+                              onSelectSource(fact.source!);
+                            }}
+                            className={badgeClass}
+                          >
+                            {fact.source}
+                          </a>
+                        );
+                      }
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => onSelectSource(fact.source!)}
+                          className={badgeClass}
+                        >
+                          {fact.source}
+                        </button>
+                      );
+                    })()}
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </>
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -680,7 +879,7 @@ function TurnLoadingCard({
       )}
       {streamBrief && (
         <div className="flex flex-col gap-2.5 pt-1">
-          <LegalBriefStrip brief={streamBrief.brief} lang={uiLang} />
+          <LegalBriefStrip brief={streamBrief.brief} lang={uiLang} defaultOpen={true} />
           {streamBrief.tool_cards.length > 0 && (
             <ToolCards cards={streamBrief.tool_cards} lang={uiLang} />
           )}
@@ -759,7 +958,7 @@ export function TurnCard({
     isLatest &&
     (res?.kind === "answer" || res?.kind === "abstain") &&
     (Boolean(orientationQuestion) || missing.length > 0);
-  const contextKey = `${turn.nationality}|${turn.permitType ?? ""}|${turn.location?.code ?? ""}|${orientationQuestion ?? ""}`;
+  const contextKey = `${turn.nationality}|${turn.permitType ?? ""}|${turn.stage}|${turn.location?.code ?? ""}|${orientationQuestion ?? ""}`;
 
   // Derive per-turn header pills from the live SSE brief (mid-stream) or the completed
   // response — never stamp the previous turn's stale regime/permit onto a loading query.
@@ -853,17 +1052,40 @@ export function TurnCard({
       <span className="ml-1 inline-flex flex-wrap items-center gap-1 align-baseline">
         {sentence.sources.map((n) => {
           const selected = activeSource === n;
+          const src = res?.sources.find((s) => s.n === n);
+          const href = src ? safeHref(src.url) : null;
+          const pillClass = `inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 font-mono text-[10px] font-semibold leading-none no-underline transition-colors ${
+            selected
+              ? "bg-primary-700 text-white dark:bg-primary-400 dark:text-zinc-950"
+              : "bg-slate-200/80 text-slate-700 hover:bg-primary-100 hover:text-primary-800 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-primary-950 dark:hover:text-primary-300"
+          }`;
+          if (href) {
+            return (
+              <a
+                key={n}
+                href={href}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={src ? cleanSourceTitle(src.title) : undefined}
+                aria-label={`Source ${n}`}
+                onClick={(e) => {
+                  if (isModifiedClick(e)) return;
+                  e.preventDefault();
+                  handleCitationClick(n);
+                }}
+                className={pillClass}
+              >
+                {n}
+              </a>
+            );
+          }
           return (
             <button
               key={n}
               type="button"
               onClick={() => handleCitationClick(n)}
               aria-label={`Source ${n}`}
-              className={`inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 font-mono text-[10px] font-semibold leading-none transition-colors ${
-                selected
-                  ? "bg-primary-700 text-white dark:bg-primary-400 dark:text-zinc-950"
-                  : "bg-slate-200/80 text-slate-700 hover:bg-primary-100 hover:text-primary-800 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-primary-950 dark:hover:text-primary-300"
-              }`}
+              className={pillClass}
             >
               {n}
             </button>
@@ -1010,17 +1232,14 @@ export function TurnCard({
                   const selected = activeSource === src.n;
                   const dotColor = SOURCE_TYPE_DOT[src.source_type] ?? "bg-slate-400";
                   const { main, provision } = splitSourceTitle(cleanSourceTitle(src.title));
-                  return (
-                    <button
-                      key={src.n}
-                      type="button"
-                      onClick={() => handleCitationClick(src.n)}
-                      className={`group flex flex-col justify-between gap-2 rounded-xl border p-3 text-left transition-all ${
-                        selected
-                          ? "border-primary-500 bg-primary-50/70 ring-2 ring-primary-500/20 dark:border-primary-400 dark:bg-primary-950/40"
-                          : "border-slate-200/90 bg-white hover:border-slate-300 hover:bg-white dark:border-zinc-800 dark:bg-zinc-900/70 dark:hover:border-zinc-700 dark:hover:bg-zinc-900"
-                      }`}
-                    >
+                  const href = safeHref(src.url);
+                  const cardClass = `group flex flex-col justify-between gap-2 rounded-xl border p-3 text-left no-underline transition-all ${
+                    selected
+                      ? "border-primary-500 bg-primary-50/70 ring-2 ring-primary-500/20 dark:border-primary-400 dark:bg-primary-950/40"
+                      : "border-slate-200/90 bg-white hover:border-slate-300 hover:bg-white dark:border-zinc-800 dark:bg-zinc-900/70 dark:hover:border-zinc-700 dark:hover:bg-zinc-900"
+                  }`;
+                  const cardBody = (
+                    <>
                       {provision ? (
                         <>
                           <p className="truncate text-xs font-semibold text-slate-900 dark:text-zinc-100">
@@ -1046,6 +1265,34 @@ export function TurnCard({
                           {src.n}
                         </span>
                       </div>
+                    </>
+                  );
+                  if (href) {
+                    return (
+                      <a
+                        key={src.n}
+                        href={href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => {
+                          if (isModifiedClick(e)) return;
+                          e.preventDefault();
+                          handleCitationClick(src.n);
+                        }}
+                        className={cardClass}
+                      >
+                        {cardBody}
+                      </a>
+                    );
+                  }
+                  return (
+                    <button
+                      key={src.n}
+                      type="button"
+                      onClick={() => handleCitationClick(src.n)}
+                      className={cardClass}
+                    >
+                      {cardBody}
                     </button>
                   );
                 })}
@@ -1123,11 +1370,13 @@ export function TurnCard({
             </section>
           )}
 
-          {/* Deterministic Verified Legal Brief */}
+          {/* Deterministic Verified Legal Brief (collapses once the answer appears) */}
           {res.brief && (
             <LegalBriefStrip
               brief={res.brief}
               lang={uiLang}
+              defaultOpen={false}
+              sources={res.sources}
               onSelectSource={handleCitationClick}
             />
           )}
@@ -1176,9 +1425,15 @@ export function TurnCard({
 
             {/* Layer 1: Friendly plain-language desk summary (decoupled from statutory text) */}
             {res.kind === "answer" && res.summary && (
-              <p className="text-[15.5px] leading-[1.75] text-slate-900 dark:text-zinc-100">
-                {res.summary}
-              </p>
+              <div className="flex flex-col gap-2.5 text-[15.5px] leading-[1.75] text-slate-900 dark:text-zinc-100">
+                {res.summary
+                  .split(/\n+/)
+                  .map((para) => para.trim())
+                  .filter(Boolean)
+                  .map((para, idx) => (
+                    <p key={idx}>{para}</p>
+                  ))}
+              </div>
             )}
 
             {/* Layer 2: Official article-cited legal basis, directly under the summary and expanded by default */}

@@ -169,7 +169,7 @@ export function AccountModal({ lang, open, email, quota, onClose, onSignOut }: A
   const used = quota?.used ?? null;
   const usedPct = quota ? Math.min(100, Math.round(((used ?? 0) / quota.limit) * 100)) : 0;
   const inputClass =
-    "w-full rounded-lg border border-black/[0.1] bg-white px-3 py-2 text-sm text-[#1F1F1F] outline-none focus:border-[#1A56DB] focus:ring-[3px] focus:ring-[#1A56DB]/15 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100";
+    "pp-field w-full rounded-lg border border-black/[0.1] bg-white px-3 py-2 text-sm text-[#1F1F1F] outline-none focus:border-[#1A56DB] focus:ring-[3px] focus:ring-[#1A56DB]/15 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100";
   const sectionLabel =
     "text-[11px] font-semibold uppercase tracking-wider text-[#5F6368] dark:text-zinc-500";
 

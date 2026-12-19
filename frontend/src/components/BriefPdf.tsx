@@ -172,7 +172,15 @@ function BriefDocument({
             <Text style={styles.sectionHeader}>
               {isFr ? "En résumé" : "Plain-Language Summary"}
             </Text>
-            <Text style={styles.paragraph}>{response.summary}</Text>
+            {response.summary
+              .split(/\n+/)
+              .map((p) => p.trim())
+              .filter(Boolean)
+              .map((para, idx) => (
+                <Text key={idx} style={styles.paragraph}>
+                  {para}
+                </Text>
+              ))}
           </View>
         )}
 

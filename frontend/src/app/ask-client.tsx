@@ -66,7 +66,13 @@ import { supabaseConfig } from "../lib/supabase/config";
 // Fallback union of the backend catalog ids (`GET /models`): used to validate a
 // persisted model before the catalog arrives. The actual default comes from the
 // catalog; nothing here is treated as the default.
-const MODELS = ["deepseek", "zai-glm-5-3", "deepseek-v4-1-flash-1017"] as const;
+const MODELS = [
+  "deepseek",
+  "mistral-5-flash",
+  "mistral-large-4-0",
+  "zai-glm-5-3",
+  "deepseek-v4-1-flash-1017",
+] as const;
 
 interface ModelsCatalog {
   default: ModelId;
@@ -213,6 +219,23 @@ function officeKey(office: LocalOffice | null | undefined): string | null {
   return office.commune_code || office.office_name;
 }
 
+/** True when the user triggers native link opening (middle-click / Mouse 3, Ctrl/Cmd/Shift/Alt+click). */
+function isModifiedClick(e: React.MouseEvent): boolean {
+  return e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0;
+}
+
+/** Rebuild the sidebar location picker option from a thread's state and derived geo. */
+function locationFromThread(thread: Thread): CommuneOption | null {
+  const code = thread.state.profile.commune_code ?? null;
+  if (!code) return null;
+  return {
+    code,
+    name: thread.derived?.commune_name ?? code,
+    department: thread.derived?.department_code ?? "",
+    postal_codes: [],
+  };
+}
+
 interface AskClientProps {
   statusSlot: ReactNode;
 }
@@ -282,6 +305,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const threadEndRef = useRef<HTMLDivElement | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const suppressNextPersistRef = useRef(false);
 
   const t = COPY[lang];
   const activeThread = threads.find((th) => th.id === activeThreadId) ?? null;
@@ -385,11 +409,33 @@ export function AskClient({ statusSlot }: AskClientProps) {
   useEffect(() => {
     queueMicrotask(() => {
       const session = loadSession();
+      const params = new URLSearchParams(window.location.search);
+      const wantsNew = params.get("new") === "1";
+      const wantedThreadId = params.get("thread");
+      const prefillQuery = params.get("q")?.trim() ?? "";
       if (session) {
         setLang(session.lang);
         setThreads(session.threads);
-        setActiveThreadId(session.activeThreadId);
         setModel(session.model);
+        let initialThread: Thread | null = null;
+        if (wantsNew || prefillQuery) {
+          initialThread = null;
+        } else if (wantedThreadId) {
+          initialThread = session.threads.find((th) => th.id === wantedThreadId) ?? null;
+        } else if (session.activeThreadId) {
+          initialThread = session.threads.find((th) => th.id === session.activeThreadId) ?? null;
+        }
+        setActiveThreadId(initialThread?.id ?? null);
+        if (initialThread) {
+          setPendingUiEdits({ ...initialThread.pendingUiEdits });
+          setLocation(locationFromThread(initialThread));
+        }
+      }
+      if (prefillQuery) {
+        setQuestion(prefillQuery.slice(0, 1000));
+      }
+      if (wantsNew || prefillQuery) {
+        window.history.replaceState(null, "", window.location.pathname);
       }
       setHydrated(true);
     });
@@ -552,6 +598,10 @@ export function AskClient({ statusSlot }: AskClientProps) {
   // saved history with an empty session.
   useEffect(() => {
     if (!hydrated) return;
+    if (suppressNextPersistRef.current) {
+      suppressNextPersistRef.current = false;
+      return;
+    }
     try {
       const payload: PersistedSession = { lang, threads, activeThreadId, model };
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
@@ -560,6 +610,33 @@ export function AskClient({ statusSlot }: AskClientProps) {
       // session lives in memory for this visit.
     }
   }, [hydrated, lang, threads, activeThreadId, model]);
+
+  // Keep thread history synced when multiple PermiPath tabs are open side-by-side
+  // without overriding this tab's own active conversation or in-flight turns.
+  useEffect(() => {
+    if (!hydrated) return;
+    function onStorage(event: StorageEvent) {
+      if (event.key !== STORAGE_KEY) return;
+      const incoming = loadSession();
+      if (!incoming) return;
+      suppressNextPersistRef.current = true;
+      setThreads((prev) => {
+        const localLoading = new Map(
+          prev
+            .filter((th) => th.turns.some((turn) => turn.status === "loading"))
+            .map((th) => [th.id, th]),
+        );
+        const merged = incoming.threads.map((th) => localLoading.get(th.id) ?? th);
+        const seen = new Set(merged.map((th) => th.id));
+        for (const [id, th] of localLoading) {
+          if (!seen.has(id)) merged.unshift(th);
+        }
+        return merged;
+      });
+    }
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [hydrated]);
 
   function autoResize(el: HTMLTextAreaElement | null) {
     if (!el) return;
@@ -592,6 +669,9 @@ export function AskClient({ statusSlot }: AskClientProps) {
     setPendingUiEdits({});
     setLocation(null);
     setSidebarOpen(false);
+    if (window.location.search) {
+      window.history.replaceState(null, "", window.location.pathname);
+    }
     window.setTimeout(() => {
       textareaRef.current?.focus();
       autoResize(textareaRef.current);
@@ -601,26 +681,25 @@ export function AskClient({ statusSlot }: AskClientProps) {
   function selectThread(thread: Thread) {
     setActiveThreadId(thread.id);
     setPendingUiEdits({ ...thread.pendingUiEdits });
-    // Rebuild the location picker display from the thread's state + derived geo.
-    const code = thread.state.profile.commune_code ?? null;
-    setLocation(
-      code
-        ? {
-            code,
-            name: thread.derived?.commune_name ?? code,
-            department: thread.derived?.department_code ?? "",
-            postal_codes: [],
-          }
-        : null,
-    );
+    setLocation(locationFromThread(thread));
     setInputError(null);
     setSidebarOpen(false);
+    if (new URLSearchParams(window.location.search).has("thread")) {
+      window.history.replaceState(
+        null,
+        "",
+        `${window.location.pathname}?thread=${encodeURIComponent(thread.id)}`,
+      );
+    }
   }
 
   function deleteThread(threadId: string) {
     setThreads((prev) => prev.filter((th) => th.id !== threadId));
     if (activeThreadId === threadId) {
       setActiveThreadId(null);
+      if (window.location.search) {
+        window.history.replaceState(null, "", window.location.pathname);
+      }
     }
   }
 
@@ -1223,16 +1302,21 @@ export function AskClient({ statusSlot }: AskClientProps) {
         }`}
       >
         <div className="flex h-14 items-center justify-between px-4">
-          <button
-            type="button"
-            onClick={startNewThread}
-            className="flex items-center gap-2.5 text-left"
+          <Link
+            href="/?new=1"
+            prefetch={false}
+            onClick={(e) => {
+              if (isModifiedClick(e)) return;
+              e.preventDefault();
+              startNewThread();
+            }}
+            className="flex items-center gap-2.5 text-left no-underline"
           >
             <BrandMark size={28} />
             <span className="text-[15px] font-semibold tracking-tight text-[#1F1F1F] dark:text-zinc-50">
               PermiPath
             </span>
-          </button>
+          </Link>
           <button
             type="button"
             onClick={() => setSidebarOpen(false)}
@@ -1244,10 +1328,15 @@ export function AskClient({ statusSlot }: AskClientProps) {
         </div>
 
         <div className="px-3 pb-3">
-          <button
-            type="button"
-            onClick={startNewThread}
-            className="flex w-full items-center justify-between rounded-xl border border-black/[0.07] bg-white/80 px-3 py-2 text-xs font-medium text-[#1F1F1F] transition-all hover:bg-white hover:shadow-sm dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+          <Link
+            href="/?new=1"
+            prefetch={false}
+            onClick={(e) => {
+              if (isModifiedClick(e)) return;
+              e.preventDefault();
+              startNewThread();
+            }}
+            className="flex w-full items-center justify-between rounded-xl border border-black/[0.07] bg-white/80 px-3 py-2 text-xs font-medium text-[#1F1F1F] no-underline transition-all hover:bg-white hover:shadow-sm dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
           >
             <span className="inline-flex items-center gap-2">
               <span className="text-sm leading-none" aria-hidden="true">
@@ -1258,7 +1347,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
             <kbd className="hidden rounded border border-black/[0.07] bg-white px-1.5 py-0.5 font-mono text-[10px] text-[#5F6368] sm:inline dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-500">
               ⌘K
             </kbd>
-          </button>
+          </Link>
         </div>
 
         {/* Scrollable sidebar body so expanded CONTEXTE + HISTORIQUE stay accessible on short phones */}
@@ -1419,10 +1508,15 @@ export function AskClient({ statusSlot }: AskClientProps) {
                 const isActive = th.id === activeThreadId;
                 return (
                   <li key={th.id} className="group relative">
-                    <button
-                      type="button"
-                      onClick={() => selectThread(th)}
-                      className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 pr-7 text-left text-xs transition-colors ${
+                    <Link
+                      href={`/?thread=${encodeURIComponent(th.id)}`}
+                      prefetch={false}
+                      onClick={(e) => {
+                        if (isModifiedClick(e)) return;
+                        e.preventDefault();
+                        selectThread(th);
+                      }}
+                      className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 pr-7 text-left text-xs no-underline transition-colors ${
                         isActive
                           ? "bg-[#E8F0FE] font-medium text-[#174EA6] dark:bg-[#1A56DB]/20 dark:text-[#8AB4F8]"
                           : "text-[#5F6368] hover:bg-black/[0.04] hover:text-[#1F1F1F] dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
@@ -1442,7 +1536,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
                         aria-hidden="true"
                       />
                       <span className="truncate">{th.title}</span>
-                    </button>
+                    </Link>
                     <button
                       type="button"
                       onClick={() => deleteThread(th.id)}
@@ -1534,12 +1628,21 @@ export function AskClient({ statusSlot }: AskClientProps) {
             >
               <MenuIcon className="h-4 w-4" />
             </button>
-            <span className="flex items-center gap-2 md:hidden">
+            <Link
+              href="/?new=1"
+              prefetch={false}
+              onClick={(e) => {
+                if (isModifiedClick(e)) return;
+                e.preventDefault();
+                startNewThread();
+              }}
+              className="flex items-center gap-2 no-underline md:hidden"
+            >
               <BrandMark size={22} />
               <span className="text-[15px] font-semibold tracking-tight text-[#1F1F1F] dark:text-zinc-50">
                 PermiPath
               </span>
-            </span>
+            </Link>
             {activeThread && (
               <span className="truncate text-sm font-medium text-[#1F1F1F] dark:text-zinc-300">
                 {activeThread.title}
@@ -1593,11 +1696,16 @@ export function AskClient({ statusSlot }: AskClientProps) {
                 <section aria-label={t.examplesLabel}>
                   <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
                     {t.examples.map((ex) => (
-                      <button
+                      <Link
                         key={ex.question}
-                        type="button"
-                        onClick={() => handlePickExample(ex)}
-                        className="group flex items-center gap-3 rounded-xl px-3 py-2 text-left transition-colors hover:bg-black/[0.04] sm:py-2.5 dark:hover:bg-white/[0.06]"
+                        href={`/?q=${encodeURIComponent(ex.question)}`}
+                        prefetch={false}
+                        onClick={(e) => {
+                          if (isModifiedClick(e)) return;
+                          e.preventDefault();
+                          handlePickExample(ex);
+                        }}
+                        className="group flex items-center gap-3 rounded-xl px-3 py-2 text-left no-underline transition-colors hover:bg-black/[0.04] sm:py-2.5 dark:hover:bg-white/[0.06]"
                       >
                         <ExampleIcon name={ex.icon} />
                         <span className="truncate text-sm text-[#1F1F1F]/80 transition-colors group-hover:text-[#1F1F1F] dark:text-zinc-300 dark:group-hover:text-zinc-50">
@@ -1609,7 +1717,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
                         >
                           →
                         </span>
-                      </button>
+                      </Link>
                     ))}
                   </div>
                 </section>
@@ -1644,6 +1752,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
                 state={activeThread.state}
                 derived={activeThread.derived}
                 pendingUiEdits={activeThread.pendingUiEdits}
+                pendingLocation={location}
                 onReset={handleResetDossier}
               />
               {activeThread.turns.map((turn, idx) => {
