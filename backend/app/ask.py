@@ -44,14 +44,15 @@ log = logging.getLogger(__name__)
 router = APIRouter()
 
 AllowedModel = Literal[
-    "deepseek",
     "mistral-5-flash",
+    "deepseek",
     "mistral-large-4-0",
     "zai-glm-5-3",
     "deepseek-v4-1-flash-1017",
 ]
-"""Allowlisted answer models: `deepseek` (direct DeepSeek API, default when
-`DEEPSEEK_API_KEY` is set) and optional Mistral-hosted models (see `app.models`)."""
+"""Allowlisted answer models: `mistral-5-flash` (Mistral API, EU, default when
+`MISTRAL_API_KEY` is set), direct `deepseek` (DeepSeek API, CN), and other Mistral-hosted
+EU models (see `app.models`)."""
 AllowedPermitType = Literal[
     "student", "employee", "pluriannual", "visitor", "private_family", "receipt", "other"
 ]
@@ -344,20 +345,20 @@ def summarise(state: dict[str, Any]) -> tuple[Any, dict[str, Any]]:
 
 
 def default_answerer() -> Any:
-    """The default answerer: `DeepSeekAnswerer` when `DEEPSEEK_API_KEY` is set, else
-    `MistralAnswerer` on `ANSWER_MODEL`. Raises for a missing key
-    only when the selected provider actually needs it."""
+    """The default answerer: `MistralAnswerer` on `ANSWER_MODEL` (`mistral-5-flash`) when
+    `MISTRAL_API_KEY` is set, else `DeepSeekAnswerer` when `DEEPSEEK_API_KEY` is set. Raises
+    for a missing key only when neither provider is configured."""
     from app.config import get_settings
     from rag.answer import DeepSeekAnswerer, MistralAnswerer
 
     settings = get_settings()
+    if settings.mistral_api_key is not None:
+        return MistralAnswerer(settings.mistral_api_key.get_secret_value(), model=ANSWER_MODEL)
     if settings.deepseek_api_key is not None:
         return DeepSeekAnswerer(
             settings.deepseek_api_key.get_secret_value(), model=settings.deepseek_model
         )
-    if settings.mistral_api_key is None:
-        raise RuntimeError("DEEPSEEK_API_KEY and MISTRAL_API_KEY are both unset")
-    return MistralAnswerer(settings.mistral_api_key.get_secret_value(), model=ANSWER_MODEL)
+    raise RuntimeError("MISTRAL_API_KEY and DEEPSEEK_API_KEY are both unset")
 
 
 def make_agent(
@@ -542,8 +543,8 @@ def _default_agent(
 ) -> Agent:
     """The API's agent; traced as `TRACING_MODE` says (`metadata` in production). `model`:
     a catalog id (`app.models`) — `deepseek` builds a `DeepSeekAnswerer` agent, a Mistral id
-    builds `MistralAnswerer(model=id)`; absent means the default answerer (DeepSeek when
-    `DEEPSEEK_API_KEY` is set, else `ANSWER_MODEL`). A key is required only for the
+    builds `MistralAnswerer(model=id)`; absent means the default answerer (`ANSWER_MODEL`
+    when `MISTRAL_API_KEY` is set, else DeepSeek). A key is required only for the
     provider actually selected."""
     from app.config import get_settings
     from app.tracing import default_tracing

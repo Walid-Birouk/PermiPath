@@ -528,7 +528,7 @@ export function MetricsClient({ data }: { data: MetricsSnapshot }) {
   const judgeModel = prodAgent.judge_model ?? "mistral-large-4-0";
   const agentDate = prodAgent.date;
   const retDate = prodRet.date;
-  const activeModelLabel = usage?.model ?? prodAgent.model ?? "deepseek-flash";
+  const activeModelLabel = usage?.model ?? prodAgent.model ?? "mistral-5-flash";
 
   const topicRows = CATEGORY_ORDER.filter((key) => prodAgent.by_category?.[key]).map((key) => {
     const slice = prodAgent.by_category![key];

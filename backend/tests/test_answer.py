@@ -525,10 +525,10 @@ def test_mistral_answerer_defaults_to_glm_with_low_reasoning_effort(
 
     monkeypatch.setattr(langchain_mistralai, "ChatMistralAI", FakeChat)
     answerer = MistralAnswerer("key")
-    # D-035: the default model `zai-glm-5-3` always sends `reasoning_effort="low"`.
+    # The default model `mistral-5-flash` sends `reasoning_effort="low"`.
     assert seen == [
         {
-            "model": "zai-glm-5-3",
+            "model": "mistral-5-flash",
             "api_key": "key",
             "temperature": 0.0,
             "timeout": 60.0,
@@ -539,7 +539,7 @@ def test_mistral_answerer_defaults_to_glm_with_low_reasoning_effort(
     assert answerer.model == ANSWER_MODEL
     assert answerer.reasoning_effort == "low"
     seen.clear()
-    for model_id in ("mistral-large-4-0", "mistral-5-flash"):
+    for model_id in ("mistral-large-4-0", "zai-glm-5-3"):
         seen.clear()
         m = MistralAnswerer("key", model=model_id)
         assert seen[0]["model"] == model_id

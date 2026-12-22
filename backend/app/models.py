@@ -15,7 +15,8 @@ from rag.answer import ANSWER_MODEL
 router = APIRouter()
 
 DEEPSEEK_MODEL_ID = "deepseek"
-"""Catalog id of the direct DeepSeek API answerer (default when a key is set)."""
+"""Catalog id of the direct DeepSeek API answerer (fallback default when only
+`DEEPSEEK_API_KEY` is set)."""
 
 Region = Literal["EU", "CN"]
 Provider = Literal["deepseek", "mistral"]
@@ -39,16 +40,16 @@ class ModelsResponse(BaseModel):
 # Catalog order = selector order (mirrors the frontend's MODEL_IDS).
 CATALOG: tuple[tuple[str, str, Provider, Region], ...] = (
     (
-        DEEPSEEK_MODEL_ID,
-        "DeepSeek V4.1 Flash (DeepSeek API)",
-        "deepseek",
-        "CN",
-    ),
-    (
         "mistral-5-flash",
         "Mistral 5 Flash (Mistral API)",
         "mistral",
         "EU",
+    ),
+    (
+        DEEPSEEK_MODEL_ID,
+        "DeepSeek V4.1 Flash (DeepSeek API)",
+        "deepseek",
+        "CN",
     ),
     (
         "mistral-large-4-0",
@@ -72,11 +73,17 @@ CATALOG: tuple[tuple[str, str, Provider, Region], ...] = (
 
 
 def default_model_id() -> str:
-    """The default answer model id: direct DeepSeek when `DEEPSEEK_API_KEY` is set, else the
-    Mistral EU default (`ANSWER_MODEL`)."""
+    """The default answer model id: the Mistral EU default (`ANSWER_MODEL`, `mistral-5-flash`)
+    whenever `MISTRAL_API_KEY` is set, else direct DeepSeek (`DEEPSEEK_MODEL_ID`) when
+    `DEEPSEEK_API_KEY` is set."""
     from app.config import get_settings
 
-    return DEEPSEEK_MODEL_ID if get_settings().deepseek_api_key is not None else ANSWER_MODEL
+    settings = get_settings()
+    if settings.mistral_api_key is not None:
+        return ANSWER_MODEL
+    if settings.deepseek_api_key is not None:
+        return DEEPSEEK_MODEL_ID
+    return ANSWER_MODEL
 
 
 @router.get("/models", response_model=ModelsResponse)

@@ -67,8 +67,8 @@ import { supabaseConfig } from "../lib/supabase/config";
 // persisted model before the catalog arrives. The actual default comes from the
 // catalog; nothing here is treated as the default.
 const MODELS = [
-  "deepseek",
   "mistral-5-flash",
+  "deepseek",
   "mistral-large-4-0",
   "zai-glm-5-3",
   "deepseek-v4-1-flash-1017",

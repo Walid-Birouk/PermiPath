@@ -101,10 +101,10 @@ class Settings(BaseSettings):
     (D-024). Production: true. Requires `MISTRAL_API_KEY`: startup fails without it."""
     # Mistral list prices (USD per million tokens, verified against
     # https://docs.mistral.ai/inference/pricing), counted 1:1 as EUR by the spend cap (D-020).
-    # Chat defaults target `zai-glm-5-3` ($1.40/M input, $4.40/M output) and
+    # Chat defaults target `mistral-5-flash` ($0.21/M input, $0.60/M output) and
     # `mistral-embed` ($0.10/M input). Override via env vars if your invoice differs.
-    price_chat_input_per_m: float = Field(default=1.4, ge=0)
-    price_chat_output_per_m: float = Field(default=4.4, ge=0)
+    price_chat_input_per_m: float = Field(default=0.21, ge=0)
+    price_chat_output_per_m: float = Field(default=0.6, ge=0)
     price_embed_input_per_m: float = Field(default=0.1, ge=0)
     tracing_mode: Literal["off", "full", "metadata"] = "off"
     """Langfuse tracing (D-021): `full` in development and evals, `metadata` (no text) in

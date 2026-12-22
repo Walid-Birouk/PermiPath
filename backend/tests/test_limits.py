@@ -109,9 +109,10 @@ def test_prices_and_retry_delays() -> None:
 
 
 def test_rates_for_model_covers_selectable_and_retired_models() -> None:
-    """D-035/D-041: `deepseek-flash` (direct DeepSeek API, CN) is the default when
-    `DEEPSEEK_API_KEY` is set, the Mistral EU ids stay selectable, and the retired
-    `mistral-medium-2604` keeps its historical rate so past logs still price right."""
+    """`mistral-5-flash` (Mistral API, EU) is the default when `MISTRAL_API_KEY` is set,
+    `deepseek-flash` (direct DeepSeek API, CN) and the other Mistral EU ids stay selectable,
+    and the retired `mistral-medium-2604` keeps its historical rate so past logs still price
+    right."""
     assert rates_for_model("mistral-5-flash", PRICES) == (0.21, 0.6)
     assert rates_for_model("mistral-large-4-0", PRICES) == (0.7, 2.1)
     assert rates_for_model("zai-glm-5-3", PRICES) == (1.4, 4.4)

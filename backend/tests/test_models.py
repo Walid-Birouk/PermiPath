@@ -10,11 +10,14 @@ from pydantic import SecretStr
 from app.main import create_app
 
 
-def _fake_settings(monkeypatch: pytest.MonkeyPatch, deepseek: bool) -> None:
+def _fake_settings(
+    monkeypatch: pytest.MonkeyPatch, deepseek: bool, mistral: bool = True
+) -> None:
     monkeypatch.setattr(
         "app.config.get_settings",
         lambda: SimpleNamespace(
             deepseek_api_key=SecretStr("ds-key") if deepseek else None,
+            mistral_api_key=SecretStr("mi-key") if mistral else None,
         ),
     )
 
@@ -27,8 +30,8 @@ def client() -> TestClient:
 def test_models_lists_catalog_with_region_tags(client: TestClient) -> None:
     body = client.get("/models").json()
     assert [m["id"] for m in body["models"]] == [
-        "deepseek",
         "mistral-5-flash",
+        "deepseek",
         "mistral-large-4-0",
         "zai-glm-5-3",
         "deepseek-v4-1-flash-1017",
@@ -49,31 +52,37 @@ def test_models_lists_catalog_with_region_tags(client: TestClient) -> None:
     }
 
 
-def test_models_defaults_to_deepseek_when_key_present(
+def test_models_defaults_to_mistral_5_flash_when_mistral_key_present(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _fake_settings(monkeypatch, deepseek=True)
+    for deepseek in (True, False):
+        _fake_settings(monkeypatch, deepseek=deepseek, mistral=True)
+        body = client.get("/models").json()
+        assert body["default"] == "mistral-5-flash"
+        defaults = [m["id"] for m in body["models"] if m["default"]]
+        assert defaults == ["mistral-5-flash"]
+
+
+def test_models_defaults_to_deepseek_without_mistral_key(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fake_settings(monkeypatch, deepseek=True, mistral=False)
     body = client.get("/models").json()
     assert body["default"] == "deepseek"
     defaults = [m["id"] for m in body["models"] if m["default"]]
     assert defaults == ["deepseek"]
 
 
-def test_models_defaults_to_mistral_without_key(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _fake_settings(monkeypatch, deepseek=False)
-    body = client.get("/models").json()
-    assert body["default"] == "zai-glm-5-3"
-    defaults = [m["id"] for m in body["models"] if m["default"]]
-    assert defaults == ["zai-glm-5-3"]
-
-
 def test_default_model_id_helper(monkeypatch: pytest.MonkeyPatch) -> None:
     from app.models import default_model_id
 
-    for deepseek, expected in ((True, "deepseek"), (False, "zai-glm-5-3")):
-        _fake_settings(monkeypatch, deepseek=deepseek)
+    for mistral, deepseek, expected in (
+        (True, True, "mistral-5-flash"),
+        (True, False, "mistral-5-flash"),
+        (False, True, "deepseek"),
+        (False, False, "mistral-5-flash"),
+    ):
+        _fake_settings(monkeypatch, deepseek=deepseek, mistral=mistral)
         assert default_model_id() == expected
 
 

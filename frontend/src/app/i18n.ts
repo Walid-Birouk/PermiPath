@@ -87,15 +87,15 @@ export function isTreatyNationality(nat: Nationality): boolean {
   return nat === "algerian" || nat === "tunisian" || nat === "moroccan";
 }
 export type ModelId =
-  | "deepseek"
   | "mistral-5-flash"
+  | "deepseek"
   | "mistral-large-4-0"
   | "zai-glm-5-3"
   | "deepseek-v4-1-flash-1017";
 /** Selector order for the model switcher. */
 export const MODEL_IDS = [
-  "deepseek",
   "mistral-5-flash",
+  "deepseek",
   "mistral-large-4-0",
   "zai-glm-5-3",
   "deepseek-v4-1-flash-1017",

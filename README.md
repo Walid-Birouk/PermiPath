@@ -31,14 +31,16 @@ A single FastAPI and LangGraph backend serves three web views:
 
 ## Architecture
 
-![PermiPath system architecture](docs/architecture.png)
+![PermiPath workflow animation](docs/permipath-workflow.gif)
+
+An animated 16-second loop showing slow background source updates feeding the three stores alongside concurrent requests resolving to cited answers, urgent handoffs, and safe abstentions. A static system diagram is also available at [docs/architecture.png](docs/architecture.png) and a looping video at [docs/permipath-workflow.mp4](docs/permipath-workflow.mp4).
 
 Each request passes through four stages in the backend graph ([backend/rag/graph.py](backend/rag/graph.py)):
 
-1. **Triage and guardrails:** Incoming prompts and recent conversation turns are scrubbed for personal identifiers and screened for prompt injection. Scope rules run alongside a fast classifier to separate standard immigration questions, out-of-scope refusals, and urgent litigation topics (OQTF, detention, active appeals) that require a legal-aid handoff.
-2. **State separation:** Durable user attributes (nationality, current permit, city) are tracked separately from the current turn's topic. Asking a comparative question about another nationality updates the turn focus without overwriting the saved profile.
-3. **Rules, hybrid search, and official tools:** The engine looks up regime-scoped rows from 89 verified rules ([sources/rules.yaml](sources/rules.yaml)), runs hybrid retrieval combining SQL Okapi BM25 with pgvector cosine search over contextualised chunks, applies treaty precedence, and executes read-only government API checks in parallel with caching and per-tool circuit breakers.
-4. **Generation and verification:** The answer model (DeepSeek Flash by default, with Mistral models selectable in the interface) drafts a structured answer strictly from retrieved context. The citation checker and entailment gate drop unsupported claims and route to abstention when no grounded claim survives.
+1. **Triage and guardrails:** Incoming prompts and recent conversation turns are scrubbed for personal identifiers and screened for prompt injection by deterministic guardrails. Alongside scope rules, a fast parallel **Jev** System One router ([backend/rag/jev_router.py](backend/rag/jev_router.py)) detects nationality/regime, urgency, missing context (triggering `orient`), and whether slot extraction is needed.
+2. **State separation:** Durable user attributes (nationality, current permit, city) are tracked separately from the current turn's topic ([backend/rag/turn_state.py](backend/rag/turn_state.py)). Asking a comparative question about another nationality updates the turn focus without overwriting the saved profile.
+3. **Hybrid search, regime packs, rules, and live APIs:** The engine runs hybrid retrieval combining SQL Okapi BM25 with pgvector cosine search over contextualised chunks, merges pinned governing treaty and decree chunks via deterministic **regime packs** ([backend/rag/regime_pack.py](backend/rag/regime_pack.py)), looks up regime-scoped rows from 89 verified rules ([sources/rules.yaml](sources/rules.yaml)), applies treaty precedence ([sources/regimes.yaml](sources/regimes.yaml)), and executes quarantined, circuit-broken government API checks in parallel ([backend/tools/runtime.py](backend/tools/runtime.py)).
+4. **Generation and verification:** The answer model (`mistral-5-flash` by default, with DeepSeek and other Mistral models selectable in the interface) drafts a structured answer strictly from retrieved context. Every legal claim sentence is checked mechanically for valid citations and exact figures ([backend/rag/citations.py](backend/rag/citations.py)), backed by an opt-in two-tier entailment gate ([backend/rag/entailment.py](backend/rag/entailment.py)) pairing fast System One checks with an LLM judge. Requests with no surviving grounded claim route to abstention.
 
 For component details and architectural trade-offs, see [docs/architecture.md](docs/architecture.md) and [docs/decisions.md](docs/decisions.md).
 

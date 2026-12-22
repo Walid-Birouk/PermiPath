@@ -58,10 +58,10 @@ class Prices:
 
 
 # Verified API list rates (USD per 1M tokens) for selectable and retired models.
-# `deepseek-flash` is the direct DeepSeek API (CN) model used as the default answerer
-# when `DEEPSEEK_API_KEY` is set; it shares the DeepSeek list rates with the Mistral-hosted
-# EU variant. `mistral-medium-2604` keeps its historical rate so past `query_logs` rows
-# still price correctly; it is no longer selectable (D-035).
+# `mistral-5-flash` is the Mistral API (EU) model used as the default answerer
+# when `MISTRAL_API_KEY` is set. `deepseek-flash` shares the DeepSeek list rates with the
+# Mistral-hosted EU variant. `mistral-medium-2604` keeps its historical rate so past
+# `query_logs` rows still price correctly; it is no longer selectable (D-035).
 MODEL_CHAT_RATES: dict[str, tuple[float, float]] = {
     "mistral-5-flash": (0.21, 0.6),
     "mistral-large-4-0": (0.7, 2.1),

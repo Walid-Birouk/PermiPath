@@ -4,7 +4,7 @@ The model is behind `Answerer`, so the graph is tested with a fake. `MistralAnsw
 `langchain_mistralai.ChatMistralAI.with_structured_output` (`json_schema` mode: with
 function calling the model returned sentences as `[text, "[id]"]` lists that fail the schema,
 21 of 24 answer items on golden v1, 2026-11-27) with the pinned
-model `zai-glm-5-3` (D-035; reasoning effort `low`).
+model `mistral-5-flash` (reasoning effort `low`).
 """
 
 import hashlib
@@ -35,7 +35,7 @@ History: v1..v10 were iterated during the 2026-11-27..29 evals (labelled sources
 conversational history block, Socratic follow-up, vague-renewal handling); the consolidated
 active prompt is the v10 content."""
 PROMPT_PATH = Path(__file__).parent / "prompts" / f"{PROMPT_VERSION}.md"
-ANSWER_MODEL = "zai-glm-5-3"
+ANSWER_MODEL = "mistral-5-flash"
 MODEL_DEFAULT_REASONING_EFFORT: dict[str, str] = {
     "zai-glm-5-3": "low",
     "mistral-large-4-0": "low",

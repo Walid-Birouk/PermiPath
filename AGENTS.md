@@ -107,9 +107,10 @@ source governs.
 - Triage & routing: **Jev** (TypeSafe AI) for fast, parallel structured classification
   via typed primitives (`Choice`, `Noul`, `Score`)—replaces brittle regex fallbacks for
   semantic routing, urgent handoff detection, and gating whether LLM extraction is needed.
-- LLM + embeddings: Configurable via env vars and exposed via `GET /models`; answer
-  generation, silent turn-delta extraction, and mid-band entailment judging default to
-  DeepSeek (`deepseek-flash`, thinking disabled); embeddings use Mistral (`mistral-embed`).
+- LLM + embeddings: Configurable via env vars and exposed via `GET /models`; default answer
+  generation uses Mistral (`mistral-5-flash`, EU, reasoning effort `low`); silent turn-delta
+  extraction and mid-band entailment judging default to DeepSeek (`deepseek-flash`, thinking
+  disabled); embeddings use Mistral (`mistral-embed`).
 - Orchestration: LangGraph `StateGraph` with typed state; project logic in unit-tested
   modules (fusion, precedence, citations, guardrails).
 - Frontend: **Next.js 16** (App Router) + TypeScript + Tailwind; i18n FR/EN.
