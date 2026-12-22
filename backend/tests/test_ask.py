@@ -493,9 +493,7 @@ def test_stage_flows_from_the_request_into_the_graph_state(client: TestClient) -
     assert seen and seen[0].get("stage") == "job_offer"
 
 
-def _fake_settings(
-    monkeypatch: pytest.MonkeyPatch, deepseek: bool, mistral: bool = True
-) -> None:
+def _fake_settings(monkeypatch: pytest.MonkeyPatch, deepseek: bool, mistral: bool = True) -> None:
     """Deterministic settings for routing tests: `DEEPSEEK_API_KEY` and `MISTRAL_API_KEY`
     toggled explicitly (default Mistral on)."""
     import os

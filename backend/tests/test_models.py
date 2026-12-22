@@ -10,9 +10,7 @@ from pydantic import SecretStr
 from app.main import create_app
 
 
-def _fake_settings(
-    monkeypatch: pytest.MonkeyPatch, deepseek: bool, mistral: bool = True
-) -> None:
+def _fake_settings(monkeypatch: pytest.MonkeyPatch, deepseek: bool, mistral: bool = True) -> None:
     monkeypatch.setattr(
         "app.config.get_settings",
         lambda: SimpleNamespace(
