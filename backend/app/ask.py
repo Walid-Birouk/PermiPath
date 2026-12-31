@@ -12,11 +12,8 @@ Supabase Auth access token, verified against the project's JWKS (`app.supabase_a
 """
 
 import asyncio
-import hmac
 import json
 import logging
-import math
-import secrets
 import threading
 import time
 from collections.abc import AsyncIterator, Callable, Collection
@@ -29,16 +26,68 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import Engine
 
+from app import config as app_config
 from app.feedback import make_feedback_token
-from app.limits import Admission, DatabaseGuard, Guard, Prices, QuotaReader, canonical_ip
+from app.limits import Admission, Guard, QuotaReader
 from app.models import DEEPSEEK_MODEL_ID, default_model_id
+from app.runtime import (
+    _UNSET,
+    CircuitBreaker,
+    LogOutcome,
+    QueryLogger,
+    _default_breaker,
+    _default_guard,
+    _log_safely,
+    _quota_headers,
+    _write_log,
+    api_engine,
+    build_rag_deps,
+    client_ip,
+    default_answerer,
+    get_breaker,
+    get_guard,
+    get_query_logger,
+    get_quota_reader,
+    log_entry,
+)
 from app.supabase_auth import user_id_from_authorization
-from app.tracing import Tracing
+from app.tracing import OFF, Tracing, default_tracing
 from ingestion.manifest import JourneyStage
-from rag.answer import ANSWER_MODEL
+from rag.answer import DeepSeekAnswerer, MistralAnswerer
+from rag.extract import default_extractor
+from rag.graph import Deps, build_graph
+from rag.tracing import text
 
-_UNSET: Any = object()
-"""Sentinel for `make_agent` overrides: distinct from None, which disables the component."""
+__all__ = [
+    "_UNSET",
+    "AllowedModel",
+    "AllowedPermitType",
+    "AskRequest",
+    "AskResponse",
+    "CircuitBreaker",
+    "LogOutcome",
+    "ModelAgentFactory",
+    "QueryLogger",
+    "QuotaResponse",
+    "_default_agent",
+    "_default_breaker",
+    "_default_guard",
+    "_log_safely",
+    "_quota_headers",
+    "_write_log",
+    "api_engine",
+    "client_ip",
+    "default_answerer",
+    "get_agent",
+    "get_breaker",
+    "get_guard",
+    "get_model_agent_factory",
+    "get_query_logger",
+    "get_quota_reader",
+    "log_entry",
+    "make_agent",
+    "router",
+]
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -317,8 +366,6 @@ class AskResponse(BaseModel):
 
 
 Agent = Callable[[dict[str, Any]], dict[str, Any]]
-QueryLogger = Callable[[dict[str, Any]], "int | None"]
-"""Appends one `query_logs` row and returns its id (None when the write fails)."""
 
 
 TRACE_NAME = "answer-question"
@@ -344,23 +391,6 @@ def summarise(state: dict[str, Any]) -> tuple[Any, dict[str, Any]]:
     return output, metadata
 
 
-def default_answerer() -> Any:
-    """The default answerer: `MistralAnswerer` on `ANSWER_MODEL` (`mistral-5-flash`) when
-    `MISTRAL_API_KEY` is set, else `DeepSeekAnswerer` when `DEEPSEEK_API_KEY` is set. Raises
-    for a missing key only when neither provider is configured."""
-    from app.config import get_settings
-    from rag.answer import DeepSeekAnswerer, MistralAnswerer
-
-    settings = get_settings()
-    if settings.mistral_api_key is not None:
-        return MistralAnswerer(settings.mistral_api_key.get_secret_value(), model=ANSWER_MODEL)
-    if settings.deepseek_api_key is not None:
-        return DeepSeekAnswerer(
-            settings.deepseek_api_key.get_secret_value(), model=settings.deepseek_model
-        )
-    raise RuntimeError("MISTRAL_API_KEY and DEEPSEEK_API_KEY are both unset")
-
-
 def make_agent(
     rules: Literal["verified", "all", "none"] = "verified",
     tracing: Tracing | None = None,
@@ -379,49 +409,25 @@ def make_agent(
     Mistral) — for evaluation comparisons. `enabled_topics`: optional override
     of the settings' unlocked `OUT_OF_SCOPE` topics (evals). The returned state carries
     `trace_id` when the question was traced."""
-    from app.config import get_settings
-    from app.locations import get_location_searcher
-    from app.tracing import OFF
     from db.session import make_engine
-    from ingestion.annuaire.client import AnnuaireClient
-    from rag.embeddings import MistralEmbedder
-    from rag.extract import default_extractor
-    from rag.graph import Deps, build_graph
-    from rag.local_office import LocalOfficeTool, PostgresOfficeCache
-    from rag.retrieval import HybridRetriever
-    from rag.rules import RulesTool
-    from rag.tracing import TracedEmbedder, text
-    from tools.employer import EmployerLookupTool
-    from tools.runtime import PostgresToolCache
-    from tools.salary import SalaryThresholdTool, load_salary_thresholds
-    from tools.tension import JobTensionTool, PostgresTensionStore
 
     tracing = tracing or OFF
-    settings = get_settings()
-    if settings.mistral_api_key is None:
-        # The hybrid retriever's embedder runs on Mistral (`mistral-embed`), so the key
-        # is required for the graph regardless of which answerer/extractor is selected.
-        raise RuntimeError("MISTRAL_API_KEY is not set")
-    key = settings.mistral_api_key.get_secret_value()
-    engine = engine or make_engine(settings.database_url)
-    if embedder is _UNSET:
-        embedder = TracedEmbedder(MistralEmbedder(key), tracing.tracer)
-    retriever = HybridRetriever(engine, embedder)
-    tool = None if rules == "none" else RulesTool(engine, include_unverified=rules == "all")
-    office_tool = LocalOfficeTool(AnnuaireClient(), cache=PostgresOfficeCache(engine))
-    tool_cache = PostgresToolCache(engine)
-    fallback_answerer = None
-    if settings.fallback_answer_model == "deepseek" and settings.deepseek_api_key is not None:
-        from rag.answer import DeepSeekAnswerer
-
-        fallback_answerer = DeepSeekAnswerer(settings.deepseek_api_key.get_secret_value())
+    settings = app_config.get_settings()
+    db_engine = engine or make_engine(settings.database_url)
+    core = build_rag_deps(
+        engine=db_engine,
+        rules=rules,
+        tracing=tracing,
+        answerer=answerer,
+        embedder=embedder,
+    )
     # Regime Pack CAG layer (opt-in via REGIME_PACK_ENABLED): deterministic high-priority
     # regime chunks merged into hybrid retrieval, deduplicated by chunk id.
     pack_source = None
     if settings.regime_pack_enabled:
         from rag.regime_pack import PostgresRegimePackSource
 
-        pack_source = PostgresRegimePackSource(engine)
+        pack_source = PostgresRegimePackSource(db_engine)
     # Two-tier entailment gate (opt-in via TWO_TIER_ENTAILMENT_ENABLED): fast System 1 Noul
     # per claim sentence, mid-band probabilities escalate to the LLM judge (mistral-large-4-0
     # by default; `entailment_judge` overrides it, e.g. DeepSeekJudge for DeepSeek-only evals).
@@ -441,11 +447,11 @@ def make_agent(
         )
     graph = build_graph(
         Deps(
-            retriever,
-            answerer or default_answerer(),
-            tool,
+            core.retriever,
+            core.answerer,
+            core.rules,
             tracing.tracer,
-            local_office=office_tool,
+            local_office=core.local_office,
             pack_source=pack_source,
             entailment_gate=entailment_gate,
             enabled_topics=(
@@ -453,17 +459,15 @@ def make_agent(
                 if enabled_topics is not None
                 else frozenset(settings.enabled_topics)
             ),
-            salary_tool=SalaryThresholdTool(
-                cache=tool_cache, thresholds=load_salary_thresholds(engine)
-            ),
-            employer_tool=EmployerLookupTool(cache=tool_cache),
-            tension_tool=JobTensionTool(store=PostgresTensionStore(engine), cache=tool_cache),
+            salary_tool=core.salary_tool,
+            employer_tool=core.employer_tool,
+            tension_tool=core.tension_tool,
             extractor=(
                 # Default extractor: DeepSeek (`default_extractor()`).
                 default_extractor() if extractor is _UNSET else extractor
             ),
-            location_searcher=get_location_searcher(),
-            fallback_answerer=fallback_answerer,
+            location_searcher=core.location_searcher,
+            fallback_answerer=core.fallback_answerer,
         )
     )
 
@@ -526,17 +530,6 @@ def make_agent(
 
 
 @cache
-def api_engine() -> Engine:
-    """The API process's single database engine, shared by the agent, the guard and the query
-    log: one connection pool, reused across requests, instead of one per component (or, for
-    the query log, a new connection per request)."""
-    from app.config import get_settings
-    from db.session import make_engine
-
-    return make_engine(get_settings().database_url)
-
-
-@cache
 def _default_agent(
     rules: Literal["verified", "all", "none"] = "verified",
     model: str | None = None,
@@ -546,11 +539,7 @@ def _default_agent(
     builds `MistralAnswerer(model=id)`; absent means the default answerer (`ANSWER_MODEL`
     when `MISTRAL_API_KEY` is set, else DeepSeek). A key is required only for the
     provider actually selected."""
-    from app.config import get_settings
-    from app.tracing import default_tracing
-    from rag.answer import DeepSeekAnswerer, MistralAnswerer
-
-    settings = get_settings()
+    settings = app_config.get_settings()
     answerer: Any
     if model == DEEPSEEK_MODEL_ID:
         if settings.deepseek_api_key is None:
@@ -578,222 +567,47 @@ def get_model_agent_factory() -> ModelAgentFactory:
     return lambda model: _default_agent(model=model)
 
 
-def _write_log(entry: dict[str, Any]) -> int | None:
-    from sqlalchemy.orm import Session
-
-    from db.models import QueryLog
-
-    with Session(api_engine()) as session, session.begin():
-        row = QueryLog(**entry)
-        session.add(row)
-        session.flush()
-        return row.id
-
-
-def get_query_logger() -> QueryLogger:
-    return _write_log
-
-
-def _log_safely(query_logger: QueryLogger, entry: dict[str, Any]) -> int | None:
-    """Logging must never fail the answer (or the refusal): return the row id, or None."""
-    try:
-        return query_logger(entry)
-    except Exception:
-        log.exception("query log write failed")
-        return None
-
-
-LogOutcome = Literal["ok", "refused", "rate_limited", "error"]
-
-
-def log_entry(
-    state: dict[str, Any] | None,
-    stage: str | None,
-    latency_ms: int,
-    *,
-    question_text: str | None = None,
-    tier: Literal["anon", "account"] = "anon",
-    outcome: LogOutcome = "ok",
-) -> dict[str, Any]:
-    """One `query_logs` row (30-day rolling retention, rule 5 / D-044). `state` is None on
-    refusals and upstream errors, where only the request-side fields are known."""
-    entry: dict[str, Any] = {
-        "tier": tier,
-        "outcome": outcome,
-        "question_text": question_text,
-        "rewritten_query": None,
-        "top_score": None,
-        "cited_sources": [],
-        "journey_stage": stage,
-        "retrieved_chunk_ids": [],
-        "latency_ms": latency_ms,
-        "prompt_tokens": None,
-        "completion_tokens": None,
-        "eval_flags": {},
-    }
-    if state is not None:
-        response = state["response"]
-        found = state.get("search")
-        draft = state.get("draft")
-        checked = state.get("checked")
-        chunks = list(found.chunks) if found else []
-        entry.update(
-            {
-                "retrieved_chunk_ids": [c.id for c in chunks],
-                "prompt_tokens": draft.prompt_tokens if draft else None,
-                "completion_tokens": draft.completion_tokens if draft else None,
-                "rewritten_query": state.get("search_query_fr"),
-                "top_score": max((c.score for c in chunks), default=None),
-                "cited_sources": [
-                    {
-                        "n": s.get("n"),
-                        "ref": s.get("ref"),
-                        "title": s.get("title"),
-                        "url": s.get("url"),
-                    }
-                    for s in response.get("sources", [])
-                ],
-                "eval_flags": {
-                    "kind": response["kind"],
-                    "model": response.get("model"),
-                    "abstain_reason": response.get("abstain_reason"),
-                    "removed_sentences": len(checked.dropped) if checked else 0,
-                    "governing": response.get("governing"),
-                    "embedding_tokens": found.embedding_tokens if found else 0,
-                    "local_office_hit": bool(response.get("local_office")),
-                    "tools_invoked": list(state.get("tools_invoked") or []),
-                },
-            }
+def _admit_ask_request(
+    request: AskRequest,
+    http_request: Request,
+    guard: Guard,
+    breaker: CircuitBreaker,
+    query_logger: QueryLogger,
+) -> tuple[Admission, Literal["anon", "account"]]:
+    """Shared admission + circuit-breaker prelude for `/ask` and `/ask/stream`."""
+    user_id = user_id_from_authorization(http_request.headers.get("authorization"))
+    tier: Literal["anon", "account"] = "account" if user_id is not None else "anon"
+    admission = guard.admit(client_ip(http_request), user_id=user_id)
+    if admission.outcome != "ok":
+        # The refusal is logged too (outcome `rate_limited` / `refused`), so refusals are
+        # visible in query_logs like any other request.
+        _log_safely(
+            query_logger,
+            log_entry(
+                None,
+                request.stage,
+                0,
+                question_text=request.question,
+                tier=tier,
+                outcome="rate_limited" if admission.outcome == "rate_limited" else "refused",
+            ),
         )
-    return entry
-
-
-@cache
-def _default_guard() -> DatabaseGuard:
-    from app.config import get_settings
-
-    settings = get_settings()
-    secret = (
-        settings.ip_hash_secret.get_secret_value().encode()
-        if settings.ip_hash_secret
-        else secrets.token_bytes(32)
-    )
-    prices = Prices(
-        settings.price_chat_input_per_m,
-        settings.price_chat_output_per_m,
-        settings.price_embed_input_per_m,
-    )
-    return DatabaseGuard(
-        api_engine(),
-        settings.daily_question_limit,
-        settings.monthly_spend_cap_eur,
-        prices,
-        secret,
-        account_limit=settings.account_daily_question_limit,
-    )
-
-
-def get_guard() -> Guard:
-    return _default_guard()
-
-
-def get_quota_reader() -> QuotaReader:
-    """The same cached guard instance as `/ask` (DatabaseGuard implements read-only `peek`)."""
-    return _default_guard()
-
-
-class CircuitBreaker:
-    """Thread-safe consecutive-failure circuit breaker for upstream provider/database calls."""
-
-    def __init__(
-        self,
-        failure_threshold: int = 5,
-        recovery_s: float = 30.0,
-        clock: Callable[[], float] = time.monotonic,
-    ) -> None:
-        self._failure_threshold = failure_threshold
-        self._recovery_s = recovery_s
-        self._clock = clock
-        self._lock = threading.Lock()
-        self._failures = 0
-        self._opened_until = 0.0
-
-    def retry_after(self) -> int:
-        """Seconds remaining while open (0 when closed or ready for a half-open probe)."""
-        with self._lock:
-            remaining = self._opened_until - self._clock()
-            return max(1, math.ceil(remaining)) if remaining > 0 else 0
-
-    def record_success(self) -> None:
-        with self._lock:
-            self._failures = 0
-            self._opened_until = 0.0
-
-    def record_failure(self) -> None:
-        with self._lock:
-            self._failures += 1
-            if self._failures >= self._failure_threshold:
-                self._opened_until = self._clock() + self._recovery_s
-
-
-@cache
-def _default_breaker() -> CircuitBreaker:
-    return CircuitBreaker()
-
-
-def get_breaker() -> CircuitBreaker:
-    return _default_breaker()
-
-
-def client_ip(http_request: Request) -> str:
-    from app.config import get_settings
-
-    # Trust model (D-044): `X-Client-IP` is honoured ONLY from the Next.js frontend proxy,
-    # which presents the shared INTERNAL_PROXY_SECRET in `X-Proxy-Secret` (constant-time
-    # compare) — a direct caller cannot spoof a client IP that way. Without a matching
-    # secret we fall back to the rightmost `X-Forwarded-For` entry when
-    # TRUST_FORWARDED_FOR is set (the proxy-appended one; client-supplied left entries
-    # are spoofable and never drive the rate-limit identity), else the peer host.
-    # EVERY candidate runs through `canonical_ip` (audit H2): an invalid value falls
-    # through to the next source — a non-IP string never becomes a rate-limit identity —
-    # IPv4-mapped IPv6 collapses to IPv4, and IPv6 is aggregated to its /64 so rotation
-    # inside a /64 cannot multiply the anonymous tier. Final fallback: "unknown".
-    settings = get_settings()
-    if settings.internal_proxy_secret is not None:
-        presented = http_request.headers.get("x-proxy-secret", "")
-        # Compare BYTES: Starlette decodes header values as latin-1, so a non-ASCII header
-        # value would make hmac.compare_digest raise TypeError on str inputs (an
-        # unauthenticated 500). latin-1 round-trips the raw header bytes exactly.
-        if presented and hmac.compare_digest(
-            presented.encode("latin-1"), settings.internal_proxy_secret.get_secret_value().encode()
-        ):
-            candidate = canonical_ip(http_request.headers.get("x-client-ip", ""))
-            if candidate != "unknown":
-                return candidate
-    if settings.trust_forwarded_for:
-        forwarded = http_request.headers.get("x-forwarded-for", "")
-        # Rightmost (last) entry: the one appended by the trusted proxy. Client-supplied
-        # left entries are spoofable and must never drive the rate-limit identity.
-        if last := forwarded.split(",")[-1].strip():
-            candidate = canonical_ip(last)
-            if candidate != "unknown":
-                return candidate
-    if http_request.client:
-        return canonical_ip(http_request.client.host)
-    return "unknown"
-
-
-def _quota_headers(admission: Admission) -> dict[str, str]:
-    """The visitor's quota, as headers: refusals keep the `{"detail": outcome}` body the
-    frontend relies on, so the quota rides on `X-Quota-*` headers instead. `used` is
-    clamped to the limit so an over-limit refusal can never report more than the limit;
-    `remaining` is the admission's own (IP-capped) headroom."""
-    used = min(admission.used, admission.limit)
-    return {
-        "X-Quota-Limit": str(admission.limit),
-        "X-Quota-Used": str(used),
-        "X-Quota-Remaining": str(admission.remaining),
-    }
+        status = 429 if admission.outcome == "rate_limited" else 503
+        raise HTTPException(
+            status,
+            admission.outcome,
+            headers={"Retry-After": str(admission.retry_after_s), **_quota_headers(admission)},
+        )
+    if retry_after := breaker.retry_after():
+        # Circuit open: no model ran, but the refusal is logged like any other request.
+        _log_safely(
+            query_logger,
+            log_entry(
+                None, request.stage, 0, question_text=request.question, tier=tier, outcome="error"
+            ),
+        )
+        raise HTTPException(503, "upstream_unavailable", headers={"Retry-After": str(retry_after)})
+    return admission, tier
 
 
 @router.get("/quota", response_model=QuotaResponse)
@@ -843,38 +657,7 @@ def ask(
         ModelAgentFactory | None, Depends(get_model_agent_factory)
     ] = None,
 ) -> AskResponse:
-    user_id = user_id_from_authorization(http_request.headers.get("authorization"))
-    tier: Literal["anon", "account"] = "account" if user_id is not None else "anon"
-    admission = guard.admit(client_ip(http_request), user_id=user_id)
-    if admission.outcome != "ok":
-        # The refusal is logged too (outcome `rate_limited` / `refused`), so refusals are
-        # visible in query_logs like any other request.
-        _log_safely(
-            query_logger,
-            log_entry(
-                None,
-                request.stage,
-                0,
-                question_text=request.question,
-                tier=tier,
-                outcome="rate_limited" if admission.outcome == "rate_limited" else "refused",
-            ),
-        )
-        status = 429 if admission.outcome == "rate_limited" else 503
-        raise HTTPException(
-            status,
-            admission.outcome,
-            headers={"Retry-After": str(admission.retry_after_s), **_quota_headers(admission)},
-        )
-    if retry_after := breaker.retry_after():
-        # Circuit open: no model ran, but the refusal is logged like any other request.
-        _log_safely(
-            query_logger,
-            log_entry(
-                None, request.stage, 0, question_text=request.question, tier=tier, outcome="error"
-            ),
-        )
-        raise HTTPException(503, "upstream_unavailable", headers={"Retry-After": str(retry_after)})
+    admission, tier = _admit_ask_request(request, http_request, guard, breaker, query_logger)
     started = time.perf_counter()
     try:
         # The model factory runs inside the try: a missing provider key raises
@@ -1084,42 +867,7 @@ async def ask_stream(
             headers={"Retry-After": "5"},
         )
     try:
-        user_id = user_id_from_authorization(http_request.headers.get("authorization"))
-        tier: Literal["anon", "account"] = "account" if user_id is not None else "anon"
-        admission = guard.admit(client_ip(http_request), user_id=user_id)
-        if admission.outcome != "ok":
-            _log_safely(
-                query_logger,
-                log_entry(
-                    None,
-                    request.stage,
-                    0,
-                    question_text=request.question,
-                    tier=tier,
-                    outcome="rate_limited" if admission.outcome == "rate_limited" else "refused",
-                ),
-            )
-            status = 429 if admission.outcome == "rate_limited" else 503
-            raise HTTPException(
-                status,
-                admission.outcome,
-                headers={"Retry-After": str(admission.retry_after_s), **_quota_headers(admission)},
-            )
-        if retry_after := breaker.retry_after():
-            _log_safely(
-                query_logger,
-                log_entry(
-                    None,
-                    request.stage,
-                    0,
-                    question_text=request.question,
-                    tier=tier,
-                    outcome="error",
-                ),
-            )
-            raise HTTPException(
-                503, "upstream_unavailable", headers={"Retry-After": str(retry_after)}
-            )
+        admission, tier = _admit_ask_request(request, http_request, guard, breaker, query_logger)
     except BaseException:
         _STREAM_SEMAPHORE.release()
         raise

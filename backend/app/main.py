@@ -11,7 +11,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from app.ask import get_agent, get_guard
+from app.ask import get_agent
 from app.ask import router as ask_router
 from app.changelog import router as changelog_router
 from app.config import get_settings
@@ -20,6 +20,7 @@ from app.feedback import router as feedback_router
 from app.locations import router as locations_router
 from app.models import router as models_router
 from app.retention import purge_old_query_logs, retention_loop
+from app.runtime import api_engine, get_guard
 from app.tracing import shutdown_default_tracing
 from app.usage import router as usage_router
 
@@ -70,8 +71,6 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     # 30-day rolling retention for query_logs (rule 5, D-044): one purge at startup, then
     # the scheduled loop. Runs in a worker thread and never blocks startup on failure.
     try:
-        from app.ask import api_engine
-
         deleted = await asyncio.to_thread(purge_old_query_logs, api_engine())
         if deleted:
             log.info("startup query_logs purge deleted %d rows older than 30 days", deleted)

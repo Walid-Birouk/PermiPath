@@ -15,6 +15,7 @@ from sqlalchemy import Engine, delete
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
+from app.runtime import api_engine
 from db.models import QueryLog
 
 log = logging.getLogger(__name__)
@@ -47,8 +48,6 @@ def purge_old_query_logs(
 async def retention_loop(interval_s: float = PURGE_INTERVAL_S) -> None:
     """Scheduled purge: forever, every `interval_s`, never raising into the lifespan. The
     blocking DELETE runs in a worker thread so the event loop is never stalled."""
-    from app.ask import api_engine
-
     while True:
         try:
             deleted = await asyncio.to_thread(purge_old_query_logs, api_engine())

@@ -14,10 +14,10 @@ from pydantic import BaseModel
 from sqlalchemy import Engine, Integer, cast, func, select
 from sqlalchemy.orm import Session
 
-from app.ask import api_engine
 from app.config import get_settings
 from app.limits import Prices, month_start, rates_for_model
 from app.models import default_model_id
+from app.runtime import api_engine
 from db.models import AnalyticsDaily, QueryLog
 from rag.answer import PROMPT_VERSION
 from rag.embeddings import EMBEDDING_MODEL

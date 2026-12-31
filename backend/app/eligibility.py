@@ -20,23 +20,17 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from app.ask import (
+from app.brands import Brand, get_brand
+from app.limits import Guard
+from app.runtime import (
     CircuitBreaker,
     QueryLogger,
     api_engine,
+    build_rag_deps,
     client_ip,
     get_breaker,
     get_guard,
     get_query_logger,
-)
-from app.brands import Brand, get_brand
-from app.config import get_settings
-from app.limits import Guard
-from app.locations import (
-    LocationSearcher,
-    ResolvedLocation,
-    get_location_searcher,
-    resolve_location_text,
 )
 from app.schemas.eligibility import (
     CheckOut,
@@ -47,6 +41,7 @@ from app.schemas.eligibility import (
     SummarySentenceOut,
     Verdict,
 )
+from app.tracing import OFF
 from guardrails.pii import scrub_pii
 from guardrails.texts import notice, unindexed_agreement_notice
 from ingestion.annuaire.client import LocalOffice
@@ -55,6 +50,7 @@ from rag.citations import AnswerSentence, CheckedAnswer, check
 from rag.faithfulness import citable_texts
 from rag.graph import EmployerToolProto, SalaryToolProto, TensionToolProto
 from rag.local_office import LocalOfficeLookup, office_to_dict
+from rag.locations import LocationSearcher, ResolvedLocation, resolve_location_text
 from rag.precedence import RegimeSpec, get_regime, regime_for_iso, unindexed_agreement_for_iso
 from rag.retrieval import RetrievedChunk
 from rag.rules import RuleRow, RulesLookup, scoped_lookup
@@ -563,40 +559,17 @@ def run_check(deps: EligibilityDeps, request: EligibilityRequest, on: date) -> C
 @cache
 def _default_engine() -> EligibilityEngine:
     """The API's engine, wired to the database, Mistral and the same tools as `/ask`."""
-    from ingestion.annuaire.client import AnnuaireClient
-    from rag.answer import MistralAnswerer
-    from rag.embeddings import MistralEmbedder
-    from rag.local_office import LocalOfficeTool, PostgresOfficeCache
-    from rag.retrieval import HybridRetriever
-    from rag.rules import RulesTool
-    from tools.employer import EmployerLookupTool
-    from tools.runtime import PostgresToolCache
-    from tools.salary import SalaryThresholdTool, load_salary_thresholds
-    from tools.tension import JobTensionTool, PostgresTensionStore
-
-    settings = get_settings()
-    if settings.mistral_api_key is None:
-        raise RuntimeError("MISTRAL_API_KEY is not set")
-    key = settings.mistral_api_key.get_secret_value()
-    engine = api_engine()
-    tool_cache = PostgresToolCache(engine)
-    fallback_answerer = None
-    if settings.fallback_answer_model == "deepseek" and settings.deepseek_api_key is not None:
-        from rag.answer import DeepSeekAnswerer
-
-        fallback_answerer = DeepSeekAnswerer(settings.deepseek_api_key.get_secret_value())
+    core = build_rag_deps(engine=api_engine(), tracing=OFF)
     deps = EligibilityDeps(
-        retriever=HybridRetriever(engine, MistralEmbedder(key)),
-        answerer=MistralAnswerer(key),
-        fallback_answerer=fallback_answerer,
-        rules=RulesTool(engine),
-        salary_tool=SalaryThresholdTool(
-            cache=tool_cache, thresholds=load_salary_thresholds(engine)
-        ),
-        employer_tool=EmployerLookupTool(cache=tool_cache),
-        tension_tool=JobTensionTool(store=PostgresTensionStore(engine), cache=tool_cache),
-        local_office=LocalOfficeTool(AnnuaireClient(), cache=PostgresOfficeCache(engine)),
-        location_searcher=get_location_searcher(),
+        retriever=core.retriever,
+        answerer=core.answerer,
+        fallback_answerer=core.fallback_answerer,
+        rules=core.rules,
+        salary_tool=core.salary_tool,
+        employer_tool=core.employer_tool,
+        tension_tool=core.tension_tool,
+        local_office=core.local_office,
+        location_searcher=core.location_searcher,
     )
     return EligibilityEngine(deps)
 

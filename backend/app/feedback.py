@@ -25,7 +25,10 @@ from sqlalchemy import select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
+from app import config as app_config
+from app import runtime as app_runtime
 from app.limits import FeedbackGuard
+from db.models import QueryLog
 
 router = APIRouter()
 
@@ -34,15 +37,13 @@ WriteResult = Literal["stored", "already_voted", "not_found"]
 FeedbackWriter = Callable[[int, FeedbackValue], WriteResult]
 
 _FALLBACK_SECRET: bytes | None = None
-"""Per-process fallback when `IP_HASH_SECRET` is unset (same pattern as `app.ask._default_guard`):
-counts reset on restart, tokens issued before the restart stop verifying — set the secret in
-production."""
+"""Per-process fallback when `IP_HASH_SECRET` is unset (same pattern as
+`app.runtime._default_guard`): counts reset on restart, tokens issued before the restart
+stop verifying — set the secret in production."""
 
 
 def _feedback_secret() -> bytes:
-    from app.config import get_settings
-
-    secret = get_settings().ip_hash_secret
+    secret = app_config.get_settings().ip_hash_secret
     if secret is not None:
         return secret.get_secret_value().encode()
     global _FALLBACK_SECRET
@@ -81,11 +82,8 @@ class FeedbackOut(BaseModel):
 
 
 def _write_feedback(query_log_id: int, feedback: FeedbackValue) -> WriteResult:
-    from app.ask import api_engine
-    from db.models import QueryLog
-
     try:
-        with Session(api_engine()) as session, session.begin():
+        with Session(app_runtime.api_engine()) as session, session.begin():
             # One atomic statement: the `feedback IS NULL` predicate makes the first vote win
             # even under concurrent requests (no read-then-write race), and re-voting the SAME
             # value stays idempotent (200) while a different value is a 409.
@@ -115,11 +113,8 @@ def get_feedback_writer() -> FeedbackWriter:
 
 
 def get_feedback_guard() -> FeedbackGuard:
-    """The same cached guard as `/ask` (`DatabaseGuard` implements `admit_feedback`); the
-    import is lazy because `app.ask` imports this module at load time."""
-    from app.ask import _default_guard
-
-    return _default_guard()
+    """The same cached guard as `/ask` (`DatabaseGuard` implements `admit_feedback`)."""
+    return app_runtime._default_guard()
 
 
 @router.post(
@@ -137,9 +132,7 @@ def post_feedback(
     writer: Annotated[FeedbackWriter, Depends(get_feedback_writer)],
     guard: Annotated[FeedbackGuard, Depends(get_feedback_guard)],
 ) -> FeedbackOut:
-    from app.ask import client_ip
-
-    admission = guard.admit_feedback(client_ip(http_request))
+    admission = guard.admit_feedback(app_runtime.client_ip(http_request))
     if admission.outcome != "ok":
         raise HTTPException(
             status_code=429,

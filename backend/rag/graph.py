@@ -43,12 +43,6 @@ from typing import Any, Literal, Protocol, TypedDict, cast
 
 from langgraph.graph import END, START, StateGraph
 
-from app.locations import (
-    LocationSearcher,
-    ResolvedLocation,
-    match_region_in_text,
-    resolve_location_text,
-)
 from guardrails import texts
 from guardrails.nationality import detect_regime, detect_unindexed_iso
 from guardrails.pii import scrub_pii
@@ -83,6 +77,12 @@ from rag.jev_router import (
 from rag.jev_router import enabled as jev_enabled
 from rag.jev_router import rerank_opted_in as jev_rerank_opted_in
 from rag.local_office import LocalOfficeLookup, office_to_dict
+from rag.locations import (
+    LocationSearcher,
+    ResolvedLocation,
+    match_region_in_text,
+    resolve_location_text,
+)
 from rag.precedence import Topic, get_regime, order, regime_for_iso, regime_governs_domain
 from rag.regime_pack import RegimePackSource, merge_pack
 from rag.retrieval import RetrievedChunk

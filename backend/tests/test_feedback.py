@@ -214,13 +214,13 @@ def test_write_feedback_maps_db_errors_to_503(monkeypatch: pytest.MonkeyPatch) -
 def test_get_feedback_guard_is_the_cached_ask_guard() -> None:
     """The feedback guard is the same cached DatabaseGuard as /ask (one engine, one pool),
     exercising its separate `admit_feedback` counter namespace."""
-    from app import ask
+    from app import runtime
 
-    ask._default_guard.cache_clear()
+    runtime._default_guard.cache_clear()
     try:
-        assert get_feedback_guard() is ask._default_guard()
+        assert get_feedback_guard() is runtime._default_guard()
     finally:
-        ask._default_guard.cache_clear()
+        runtime._default_guard.cache_clear()
 
 
 @pytest.mark.db
@@ -231,7 +231,7 @@ def test_write_feedback_against_real_query_logs(
     from app.feedback import _write_feedback
     from db.models import QueryLog
 
-    monkeypatch.setattr("app.ask.api_engine", lambda: migrated_engine)
+    monkeypatch.setattr("app.runtime.api_engine", lambda: migrated_engine)
     with Session(migrated_engine) as session, session.begin():
         row = QueryLog(tier="anon", outcome="ok", question_text="Une question ?")
         session.add(row)

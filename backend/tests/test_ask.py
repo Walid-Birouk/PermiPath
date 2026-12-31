@@ -360,9 +360,9 @@ def test_upstream_failure_returns_503_with_retry_after(
 def test_guard_and_query_log_share_the_api_engine(monkeypatch: pytest.MonkeyPatch) -> None:
     from sqlalchemy.orm import Session
 
-    from app import ask
+    from app import runtime
 
-    ask._default_guard.cache_clear()
+    runtime._default_guard.cache_clear()
     used: list[object] = []
     monkeypatch.setattr(Session, "__init__", lambda self, bind, **_: used.append(bind))
     monkeypatch.setattr(Session, "__enter__", lambda self: self)
@@ -371,13 +371,13 @@ def test_guard_and_query_log_share_the_api_engine(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(Session, "add", lambda self, _: None)
     monkeypatch.setattr(Session, "flush", lambda self: None)
     try:
-        ask._write_log({"latency_ms": 1})
-        ask._write_log({"latency_ms": 2})
-        guard = ask._default_guard()
-        assert used == [ask.api_engine(), ask.api_engine()]
-        assert guard.engine is ask.api_engine()
+        runtime._write_log({"latency_ms": 1})
+        runtime._write_log({"latency_ms": 2})
+        guard = runtime._default_guard()
+        assert used == [runtime.api_engine(), runtime.api_engine()]
+        assert guard.engine is runtime.api_engine()
     finally:
-        ask._default_guard.cache_clear()
+        runtime._default_guard.cache_clear()
 
 
 def test_ask_accepts_ephemeral_history_and_never_logs_it(
