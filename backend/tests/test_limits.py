@@ -133,7 +133,9 @@ def _guard(
 
 
 @pytestmark_db
-def test_daily_limit_counts_per_visitor_and_drops_past_days(migrated_engine: Engine) -> None:
+def test_daily_limit_counts_per_visitor_and_ignores_past_days(migrated_engine: Engine) -> None:
+    """Past-day `usage_counters` rows do not affect today's quota; stale-row cleanup lives in
+    `app.retention.purge_stale_usage_counters` rather than the hot admission path."""
     guard = _guard(migrated_engine)
     with Session(migrated_engine) as session, session.begin():
         session.add(UsageCounter(day=date(2026, 11, 26), visitor="old", questions=9))
@@ -141,9 +143,13 @@ def test_daily_limit_counts_per_visitor_and_drops_past_days(migrated_engine: Eng
     assert outcomes == ["ok", "ok", "rate_limited"]
     assert guard.admit("198.51.100.2", NOW).outcome == "ok"
     with Session(migrated_engine) as session:
-        rows = session.execute(select(UsageCounter)).scalars().all()
-        assert {r.day for r in rows} == {date(2026, 11, 27)}
-        assert all("198.51.100" not in r.visitor for r in rows)
+        today_rows = (
+            session.execute(select(UsageCounter).where(UsageCounter.day == date(2026, 11, 27)))
+            .scalars()
+            .all()
+        )
+        assert len(today_rows) == 2
+        assert all("198.51.100" not in r.visitor for r in today_rows)
 
 
 @pytestmark_db
@@ -372,3 +378,60 @@ def test_admit_feedback_aggregates_ipv6_inside_a_64_prefix(migrated_engine: Engi
     guard = _guard(migrated_engine, limit=1)
     assert guard.admit_feedback("2001:db8:aa:bb::1", NOW).outcome == "ok"
     assert guard.admit_feedback("2001:db8:aa:bb::2", NOW).outcome == "rate_limited"
+
+
+def test_month_spend_cache_hits_expires_and_clears(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`DatabaseGuard._current_month_spend` caches monthly spend for `spend_cache_ttl_s`,
+    refreshes on TTL expiry or month rollover, and resets via `clear_spend_cache()`."""
+    from contextlib import nullcontext
+    from typing import Any
+
+    from app import limits as limits_mod
+
+    now_mono = [100.0]
+    calls = 0
+    returned = [1.25]
+
+    def fake_month_spend(_session: Any, _now: Any, _prices: Any) -> float:
+        nonlocal calls
+        calls += 1
+        return returned[0]
+
+    monkeypatch.setattr(limits_mod, "Session", lambda _engine: nullcontext())
+    monkeypatch.setattr(limits_mod, "month_spend", fake_month_spend)
+
+    guard = DatabaseGuard(
+        engine=object(),  # type: ignore[arg-type]
+        daily_limit=10,
+        monthly_cap=5.0,
+        prices=PRICES,
+        secret=b"test-secret",
+        account_limit=100,
+        spend_cache_ttl_s=60.0,
+        clock=lambda: now_mono[0],
+    )
+    assert guard._current_month_spend(NOW) == 1.25
+    assert calls == 1
+
+    # Within TTL: cache hit, no extra DB query.
+    returned[0] = 9.99
+    now_mono[0] = 159.0
+    assert guard._current_month_spend(NOW) == 1.25
+    assert calls == 1
+
+    # Past TTL: cache miss, refreshes value.
+    now_mono[0] = 160.1
+    assert guard._current_month_spend(NOW) == 9.99
+    assert calls == 2
+
+    # Explicit clear forces immediate recompute.
+    returned[0] = 2.5
+    guard.clear_spend_cache()
+    assert guard._current_month_spend(NOW) == 2.5
+    assert calls == 3
+
+    # Month rollover misses even within TTL.
+    next_month = datetime(2026, 12, 1, 0, 1, tzinfo=UTC)
+    returned[0] = 0.0
+    assert guard._current_month_spend(next_month) == 0.0
+    assert calls == 4

@@ -404,6 +404,98 @@ def test_non_applicable_permits_exact_parity_between_regimes_yaml_and_python_map
     assert set(_NON_APPLICABLE_PERMIT_SHEETS) == yaml_permits
 
 
+def test_multi_regime_merge_enforces_max_per_source_and_fact_sheet_caps() -> None:
+    """When dual-regime search merges pools across two regimes, a shared source must still
+    obey `MAX_PER_SOURCE` (and `MAX_PER_FACT_SHEET` for fact sheets) in the final result."""
+    from collections.abc import Sequence
+
+    from rag.search import MAX_PER_FACT_SHEET, MAX_PER_SOURCE
+
+    class _PerRegimeRetriever:
+        def retrieve(
+            self,
+            question: str,
+            filters: Filters,
+            depth: int = 10,
+            query_vector: Sequence[float] | None = None,
+            lexical_query: str | None = None,
+        ) -> RetrievalResult:
+            # Regime 1 ("algerian" included) returns chunks 0..3 of shared fact sheet F2728
+            # and law L1; regime 2 ("all" only) returns distinct chunks 4..7 of the SAME
+            # sources. Without post-merge `diversify`, merged chunks would contain 4 F2728
+            # chunks (> MAX_PER_FACT_SHEET=2) and 8 L1 chunks (> MAX_PER_SOURCE=4).
+            offset = 0 if "algerian" in filters.nationality_scopes else 4
+            chunks: list[RetrievedChunk] = []
+            for i in range(4):
+                idx = offset + i
+                chunks.append(
+                    RetrievedChunk(
+                        id=f"fact_sheet:F2728:{idx}",
+                        source_type="fact_sheet",
+                        source_id="F2728",
+                        title=f"F2728 chunk {idx}",
+                        url="https://example.test/F2728",
+                        text=f"Texte {idx}",
+                        nationality_scope="all",
+                        authority="official",
+                        score=1.0 - idx * 0.01,
+                        lexical_rank=idx + 1,
+                        vector_rank=idx + 1,
+                    )
+                )
+                chunks.append(
+                    RetrievedChunk(
+                        id=f"law:L1:{idx}",
+                        source_type="law",
+                        source_id="L1",
+                        title=f"L1 chunk {idx}",
+                        url="https://example.test/L1",
+                        text=f"Loi {idx}",
+                        nationality_scope="all",
+                        authority="official",
+                        score=0.9 - idx * 0.01,
+                        lexical_rank=idx + 1,
+                        vector_rank=idx + 1,
+                    )
+                )
+            # Distinct lower-ranked competing sources so diversity caps do not need to backfill
+            # from overflow (without post-merge `diversify`, F2728 + L1 crowd them all out).
+            for j in range(5):
+                other_id = f"F300{offset + j}"
+                chunks.append(
+                    RetrievedChunk(
+                        id=f"fact_sheet:{other_id}:0",
+                        source_type="fact_sheet",
+                        source_id=other_id,
+                        title=f"{other_id} title",
+                        url=f"https://example.test/{other_id}",
+                        text=f"Autre fiche {other_id}",
+                        nationality_scope="all",
+                        authority="official",
+                        score=0.5 - j * 0.01,
+                        lexical_rank=10 + j,
+                        vector_rank=10 + j,
+                    )
+                )
+            return RetrievalResult(chunks[:depth], 1, len(chunks), len(chunks), [0.1])
+
+    result = search(
+        _PerRegimeRetriever(),
+        "Où déposer une demande d'autorisation de travail ?",
+        algerian=True,
+        on=date(2026, 12, 6),
+        depth=10,
+        retrieval_regimes=["algerian_1968", "general"],
+    )
+    f2728_count = sum(1 for c in result.chunks if c.source_id == "F2728")
+    l1_count = sum(1 for c in result.chunks if c.source_id == "L1")
+    other_count = sum(1 for c in result.chunks if c.source_id.startswith("F300"))
+    assert len(result.chunks) == 10
+    assert f2728_count <= MAX_PER_FACT_SHEET
+    assert l1_count <= MAX_PER_SOURCE
+    assert other_count == 10 - f2728_count - l1_count and other_count >= 4
+
+
 def test_conjunction_ou_does_not_demote_treaty_queries_to_general_procedure() -> None:
     tn = decide(
         "Un ressortissant tunisien diplômé d'un master en France peut-il demander "

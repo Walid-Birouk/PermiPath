@@ -19,7 +19,7 @@ from app.eligibility import router as eligibility_router
 from app.feedback import router as feedback_router
 from app.locations import router as locations_router
 from app.models import router as models_router
-from app.retention import purge_old_query_logs, retention_loop
+from app.retention import retention_loop, run_retention_pass
 from app.runtime import api_engine, get_guard
 from app.tracing import shutdown_default_tracing
 from app.usage import router as usage_router
@@ -68,14 +68,22 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     )
     if settings.fallback_answer_model:
         log.info("fallback answer model enabled: %s", settings.fallback_answer_model)
-    # 30-day rolling retention for query_logs (rule 5, D-044): one purge at startup, then
-    # the scheduled loop. Runs in a worker thread and never blocks startup on failure.
+    # Periodic retention (rule 5, D-044): one pass at startup (query_logs > 30d, stale
+    # usage_counters, expired tool/office cache rows), then the scheduled loop. Runs in a
+    # worker thread and never blocks startup on failure.
     try:
-        deleted = await asyncio.to_thread(purge_old_query_logs, api_engine())
-        if deleted:
-            log.info("startup query_logs purge deleted %d rows older than 30 days", deleted)
+        summary = await asyncio.to_thread(run_retention_pass, api_engine())
+        if summary.total:
+            log.info(
+                "startup retention purge deleted query_logs=%d usage_counters=%d"
+                " tool_cache=%d office_cache=%d",
+                summary.query_logs,
+                summary.usage_counters,
+                summary.tool_cache,
+                summary.office_cache,
+            )
     except Exception:
-        log.exception("startup query_logs purge failed")
+        log.exception("startup retention purge failed")
     purge_task = asyncio.create_task(retention_loop())
     try:
         if settings.warm_start:

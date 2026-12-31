@@ -71,7 +71,14 @@ def api_engine() -> Engine:
     """The API process's single database engine, shared by the agent, the guard and the query
     log: one connection pool, reused across requests, instead of one per component (or, for
     the query log, a new connection per request)."""
-    return make_engine(app_config.get_settings().database_url)
+    settings = app_config.get_settings()
+    return make_engine(
+        settings.database_url,
+        pool_size=settings.db_pool_size,
+        max_overflow=settings.db_max_overflow,
+        statement_timeout_ms=settings.db_statement_timeout_ms,
+        idle_in_transaction_timeout_ms=settings.db_idle_in_transaction_timeout_ms,
+    )
 
 
 @cache

@@ -6,6 +6,19 @@ from fastapi.testclient import TestClient
 from app import main
 from app.config import get_settings
 from app.main import create_app
+from app.retention import RetentionSummary
+
+
+@pytest.fixture(autouse=True)
+def _isolate_lifespan_retention(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep health/lifespan tests strictly offline: never touch live `.env` `DATABASE_URL`."""
+
+    async def _noop_loop() -> None:
+        return None
+
+    monkeypatch.setattr(main, "api_engine", lambda: object())
+    monkeypatch.setattr(main, "run_retention_pass", lambda _engine: RetentionSummary())
+    monkeypatch.setattr(main, "retention_loop", _noop_loop)
 
 
 def test_health_returns_ok() -> None:

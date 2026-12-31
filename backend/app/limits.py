@@ -10,7 +10,7 @@ with `daily_key = HMAC(secret, day)`; an account is keyed the same way as
 never linkable to an IP or across days. `canonical_ip` (audit H2) collapses IPv4-mapped
 IPv6 to IPv4 and any other IPv6 to its /64 prefix, so address rotation inside a /64 cannot
 multiply an anonymous tier. The raw IP and any user text are never stored; counters of past
-days are deleted on every write (AGENTS.md, rule 5).
+days are purged periodically by `app.retention` (AGENTS.md, rule 5).
 
 `POST /feedback` (audit H1) is throttled separately: `admit_feedback` counts the visitor in
 its OWN counter namespace (`brand="feedback"`) at `daily_limit` per day, with no spend-cap
@@ -29,18 +29,24 @@ visitor's first question of the day, `questions` on `ok`, `refused` on `rate_lim
 import hashlib
 import hmac
 import ipaddress
-from dataclasses import dataclass
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from ipaddress import IPv6Address
 from typing import Literal, Protocol
 
-from sqlalchemy import Engine, Integer, cast, delete, func, select
+from sqlalchemy import Engine, Integer, cast, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from db.models import AnalyticsDaily, QueryLog, UsageCounter
 
 Outcome = Literal["ok", "rate_limited", "spend_cap"]
+SPEND_CACHE_TTL_S = 60.0
+"""In-process TTL for `month_spend` inside `DatabaseGuard.admit`: avoids a full-month JSONB
+scan of `query_logs` on every request while keeping the soft monthly budget cap within 60 s."""
 
 
 @dataclass(frozen=True)
@@ -265,6 +271,33 @@ class DatabaseGuard:
     prices: Prices
     secret: bytes
     account_limit: int
+    spend_cache_ttl_s: float = SPEND_CACHE_TTL_S
+    clock: Callable[[], float] = field(default=time.monotonic, repr=False)
+    _spend_lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
+    _spend_cache: tuple[str, float, float] | None = field(default=None, init=False, repr=False)
+
+    def clear_spend_cache(self) -> None:
+        """Drop the cached monthly spend (for deterministic unit tests)."""
+        with self._spend_lock:
+            self._spend_cache = None
+
+    def _current_month_spend(self, now: datetime) -> float:
+        """Return cached monthly spend for `now`'s UTC YYYY-MM, or query in a short read
+        session outside the admission write transaction on cache miss."""
+        ym = now.strftime("%Y-%m")
+        if self.spend_cache_ttl_s > 0:
+            now_mono = self.clock()
+            with self._spend_lock:
+                hit = self._spend_cache
+                if hit is not None and hit[0] == ym and now_mono < hit[1]:
+                    return hit[2]
+        with Session(self.engine) as session:
+            spend = month_spend(session, now, self.prices)
+        if self.spend_cache_ttl_s > 0:
+            expires_at = self.clock() + self.spend_cache_ttl_s
+            with self._spend_lock:
+                self._spend_cache = (ym, expires_at, spend)
+        return spend
 
     def admit(
         self,
@@ -277,12 +310,12 @@ class DatabaseGuard:
         now = now or datetime.now(UTC)
         today = now.date()
         limit = self.account_limit if user_id is not None else self.daily_limit
+        spend = self._current_month_spend(now)
         with Session(self.engine) as session, session.begin():
-            if month_spend(session, now, self.prices) >= self.monthly_cap:
+            if spend >= self.monthly_cap:
                 # Refused before the visitor counter: count the refusal only.
                 _bump_analytics(session, today, refused=1)
                 return Admission("spend_cap", seconds_to_next_month(now), limit=limit, used=0)
-            session.execute(delete(UsageCounter).where(UsageCounter.day < today))
             # The per-IP visitor counter always applies (audit H2): for the anonymous tier
             # it IS the quota; for an account it is a second ceiling, so N signups from
             # one IP cannot multiply the quota against the global monthly spend cap.
@@ -339,7 +372,6 @@ class DatabaseGuard:
         now = now or datetime.now(UTC)
         today = now.date()
         with Session(self.engine) as session, session.begin():
-            session.execute(delete(UsageCounter).where(UsageCounter.day < today))
             key = visitor_hash(client_ip, today, self.secret, brand)
             current = _read_counter(session, today, key)
             if current >= self.daily_limit:

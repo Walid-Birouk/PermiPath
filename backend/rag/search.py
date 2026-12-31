@@ -303,10 +303,45 @@ def search(
                 seen_pool.add(chunk.id)
                 pool_chunks.append(chunk)
     return SearchResult(
-        chunks=ordered[:depth],
+        chunks=_select_diverse(ordered, depth, results[0].decision),
         decision=results[0].decision,
         embedding_tokens=sum(r.embedding_tokens for r in results),
         pool_chunks=tuple(pool_chunks),
+    )
+
+
+def _select_diverse(
+    ordered: list[RetrievedChunk],
+    depth: int,
+    decision: precedence.PrecedenceDecision,
+) -> list[RetrievedChunk]:
+    """Apply per-source, per-treaty, and treaty-floor caps for `decision`."""
+    # A governing bilateral treaty (complete or partial exclusivity) always keeps a floor of
+    # treaty chunks at the head of the final pool when treaty chunks were retrieved.
+    treaty_floor = (
+        TREATY_FLOOR
+        if decision.exclusivity in ("complete", "partial")
+        and decision.governing == "agreement"
+        and any(c.source_type == "treaty" for c in ordered)
+        else 0
+    )
+    if decision.exclusivity == "partial" and decision.governing == "agreement":
+        # Balanced dual bucket: a few agreement articles (residual clause guaranteed) plus
+        # the CESEDA/Service-Public chunks governing the points the agreement leaves to
+        # French law.
+        residual_id = precedence.get_regime(decision.regime_id).residual_clause_source_id
+        return _balanced_dual_bucket(
+            ordered, depth, residual_id, max_per_source=MAX_PER_SOURCE, treaty_floor=treaty_floor
+        )
+    # Complete-exclusivity treaties (e.g. the Algerian agreement) flood the pool with
+    # many articles of one instrument: cap them so procedure sheets keep slots.
+    max_per_treaty = MAX_PER_TREATY if decision.exclusivity == "complete" else None
+    return diversify(
+        ordered,
+        depth,
+        max_per_source=MAX_PER_SOURCE,
+        max_per_treaty=max_per_treaty,
+        treaty_floor=treaty_floor,
     )
 
 
@@ -393,32 +428,5 @@ def _search_single(
         tokens += treaty.embedding_tokens + case_law.embedding_tokens
     pool_chunks = tuple(chunks)
     ordered = _filter_eu_out_of_regime(precedence.order(chunks, decision), decision)
-    # A governing bilateral treaty (complete or partial exclusivity) always keeps a floor of
-    # treaty chunks at the head of the final pool when treaty chunks were retrieved.
-    treaty_floor = (
-        TREATY_FLOOR
-        if decision.exclusivity in ("complete", "partial")
-        and decision.governing == "agreement"
-        and any(c.source_type == "treaty" for c in chunks)
-        else 0
-    )
-    if decision.exclusivity == "partial" and decision.governing == "agreement":
-        # Balanced dual bucket: a few agreement articles (residual clause guaranteed) plus
-        # the CESEDA/Service-Public chunks governing the points the agreement leaves to
-        # French law.
-        residual_id = precedence.get_regime(decision.regime_id).residual_clause_source_id
-        final = _balanced_dual_bucket(
-            ordered, depth, residual_id, max_per_source=MAX_PER_SOURCE, treaty_floor=treaty_floor
-        )
-    else:
-        # Complete-exclusivity treaties (e.g. the Algerian agreement) flood the pool with
-        # many articles of one instrument: cap them so procedure sheets keep slots.
-        max_per_treaty = MAX_PER_TREATY if decision.exclusivity == "complete" else None
-        final = diversify(
-            ordered,
-            depth,
-            max_per_source=MAX_PER_SOURCE,
-            max_per_treaty=max_per_treaty,
-            treaty_floor=treaty_floor,
-        )
+    final = _select_diverse(ordered, depth, decision)
     return SearchResult(final, decision, tokens, pool_chunks=pool_chunks)

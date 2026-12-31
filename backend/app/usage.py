@@ -5,6 +5,9 @@ cost estimates. The daily counters come from `analytics_daily` (distinct visitor
 refusals per day) — never individual requests, visitor hashes or question text.
 """
 
+import threading
+import time
+import weakref
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from typing import Annotated
@@ -195,8 +198,47 @@ def compute_usage(engine: Engine, now: datetime | None = None) -> UsageResponse:
     )
 
 
+USAGE_CACHE_TTL_S = 60.0
+"""In-process TTL for `GET /usage` so repeated hits on the public metrics page do not
+re-scan `query_logs` with per-row JSONB extraction on every request."""
+
+_usage_lock = threading.Lock()
+_usage_cache: tuple[weakref.ReferenceType[Engine], float, UsageResponse] | None = None
+
+
+def clear_usage_cache() -> None:
+    """Drop the cached `GET /usage` response (for deterministic unit tests)."""
+    global _usage_cache
+    with _usage_lock:
+        _usage_cache = None
+
+
+def cached_usage(
+    engine: Engine,
+    *,
+    ttl_s: float = USAGE_CACHE_TTL_S,
+    clock: Callable[[], float] = time.monotonic,
+) -> UsageResponse:
+    """Return a cached `UsageResponse` for `engine` while within `ttl_s`, keyed via a
+    `weakref.ref(engine)` identity check so GC'd test engines can never collide."""
+    global _usage_cache
+    if ttl_s > 0:
+        now_mono = clock()
+        with _usage_lock:
+            hit = _usage_cache
+            if hit is not None and hit[0]() is engine and now_mono < hit[1]:
+                return hit[2]
+    result = compute_usage(engine)
+    if ttl_s > 0:
+        expires_at = clock() + ttl_s
+        engine_ref = weakref.ref(engine)
+        with _usage_lock:
+            _usage_cache = (engine_ref, expires_at, result)
+    return result
+
+
 def get_usage_provider() -> UsageProvider:
-    return lambda: compute_usage(api_engine())
+    return lambda: cached_usage(api_engine())
 
 
 @router.get("/usage", response_model=UsageResponse)

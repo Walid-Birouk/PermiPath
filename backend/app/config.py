@@ -21,6 +21,14 @@ class Settings(BaseSettings):
     database_url: str = Field(
         description="Postgres connection URL. `postgresql://` is normalised to psycopg 3.",
     )
+    db_pool_size: int = Field(default=4, ge=1)
+    """SQLAlchemy steady-state connection pool size for the API engine."""
+    db_max_overflow: int = Field(default=4, ge=0)
+    """Extra burst connections allowed above `db_pool_size` for the API engine."""
+    db_statement_timeout_ms: int = Field(default=15_000, ge=0)
+    """Per-statement Postgres timeout (ms) for API connections; 0 disables `options`."""
+    db_idle_in_transaction_timeout_ms: int = Field(default=30_000, ge=0)
+    """Idle-in-transaction Postgres timeout (ms) for API connections; 0 disables `options`."""
     mistral_api_key: SecretStr | None = None
     deepseek_api_key: SecretStr | None = None
     deepseek_model: str = "deepseek-flash"
