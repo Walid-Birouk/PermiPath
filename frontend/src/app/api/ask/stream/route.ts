@@ -26,7 +26,8 @@ export async function POST(request: NextRequest) {
       headers,
       body: JSON.stringify(body.payload),
       cache: "no-store",
-      signal: AbortSignal.any([request.signal, AbortSignal.timeout(165_000)]),
+      // 115s: 5s under maxDuration=120 so Next.js returns 504 instead of a platform kill.
+      signal: AbortSignal.any([request.signal, AbortSignal.timeout(115_000)]),
     });
   } catch (error) {
     if (request.signal.aborted) {

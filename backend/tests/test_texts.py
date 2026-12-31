@@ -106,3 +106,42 @@ def test_detect_lang_with_confidence_handles_mixed_english_and_french_legal_term
     question: str, expected_lang: texts.Lang, expected_conf: bool
 ) -> None:
     assert texts.detect_lang_with_confidence(question, "fr") == (expected_lang, expected_conf)
+
+
+def test_texts_yaml_validates_against_pydantic_schema() -> None:
+    cfg = texts.load_texts()
+    assert cfg.status == "approved"
+    assert "default" in cfg.handoff_links
+    # Dict helper remains compatible with validated schema.
+    raw = texts.texts()
+    assert raw["notices"]["not_legal_advice"]["fr"] == cfg.notices.not_legal_advice.fr
+
+
+def test_texts_config_rejects_unknown_keys_missing_en_and_mismatched_placeholders() -> None:
+    import copy
+
+    from pydantic import ValidationError
+
+    base = texts.load_texts().model_dump(mode="python")
+
+    with_extra_notice = copy.deepcopy(base)
+    with_extra_notice["notices"]["typo_notice"] = {"fr": "x", "en": "y"}
+    with pytest.raises(ValidationError):
+        texts.TextsConfig.model_validate(with_extra_notice)
+
+    with_extra_root = copy.deepcopy(base)
+    with_extra_root["unexpected_key"] = True
+    with pytest.raises(ValidationError):
+        texts.TextsConfig.model_validate(with_extra_root)
+
+    missing_en = copy.deepcopy(base)
+    del missing_en["notices"]["personal"]["en"]
+    with pytest.raises(ValidationError):
+        texts.TextsConfig.model_validate(missing_en)
+
+    mismatched_placeholder = copy.deepcopy(base)
+    mismatched_placeholder["notices"]["unindexed_bilateral_agreement"]["en"] = (
+        "No placeholder here."
+    )
+    with pytest.raises(ValidationError, match="mismatched placeholders"):
+        texts.TextsConfig.model_validate(mismatched_placeholder)

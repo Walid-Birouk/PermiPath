@@ -18,10 +18,10 @@ from rag.citations import AnswerSentence
 from rag.graph import Deps, build_graph
 from rag.precedence import decide
 from rag.regime_pack import (
+    MERGED_MAX_CHUNKS,
     REGIME_PACKS,
     PostgresRegimePackSource,
     merge_pack,
-    pack_context,
     select_pack_chunks,
 )
 from rag.retrieval import Filters, RetrievalResult, RetrievedChunk
@@ -159,23 +159,65 @@ def test_merge_pack_dedups_by_chunk_id_and_keeps_full_pack_order() -> None:
     assert ids[0] == F2733.id or merged.chunks[0].source_type in ("treaty", "fact_sheet")
 
 
-def test_pack_context_work_vs_core() -> None:
-    assert pack_context("job_offer", "immigration") == "work"
-    assert pack_context("working", None) == "work"
-    assert pack_context(None, "labor") == "work"
-    assert pack_context("renewing", "immigration") == "core"
-    assert pack_context(None, None) == "core"
+def test_merge_pack_caps_total_preserves_pack_order_and_drops_lowest_hybrid_tail() -> None:
+    decision = decide("question fictive", True, regime_id="algerian_1968")
+    pack = [
+        _chunk(f"treaty:accord-franco-algerien-1968:article-{i}:0", f"T{i}", "treaty", "algerian")
+        for i in range(1, 5)
+    ]
+    # 2 overlapping pack chunks + 8 distinct hybrid chunks (10 retrieved total).
+    hybrid_only = [
+        _chunk(f"fact_sheet:F900{i}:0", f"H{i}", "fact_sheet", "all", score=1.0 - i * 0.05)
+        for i in range(8)
+    ]
+    retrieved = SearchResult([pack[0], pack[1], *hybrid_only], decision, 5)
+    merged, pack_ids = merge_pack(retrieved, pack, max_chunks=8)
+    ids = {c.id for c in merged.chunks}
+    # (a) Total capped at max_chunks.
+    assert len(merged.chunks) == 8
+    # (b) Every pack_id preserved in exact deterministic pack order (prefix-cache invariant).
+    assert pack_ids == [c.id for c in pack]
+    assert set(pack_ids) <= ids
+    # (c) Overlapping chunks do not consume hybrid slots: 4 pack + 4 non-pack hybrid kept.
+    kept_hybrid = [c.id for c in merged.chunks if c.id not in set(pack_ids)]
+    assert len(kept_hybrid) == 4
+    # (d) Dropped chunks come strictly from the lowest-ranked non-pack hybrid tail.
+    assert set(kept_hybrid) == {c.id for c in hybrid_only[:4]}
+    assert {c.id for c in hybrid_only[4:]}.isdisjoint(ids)
 
 
-def test_pack_context_never_work_for_arriving_student() -> None:
-    """Permit guard: a student who is still ARRIVING never gets the "work" pack, even on a
-    labor-domain frame (mirrors `turn_state._regime_pack_key`)."""
-    assert pack_context("arriving", "labor", subject_permit="student") == "core"
-    assert pack_context("arriving", "immigration", subject_permit="student") == "core"
-    # ...but a student at a work stage does get the work pack.
-    assert pack_context("working", "immigration", subject_permit="student") == "work"
-    # Other permits are unaffected by the guard.
-    assert pack_context("arriving", "labor", subject_permit="employee") == "work"
+def test_merge_pack_default_cap_bounds_worst_case_20_chunks_to_14() -> None:
+    decision = decide("question fictive", False, regime_id="general")
+    pack = [_chunk(f"law:L{i}:0", f"P{i}", "law", "all") for i in range(10)]
+    hybrid = [
+        _chunk(f"fact_sheet:F800{i}:0", f"H{i}", "fact_sheet", "all", score=1.0 - i * 0.05)
+        for i in range(10)
+    ]
+    merged, pack_ids = merge_pack(SearchResult(hybrid, decision, 5), pack)
+    assert len(merged.chunks) == MERGED_MAX_CHUNKS == 14
+    assert pack_ids == [c.id for c in pack]
+    assert set(pack_ids) <= {c.id for c in merged.chunks}
+
+
+def test_merge_pack_when_pack_meets_or_exceeds_max_chunks_keeps_all_pack_and_zero_hybrid() -> None:
+    decision = decide("question fictive", True, regime_id="algerian_1968")
+    pack = [
+        _chunk(f"treaty:accord-franco-algerien-1968:article-{i}:0", f"T{i}", "treaty", "algerian")
+        for i in range(1, 6)
+    ]
+    hybrid = [_chunk(f"fact_sheet:F700{i}:0", f"H{i}", "fact_sheet", "all") for i in range(4)]
+
+    # Equal: len(pack_ids) == max_chunks -> 5 pack, 0 hybrid.
+    merged_eq, pack_ids_eq = merge_pack(SearchResult(hybrid, decision, 5), pack, max_chunks=5)
+    assert len(merged_eq.chunks) == 5
+    assert pack_ids_eq == [c.id for c in pack]
+    assert {c.id for c in merged_eq.chunks} == set(pack_ids_eq)
+
+    # Exceeds: len(pack_ids) > max_chunks -> all 5 pack chunks survive intact, 0 hybrid added.
+    merged_gt, pack_ids_gt = merge_pack(SearchResult(hybrid, decision, 5), pack, max_chunks=3)
+    assert len(merged_gt.chunks) == 5
+    assert pack_ids_gt == [c.id for c in pack]
+    assert {c.id for c in merged_gt.chunks} == set(pack_ids_gt)
 
 
 def test_algerian_work_pack_contains_the_required_sources() -> None:

@@ -16,7 +16,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from functools import cache
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
@@ -48,7 +48,7 @@ from app.schemas.eligibility import (
     Verdict,
 )
 from guardrails.pii import scrub_pii
-from guardrails.texts import notice
+from guardrails.texts import notice, unindexed_agreement_notice
 from ingestion.annuaire.client import LocalOffice
 from rag.answer import Answerer
 from rag.citations import AnswerSentence, CheckedAnswer, check
@@ -90,22 +90,6 @@ _BLUE_CARD_DIPLOMAS = ("licence", "master", "doctorate")
 """Diploma levels standing for at least 3 years of higher education, the academic route to
 the EU Blue Card (F16922: "diplôme sanctionnant au moins 3 années d'études supérieures");
 the 5-year professional-experience route cannot be verified from the request."""
-
-_UNINDEXED_CAVEAT: dict[Literal["fr", "en"], str] = {
-    "fr": (
-        "Un accord bilatéral entre la France et votre pays ({agreement}) existe mais n'est "
-        "pas indexé dans les sources de PermiPath : ce verdict repose sur les règles "
-        "générales du CESEDA, sans vérification des éventuelles dispositions de cet accord."
-    ),
-    "en": (
-        "A bilateral agreement between France and your country ({agreement}) exists but is "
-        "not indexed in PermiPath's sources: this verdict relies on the general CESEDA "
-        "rules, without checking possible provisions of that agreement."
-    ),
-}
-"""Factual caveat for a non-indexed Franco-bilateral agreement (D-033): states the
-agreement's existence and that it was not checked — never a clause, figure or deadline
-(AGENTS.md, rule 6)."""
 
 
 @dataclass(frozen=True)
@@ -498,7 +482,7 @@ def run_check(deps: EligibilityDeps, request: EligibilityRequest, on: date) -> C
     verdict = _verdict(regime, request, recommended, checks, non_applicable)
     caveats: list[str] = []
     if unindexed_agreement is not None:
-        caveats.append(_UNINDEXED_CAVEAT[request.lang].format(agreement=unindexed_agreement))
+        caveats.append(unindexed_agreement_notice(request.lang, unindexed_agreement))
         if verdict == "eligible":
             # An unindexed bilateral agreement may deviate from CESEDA on points the
             # indexed sources cannot verify, so a deterministic `eligible` is

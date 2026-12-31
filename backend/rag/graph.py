@@ -856,6 +856,9 @@ def _jev_frame_map(jev: JevRouting | None) -> dict[str, Any] | None:
 _NON_APPLICABLE_PERMIT_SHEETS: dict[str, tuple[str, ...]] = {
     "talent": ("F16922",),
     "talent_salarie_qualifie": ("F16922",),
+    "talent_chercheur": ("F16922",),
+    "talent_famille": ("F35792",),
+    "carte_bleue_europeenne": ("F16922",),
     "rece": ("F17319",),
     "csp_etudiant": ("F35799",),
     "csp_salarie": ("F35799",),

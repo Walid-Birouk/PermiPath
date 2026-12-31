@@ -217,7 +217,7 @@ class Retriever(Protocol):
 @dataclass(frozen=True)
 class SearchResult:
     chunks: list[RetrievedChunk]
-    """Best first, after precedence; at most `depth`."""
+    """Best first, after precedence; at most `depth` before regime-pack merge."""
     decision: precedence.PrecedenceDecision
     embedding_tokens: int
     pool_chunks: tuple[RetrievedChunk, ...] = ()

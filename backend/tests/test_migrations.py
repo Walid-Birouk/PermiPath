@@ -267,3 +267,37 @@ def test_search_context_and_bm25_stats_migration(migrated_engine: Engine) -> Non
     assert matched == 1
     assert stats[0] == 1 and stats[1] > 0
     assert tsv_len > 0
+
+
+def test_refresh_bm25_stats_not_executable_by_public_or_client_roles(
+    migrated_engine: Engine,
+) -> None:
+    """D-022: `public.refresh_bm25_stats()` must not be callable by PUBLIC or Supabase client
+    roles through PostgREST."""
+    with migrated_engine.connect() as conn:
+        public_exec = conn.execute(
+            text(
+                "SELECT has_function_privilege("
+                "'public', 'public.refresh_bm25_stats()', 'EXECUTE')"
+            )
+        ).scalar_one()
+        assert public_exec is False
+
+        existing_client_roles = (
+            conn.execute(
+                text(
+                    "SELECT rolname FROM pg_roles"
+                    " WHERE rolname IN ('anon', 'authenticated', 'service_role')"
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for role in existing_client_roles:
+            role_exec = conn.execute(
+                text(
+                    "SELECT has_function_privilege(:role, 'public.refresh_bm25_stats()', 'EXECUTE')"
+                ),
+                {"role": role},
+            ).scalar_one()
+            assert role_exec is False, f"{role} must not have EXECUTE on refresh_bm25_stats()"

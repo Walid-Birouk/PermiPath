@@ -60,12 +60,29 @@ _PROCEDURE = re.compile(
 _NON_APPLICABLE_PATTERNS: dict[str, re.Pattern[str]] = {
     "talent": re.compile(r"\btalent\b", re.IGNORECASE),
     "talent_salarie_qualifie": re.compile(r"\btalent\b", re.IGNORECASE),
+    "talent_chercheur": re.compile(
+        r"\btalent\b|\bchercheurs?\b(?!\s+d['\u2019]emploi)|\bresearcher\b"
+        r"|convention d['\u2019]accueil|hosting agreement",
+        re.IGNORECASE,
+    ),
+    "talent_famille": re.compile(
+        r"\btalent\b|famille accompagnante",
+        re.IGNORECASE,
+    ),
     "carte_bleue_europeenne": re.compile(r"carte bleue|blue card", re.IGNORECASE),
     "rece": re.compile(
         r"\brece\b|recherche d['\u2019]emploi|cr[ée]ation d['\u2019]entreprise|job[- ]search",
         re.IGNORECASE,
     ),
     "csp_etudiant": re.compile(r"pluriannuel|multi-year|\bcsp\b", re.IGNORECASE),
+    "csp_salarie": re.compile(r"pluriannuel|multi-year|\bcsp\b", re.IGNORECASE),
+    "cr_ld_ue": re.compile(
+        r"longue dur[ée]e\s*[-\u2011\u2013]?\s*ue\b"
+        r"|carte de r[ée]sident[^\n.;?!]{0,40}longue dur[ée]e"
+        r"|long-term(?:\s+eu)?\s+residen"
+        r"|\b(?:c?r)?ld-?ue\b",
+        re.IGNORECASE,
+    ),
 }
 
 

@@ -46,15 +46,27 @@ export interface StreamHandlers {
 export async function consumeAskStream(
   response: Response,
   handlers: StreamHandlers,
-): Promise<{ receivedDone: boolean; receivedError: boolean }> {
+): Promise<{
+  receivedDone: boolean;
+  receivedError: boolean;
+  receivedBrief: boolean;
+  receivedDelta: boolean;
+}> {
   if (!response.body) {
-    return { receivedDone: false, receivedError: false };
+    return {
+      receivedDone: false,
+      receivedError: false,
+      receivedBrief: false,
+      receivedDelta: false,
+    };
   }
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
   let receivedDone = false;
   let receivedError = false;
+  let receivedBrief = false;
+  let receivedDelta = false;
 
   const dispatch = (rawBlock: string) => {
     let eventName = "";
@@ -78,9 +90,11 @@ export async function consumeAskStream(
         handlers.onStage?.(payload as StreamStageEvent);
         break;
       case "brief":
+        receivedBrief = true;
         handlers.onBrief?.(payload as StreamBriefEvent);
         break;
       case "delta":
+        receivedDelta = true;
         handlers.onDelta?.(payload as StreamDeltaEvent);
         break;
       case "done":
@@ -119,5 +133,5 @@ export async function consumeAskStream(
     reader.releaseLock();
   }
 
-  return { receivedDone, receivedError };
+  return { receivedDone, receivedError, receivedBrief, receivedDelta };
 }

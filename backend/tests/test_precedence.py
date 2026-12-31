@@ -365,10 +365,43 @@ def test_non_applicable_permits_force_agreement_governing_even_with_procedure_wo
         "Quel est le coût du passeport talent pour un Algérien ?",
         "Où déposer une demande de carte bleue européenne en tant qu'Algérien ?",
         "Quels documents pour une carte de séjour pluriannuelle étudiant pour un Algérien ?",
+        "Quels documents pour une carte de séjour pluriannuelle salarié pour un Algérien ?",
+        "Où déposer une demande de carte de résident longue durée-UE pour un Algérien ?",
+        "Quels documents pour une convention d'accueil chercheur pour un Algérien ?",
+        "Où déposer une demande de famille accompagnante pour un Algérien ?",
     ):
         decision = decide(question, algerian=True, regime_id="algerian_1968", nationality_iso="DZ")
-        assert decision.governing == "agreement"
-        assert decision.topic == "rights"
+        assert decision.asks_non_applicable is True, question
+        assert decision.governing == "agreement", question
+        assert decision.topic == "rights", question
+
+
+def test_non_applicable_patterns_avoid_chercheur_d_emploi_and_bare_longue_duree() -> None:
+    for question in (
+        "Où déposer une inscription comme chercheur d'emploi pour un Algérien ?",
+        "Quels documents pour les chercheurs d\u2019emploi algériens ?",
+        "Quels documents pour un contrat longue durée en tant qu'Algérien ?",
+        "Où déposer une demande de séjour longue durée pour un Algérien ?",
+    ):
+        decision = decide(question, algerian=True, regime_id="algerian_1968", nationality_iso="DZ")
+        assert decision.asks_non_applicable is False, question
+        assert decision.topic == "procedure", question
+        assert decision.governing == "general", question
+
+
+def test_non_applicable_permits_exact_parity_between_regimes_yaml_and_python_maps() -> None:
+    """Every `non_applicable_permits` key across all regimes in `sources/regimes.yaml` must have
+    an exact 1:1 match in both `precedence._NON_APPLICABLE_PATTERNS` and
+    `graph._NON_APPLICABLE_PERMIT_SHEETS` (catches both missing and stale keys)."""
+    from rag.graph import _NON_APPLICABLE_PERMIT_SHEETS
+    from rag.precedence import _NON_APPLICABLE_PATTERNS
+
+    yaml_permits = {
+        permit for regime in load_regimes().values() for permit in regime.non_applicable_permits
+    }
+    assert yaml_permits, "expected at least one non_applicable_permit in sources/regimes.yaml"
+    assert set(_NON_APPLICABLE_PATTERNS) == yaml_permits
+    assert set(_NON_APPLICABLE_PERMIT_SHEETS) == yaml_permits
 
 
 def test_conjunction_ou_does_not_demote_treaty_queries_to_general_procedure() -> None:

@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass
 from datetime import date
 from typing import Protocol
 
@@ -37,6 +36,12 @@ an excerpt, so this bounds pack prompt size)."""
 PACK_BUDGET_CHARS = 12_000
 """Character budget (title + full text) for the non-core pack chunks, keeping prompts
 bounded. Core governing sources are exempt (see `select_pack_chunks`)."""
+
+MERGED_MAX_CHUNKS = 14
+"""Hard cap on total chunks (pack + non-pack hybrid tail) returned by `merge_pack`. Every
+pack chunk is preserved intact so `<regime_pack>` stays byte-identical for provider prefix
+caching; non-pack hybrid chunks fill the remaining `max(0, max_chunks - len(pack_ids))`
+slots in `precedence.order` rank (at least 4 hybrid slots even on a full 10-chunk pack)."""
 
 
 def _ref(source_type: str, source_id: str, core: bool = False) -> tuple[str, str, bool]:
@@ -149,25 +154,6 @@ REGIME_PACKS: dict[str, dict[str, tuple[tuple[str, str, bool], ...]]] = {
         ),
     },
 }
-
-WORK_CONTEXT_STAGES = frozenset({"job_offer", "working", "finishing"})
-
-
-def pack_context(
-    stage: str | None, domain: str | None, *, subject_permit: str | None = None
-) -> str:
-    """`work` for work-authorisation / status-change questions, else `core`.
-
-    Permit guard: a frame with `subject_permit == "student"` and `stage == "arriving"`
-    NEVER gets the "work" pack — a student who is still arriving has no work
-    authorisation question, so the core residence pack applies (mirrors
-    `rag.turn_state._regime_pack_key`, which the graph consumes via
-    `plan.regime_pack_key`)."""
-    if subject_permit == "student" and stage == "arriving":
-        return "core"
-    if stage in WORK_CONTEXT_STAGES or domain == "labor":
-        return "work"
-    return "core"
 
 
 class RegimePackSource(Protocol):
@@ -331,29 +317,47 @@ def _row_to_chunk(row: Chunk) -> RetrievedChunk:
 
 
 def merge_pack(
-    found: SearchResult, pack: Sequence[RetrievedChunk]
+    found: SearchResult,
+    pack: Sequence[RetrievedChunk],
+    *,
+    max_chunks: int = MERGED_MAX_CHUNKS,
 ) -> tuple[SearchResult, list[str]]:
-    """Merge pack chunks into a retrieval result, deduplicated by chunk id.
+    """Merge pack chunks into a retrieval result, deduplicated by chunk id and capped at
+    `max_chunks` total.
 
-    Retrieved chunks win over pack chunks with the same id (they carry real fusion
-    scores); pack chunks are appended and the deterministic `precedence.order` is
-    re-applied so a governing treaty chunk still ranks first. Returns the new
-    `SearchResult` and every pack chunk id in deterministic pack priority order so
-    `<regime_pack>` stays byte-identical across queries sharing a regime (prefix cache)
-    and never demotes a retrieved core chunk behind tail chunks.
+    Retrieved chunks win over pack chunks with the same id (they carry real fusion scores).
+    Every pack chunk is always preserved and `pack_ids` stays in exact deterministic pack
+    priority order so `<regime_pack>` stays byte-identical across queries sharing a regime
+    (provider prefix cache). Non-pack hybrid chunks are deduplicated against `pack_ids`
+    first (so overlapping chunks never consume hybrid slots), ranked with `precedence.order`,
+    and sliced to `max(0, max_chunks - len(pack_ids))` so only the lowest-ranked non-pack
+    tail is dropped.
     """
     if not pack:
         return found, []
-    by_id = {c.id: c for c in found.chunks}
+    retrieved_by_id = {c.id: c for c in found.chunks}
     pack_ids: list[str] = []
     seen_pack: set[str] = set()
+    pack_chunks: list[RetrievedChunk] = []
     for chunk in pack:
-        if chunk.id not in seen_pack:
-            seen_pack.add(chunk.id)
-            pack_ids.append(chunk.id)
-        if chunk.id not in by_id:
-            by_id[chunk.id] = chunk
-    merged = order(list(by_id.values()), found.decision)
+        if chunk.id in seen_pack:
+            continue
+        seen_pack.add(chunk.id)
+        pack_ids.append(chunk.id)
+        # Retrieved copy wins over pack copy so real fusion scores are preserved.
+        pack_chunks.append(retrieved_by_id.get(chunk.id, chunk))
+
+    seen_hybrid: set[str] = set()
+    non_pack_hybrid: list[RetrievedChunk] = []
+    for chunk in found.chunks:
+        if chunk.id in seen_pack or chunk.id in seen_hybrid:
+            continue
+        seen_hybrid.add(chunk.id)
+        non_pack_hybrid.append(chunk)
+
+    hybrid_slots = max(0, max_chunks - len(pack_ids))
+    kept_hybrid = order(non_pack_hybrid, found.decision)[:hybrid_slots] if hybrid_slots else []
+    merged = order([*pack_chunks, *kept_hybrid], found.decision)
     result = SearchResult(
         chunks=merged,
         decision=found.decision,
@@ -361,12 +365,3 @@ def merge_pack(
         pool_chunks=found.pool_chunks,
     )
     return result, pack_ids
-
-
-@dataclass(frozen=True)
-class RegimePackPlan:
-    """What the graph asked for: regime, context and the chunk ids merged in."""
-
-    regime_id: str
-    context: str
-    chunk_ids: tuple[str, ...]

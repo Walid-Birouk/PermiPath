@@ -74,6 +74,14 @@ class Chunk(Base):
         CheckConstraint(f"nationality_scope ~ '{_SLUG_RE}'", name="ck_chunks_nationality_scope"),
         Index("ix_chunks_filters", "nationality_scope", "source_type"),
         Index("ix_chunks_domain_filters", "domain", "nationality_scope", "source_type"),
+        Index("ix_chunks_tsv", "tsv", postgresql_using="gin"),
+        Index("ix_chunks_journey_stages", "journey_stages", postgresql_using="gin"),
+        Index(
+            "ix_chunks_embedding",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_ops={"embedding": "vector_cosine_ops"},
+        ),
     )
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
@@ -123,8 +131,8 @@ class ChunkVersion(Base):
     authority: Mapped[str] = mapped_column(Text, server_default="official")
     nationality_scope: Mapped[str] = mapped_column(Text, server_default="all")
     prefecture: Mapped[str | None] = mapped_column(Text)
-    journey_stages: Mapped[list[str]] = mapped_column(ARRAY(Text))
-    procedure_tags: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    journey_stages: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
+    procedure_tags: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
     in_force_from: Mapped[date | None] = mapped_column(Date)
     in_force_to: Mapped[date | None] = mapped_column(Date)
     source_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -143,6 +151,7 @@ class ChangelogEntry(Base):
         CheckConstraint(_in("source_type", SOURCE_TYPES), name="ck_changelog_source_type"),
         CheckConstraint(_in("change_type", CHANGE_TYPES), name="ck_changelog_change_type"),
         CheckConstraint(_in("status", REVIEW_STATUSES), name="ck_changelog_status"),
+        Index("ix_changelog_status_detected", "status", "detected_at"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)

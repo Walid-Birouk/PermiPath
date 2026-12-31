@@ -1,14 +1,97 @@
 """Fixed user-facing texts (`texts.yaml`) and the answer language."""
 
 import re
+import string
+from datetime import date
 from functools import cache
 from pathlib import Path
 from typing import Any, Literal
 
 import yaml
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Lang = Literal["fr", "en"]
 TEXTS_PATH = Path(__file__).with_name("texts.yaml")
+_FORMATTER = string.Formatter()
+
+
+def _placeholders(template: str) -> set[str]:
+    return {field for _, field, _, _ in _FORMATTER.parse(template) if field is not None}
+
+
+class BilingualText(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    fr: str = Field(min_length=1)
+    en: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _matching_placeholders(self) -> "BilingualText":
+        fr_fields = _placeholders(self.fr)
+        en_fields = _placeholders(self.en)
+        if fr_fields != en_fields:
+            raise ValueError(
+                f"mismatched placeholders between fr {sorted(fr_fields)} and en {sorted(en_fields)}"
+            )
+        return self
+
+    def for_lang(self, lang: Lang) -> str:
+        return (self.fr if lang == "fr" else self.en).strip()
+
+
+class HandoffLinkEntry(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    url: str = Field(pattern=r"^https://\S+$")
+    fr: str = Field(min_length=1)
+    en: str = Field(min_length=1)
+
+    def label(self, lang: Lang) -> str:
+        return (self.fr if lang == "fr" else self.en).strip()
+
+
+class NoticesMap(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    not_legal_advice: BilingualText
+    personal: BilingualText
+    algerian_rules_differ: BilingualText
+    agreement_governs: BilingualText
+    tunisian_agreement_governs: BilingualText
+    moroccan_agreement_governs: BilingualText
+    unindexed_bilateral_agreement: BilingualText
+
+
+class ResponsesMap(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    refuse: BilingualText
+    handoff: BilingualText
+    abstain: BilingualText
+
+
+class TextsConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    status: Literal["approved", "draft"]
+    approved_by: str = Field(min_length=1)
+    approved_at: date
+    notices: NoticesMap
+    responses: ResponsesMap
+    topics: dict[str, BilingualText]
+    handoff_links: dict[str, tuple[HandoffLinkEntry, ...]]
+
+    @model_validator(mode="after")
+    def _required_keys_and_placeholders(self) -> "TextsConfig":
+        if "default" not in self.handoff_links:
+            raise ValueError("handoff_links must define a 'default' entry")
+        if _placeholders(self.notices.unindexed_bilateral_agreement.fr) != {"agreement"}:
+            raise ValueError("unindexed_bilateral_agreement must contain only {agreement}")
+        for kind in ("refuse", "handoff"):
+            entry: BilingualText = getattr(self.responses, kind)
+            if _placeholders(entry.fr) != {"topic"}:
+                raise ValueError(f"responses.{kind} must contain only {{topic}}")
+        return self
 
 _FRENCH_WORDS = re.compile(
     r"\b(je|j'|tu|il|elle|nous|vous|mon|ma|mes|votre|notre|le|la|les|un|une|des|du|au|aux|"
@@ -62,26 +145,35 @@ def detect_lang_with_confidence(question: str, default: Lang = "fr") -> tuple[La
 
 
 @cache
+def load_texts() -> TextsConfig:
+    raw = yaml.safe_load(TEXTS_PATH.read_text(encoding="utf-8")) or {}
+    return TextsConfig.model_validate(raw)
+
+
+@cache
 def texts() -> dict[str, Any]:
-    data: dict[str, Any] = yaml.safe_load(TEXTS_PATH.read_text(encoding="utf-8"))
-    return data
+    return load_texts().model_dump(mode="python")
 
 
 def notice(name: str, lang: Lang) -> str:
-    return str(texts()["notices"][name][lang]).strip()
+    entry: BilingualText = getattr(load_texts().notices, name)
+    return entry.for_lang(lang)
 
 
 def unindexed_agreement_notice(lang: Lang, agreement: str) -> str:
     """D-033 caveat for a non-indexed Franco-bilateral agreement (SN, CI, ...): the agreement
     label comes from `unindexed_bilateral_agreements` in `sources/regimes.yaml`. Rendered as a
     deterministic notice so it never goes through the citation gate."""
-    template = str(texts()["notices"]["unindexed_bilateral_agreement"][lang]).strip()
+    template = load_texts().notices.unindexed_bilateral_agreement.for_lang(lang)
     return template.format(agreement=agreement)
 
 
 def response(kind: str, lang: Lang, topic: str | None = None) -> str:
-    template = str(texts()["responses"][kind][lang]).strip()
-    label = texts()["topics"].get(topic or "", {}).get(lang, topic or "")
+    cfg = load_texts()
+    entry: BilingualText = getattr(cfg.responses, kind)
+    template = entry.for_lang(lang)
+    topic_entry = cfg.topics.get(topic or "")
+    label = topic_entry.for_lang(lang) if topic_entry is not None else (topic or "")
     return template.format(topic=label)
 
 
@@ -89,16 +181,16 @@ def handoff_links(topic: str | None, lang: Lang) -> list[dict[str, str]]:
     """Official institutional recourse links shown on urgent handoffs: topic-specific
     entries first (when the topic has any), then the shared default ones, deduplicated
     by URL while preserving order."""
-    entries: list[dict[str, Any]] = []
+    cfg_links = load_texts().handoff_links
+    entries: list[HandoffLinkEntry] = []
     for key in (topic, "default"):
-        if key and key in texts().get("handoff_links", {}):
-            entries.extend(texts()["handoff_links"][key])
+        if key and key in cfg_links:
+            entries.extend(cfg_links[key])
     links: list[dict[str, str]] = []
     seen: set[str] = set()
     for entry in entries:
-        url = str(entry["url"])
-        if url in seen:
+        if entry.url in seen:
             continue
-        seen.add(url)
-        links.append({"label": str(entry[lang]), "url": url})
+        seen.add(entry.url)
+        links.append({"label": entry.label(lang), "url": entry.url})
     return links

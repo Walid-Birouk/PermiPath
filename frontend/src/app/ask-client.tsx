@@ -853,16 +853,17 @@ export function AskClient({ statusSlot }: AskClientProps) {
       const contentType = streamRes.headers.get("content-type") ?? "";
       if (streamRes.ok && contentType.includes("text/event-stream")) {
         setApiStatus("ready");
-        const { receivedDone, receivedError } = await consumeAskStream(streamRes, {
-          onStage: (ev) => updateTurn({ streamStage: ev }),
-          onBrief: (ev) => updateTurn({ streamBrief: ev }),
-          onDone: (finalResp) => {
-            data = finalResp;
-          },
-          onError: (detail) => {
-            streamErrorDetail = detail;
-          },
-        });
+        const { receivedDone, receivedError, receivedBrief, receivedDelta } =
+          await consumeAskStream(streamRes, {
+            onStage: (ev) => updateTurn({ streamStage: ev }),
+            onBrief: (ev) => updateTurn({ streamBrief: ev }),
+            onDone: (finalResp) => {
+              data = finalResp;
+            },
+            onError: (detail) => {
+              streamErrorDetail = detail;
+            },
+          });
         if (receivedError) {
           updateTurn({
             status: "error",
@@ -874,6 +875,10 @@ export function AskClient({ statusSlot }: AskClientProps) {
           return;
         }
         if (!receivedDone || !data) {
+          if (receivedBrief || receivedDelta) {
+            updateTurn({ status: "error", error: copy.errors.timeout });
+            return;
+          }
           fallbackToJson = true;
         }
       } else if (streamRes.status === 404 || streamRes.status === 405) {
