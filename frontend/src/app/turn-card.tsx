@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { memo, useEffect, useId, useState } from "react";
 import dynamic from "next/dynamic";
 
 import {
@@ -893,7 +893,7 @@ function TurnLoadingCard({
   );
 }
 
-export function TurnCard({
+export const TurnCard = memo(function TurnCard({
   turn,
   isLatest,
   disabled,
@@ -1950,4 +1950,4 @@ export function TurnCard({
       )}
     </article>
   );
-}
+});

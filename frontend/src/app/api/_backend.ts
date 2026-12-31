@@ -19,18 +19,15 @@ export function backendEndpoint(path: string): URL {
  * when the Supabase env vars are unset or malformed (local dev without a project, or a bad
  * value on the host → anonymous; supabase-js would throw on an invalid URL, so the check
  * goes through supabaseConfig()).
- * `getUser()` validates the token with the Auth server first (and refreshes it via the
- * proxy-written cookies), so an expired/revoked session degrades to anonymous here instead
- * of forwarding a dead token. */
+ * Next.js `src/proxy.ts` (`updateSession`) already calls `supabase.auth.getUser()` and writes
+ * refreshed cookies onto the inbound request before Route Handlers run, and FastAPI verifies
+ * the forwarded Bearer JWT cryptographically via JWKS (`app/supabase_auth.py`), so reading
+ * `getSession()` here avoids a duplicate Auth-server RTT on every `/api/ask` and `/api/quota`. */
 export async function sessionAccessToken(): Promise<string | null> {
   if (!supabaseConfig()) {
     return null;
   }
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return null;
   const {
     data: { session },
   } = await supabase.auth.getSession();

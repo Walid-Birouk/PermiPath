@@ -6,7 +6,7 @@ import { forwardedClientIpHeaders } from "../../proxy-client-ip";
 export const maxDuration = 120;
 
 export async function POST(request: NextRequest) {
-  const body = await readJsonBody(request);
+  const [body, accessToken] = await Promise.all([readJsonBody(request), sessionAccessToken()]);
   if (!body.ok) return body.response;
 
   const headers: Record<string, string> = {
@@ -14,7 +14,6 @@ export async function POST(request: NextRequest) {
     Accept: "text/event-stream",
     ...forwardedClientIpHeaders(request),
   };
-  const accessToken = await sessionAccessToken();
   if (accessToken) {
     headers.Authorization = `Bearer ${accessToken}`;
   }

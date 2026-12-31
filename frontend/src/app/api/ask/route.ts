@@ -5,7 +5,7 @@ import { forwardedClientIpHeaders } from "../proxy-client-ip";
 export const maxDuration = 120;
 
 export async function POST(request: NextRequest) {
-  const body = await readJsonBody(request);
+  const [body, accessToken] = await Promise.all([readJsonBody(request), sessionAccessToken()]);
   if (!body.ok) return body.response;
   const payload = body.payload;
 
@@ -23,7 +23,6 @@ export async function POST(request: NextRequest) {
   // The signed-in user's Supabase access token is forwarded as a Bearer header (read from
   // the session cookies server-side — never from the client), so accounts get their higher
   // daily limit; anonymous visitors keep the IP-hash limit.
-  const accessToken = await sessionAccessToken();
   if (accessToken) {
     headers.Authorization = `Bearer ${accessToken}`;
   }

@@ -2,7 +2,16 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { FormEvent, KeyboardEvent, ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import {
+  FormEvent,
+  KeyboardEvent,
+  ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import {
   AskResponse,
@@ -60,6 +69,7 @@ import { ModelSwitcher } from "../components/model-switcher";
 import { SourcesPill } from "../components/sources-pill";
 import { Select } from "../components/ui/select";
 import { consumeAskStream } from "../lib/sse";
+import { sanitizeThreadsForStorage } from "../lib/session-storage";
 import { createClient } from "../lib/supabase/client";
 import { supabaseConfig } from "../lib/supabase/config";
 
@@ -615,6 +625,37 @@ export function AskClient({ statusSlot }: AskClientProps) {
     };
   }, [loadQuota]);
 
+  // Debounced localStorage persistence: strips transient SSE fields and loading turns,
+  // skips writes when serialized output is unchanged, and flushes pending writes on
+  // pagehide / visibilitychange / unmount so a quick tab close never drops a finished turn.
+  const persistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingPersistRef = useRef(false);
+  const lastWrittenJsonRef = useRef<string | null>(null);
+  const latestPersistPayloadRef = useRef<PersistedSession | null>(null);
+
+  const flushPersist = useCallback(() => {
+    if (persistTimerRef.current !== null) {
+      clearTimeout(persistTimerRef.current);
+      persistTimerRef.current = null;
+    }
+    if (!pendingPersistRef.current || !latestPersistPayloadRef.current) return;
+    pendingPersistRef.current = false;
+    try {
+      const latest = latestPersistPayloadRef.current;
+      const sanitized: PersistedSession = {
+        ...latest,
+        threads: sanitizeThreadsForStorage(latest.threads),
+      };
+      const serialized = JSON.stringify(sanitized);
+      if (serialized === lastWrittenJsonRef.current) return;
+      window.localStorage.setItem(STORAGE_KEY, serialized);
+      lastWrittenJsonRef.current = serialized;
+    } catch {
+      // Storage blocked or full: the previous stored session stays intact and the
+      // session lives in memory for this visit.
+    }
+  }, []);
+
   // Persist the session locally so a reload keeps threads and the active conversation.
   // Browser-only storage: nothing is sent to the server. The first run happens only
   // after hydration, together with the restored state, so a reload can never wipe
@@ -623,16 +664,36 @@ export function AskClient({ statusSlot }: AskClientProps) {
     if (!hydrated) return;
     if (suppressNextPersistRef.current) {
       suppressNextPersistRef.current = false;
+      if (persistTimerRef.current !== null) {
+        clearTimeout(persistTimerRef.current);
+        persistTimerRef.current = null;
+      }
+      pendingPersistRef.current = false;
+      lastWrittenJsonRef.current = null;
       return;
     }
-    try {
-      const payload: PersistedSession = { lang, threads, activeThreadId, model };
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
-    } catch {
-      // Storage blocked or full: the previous stored session stays intact and the
-      // session lives in memory for this visit.
+    latestPersistPayloadRef.current = { lang, threads, activeThreadId, model };
+    pendingPersistRef.current = true;
+    if (persistTimerRef.current !== null) {
+      clearTimeout(persistTimerRef.current);
     }
-  }, [hydrated, lang, threads, activeThreadId, model]);
+    persistTimerRef.current = setTimeout(flushPersist, 450);
+  }, [hydrated, lang, threads, activeThreadId, model, flushPersist]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    const onPageHide = () => flushPersist();
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") flushPersist();
+    };
+    window.addEventListener("pagehide", onPageHide);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      window.removeEventListener("pagehide", onPageHide);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      flushPersist();
+    };
+  }, [hydrated, flushPersist]);
 
   // Keep thread history synced when multiple PermiPath tabs are open side-by-side
   // without overriding this tab's own active conversation or in-flight turns.
@@ -1086,7 +1147,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
     void runTurn(example.question, lang, null, edits);
   }
 
-  function handleFollowUp(
+  function handleFollowUpImpl(
     followUpQuestion: string,
     uiEdits?: Record<string, unknown>,
     pickedLocation?: CommuneOption | null,
@@ -1102,18 +1163,40 @@ export function AskClient({ statusSlot }: AskClientProps) {
     void runTurn(followUpQuestion, lang, activeThread.id, mergedEdits, undefined, pickedLocation);
   }
 
-  function handleRetry(turn: ThreadTurn) {
+  function handleRetryImpl(turn: ThreadTurn) {
     if (isBusy || !activeThread) return;
     // Re-run with the same explicit UI edits the turn originally carried.
     void runTurn(turn.question, turn.lang, activeThread.id, turn.uiEdits ?? {}, turn.id);
   }
+
+  const followUpRef = useRef(handleFollowUpImpl);
+  const retryRef = useRef(handleRetryImpl);
+  useLayoutEffect(() => {
+    followUpRef.current = handleFollowUpImpl;
+    retryRef.current = handleRetryImpl;
+  });
+
+  const handleFollowUp = useCallback(
+    (
+      followUpQuestion: string,
+      uiEdits?: Record<string, unknown>,
+      pickedLocation?: CommuneOption | null,
+    ) => {
+      followUpRef.current(followUpQuestion, uiEdits, pickedLocation);
+    },
+    [],
+  );
+
+  const handleRetry = useCallback((turn: ThreadTurn) => {
+    retryRef.current(turn);
+  }, []);
 
   /** Thumbs feedback on a turn's logged query (POST /feedback, optimistic — the first
    *  vote wins server-side; the local state records it for this visit). The backend
    *  requires the per-row HMAC `feedback_token` from the /ask response; a turn without
    *  one (e.g. persisted before the token existed) cannot vote, so we skip the request
    *  instead of sending a guaranteed 401. */
-  function handleFeedback(turn: ThreadTurn, value: "up" | "down") {
+  const handleFeedback = useCallback((turn: ThreadTurn, value: "up" | "down") => {
     const queryLogId = turn.response?.query_log_id;
     const feedbackToken = turn.response?.feedback_token;
     if (!queryLogId || !feedbackToken || turn.feedback) return;
@@ -1134,7 +1217,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
     }).catch(() => {
       // Non-fatal: the vote stays local for this visit.
     });
-  }
+  }, []);
 
   /** Sign out of Supabase Auth; the session cookies are cleared and the account chip
    *  disappears via the auth-state listener. */
@@ -1810,26 +1893,26 @@ export function AskClient({ statusSlot }: AskClientProps) {
                 pendingLocation={location}
                 onReset={handleResetDossier}
               />
-              {activeThread.turns.map((turn, idx) => {
-                const currentKey = officeKey(turn.response?.local_office);
-                return (
-                  <TurnCard
-                    key={turn.id}
-                    turn={turn}
-                    isLatest={idx === activeThread.turns.length - 1}
-                    disabled={isBusy}
-                    onFollowUp={handleFollowUp}
-                    onRetry={handleRetry}
-                    onFeedback={handleFeedback}
-                    collapseOfficeCard={Boolean(
-                      currentKey &&
-                        activeThread.turns
-                          .slice(0, idx)
-                          .some((prev) => officeKey(prev.response?.local_office) === currentKey),
-                    )}
-                  />
-                );
-              })}
+              {(() => {
+                const seenOffices = new Set<string>();
+                return activeThread.turns.map((turn, idx) => {
+                  const currentKey = officeKey(turn.response?.local_office);
+                  const collapseOfficeCard = Boolean(currentKey && seenOffices.has(currentKey));
+                  if (currentKey) seenOffices.add(currentKey);
+                  return (
+                    <TurnCard
+                      key={turn.id}
+                      turn={turn}
+                      isLatest={idx === activeThread.turns.length - 1}
+                      disabled={isBusy}
+                      onFollowUp={handleFollowUp}
+                      onRetry={handleRetry}
+                      onFeedback={handleFeedback}
+                      collapseOfficeCard={collapseOfficeCard}
+                    />
+                  );
+                });
+              })()}
               <div ref={threadEndRef} />
             </main>
 

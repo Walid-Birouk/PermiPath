@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test src/lib/dossier.test.ts src/lib/orientation.test.ts",
+    "test": "node --test src/lib/dossier.test.ts src/lib/orientation.test.ts src/lib/session-storage.test.ts",
     "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
