@@ -360,10 +360,10 @@ rules:
     label: {fr: "Rémunération minimale pour la carte bleue européenne", en: "Minimum salary for the EU Blue Card"}
     value: "rémunération annuelle brute supérieure ou égale à 1,5 fois le salaire brut moyen annuel de référence, soit 59 373,00 € brut annuel"
     value_en: "gross annual pay of at least 1.5 times the reference average gross annual salary, i.e. €59,373.00 gross per year"
-    quote: "Avoir une rémunération annuelle brute supérieure ou égale à 1,5 fois le salaire brut moyen annuel de référence, soit 59 373,00 € brut annuel."
+    quote: "Avoir une rémunération annuelle brute supérieure ou égale à 1,5 fois le salaire brut moyen annuel de référence, soit 59 373,00 € brut annuel"
     source: fact_sheet:F16922
     verified_by: maintainer
-    verified_at: 2026-12-06
+    verified_at: 2026-12-31
   - id: blue-card-contract-min
     permit: carte_bleue_europeenne
     nationality_scope: all
@@ -1086,17 +1086,5 @@ rules:
     value_en: "lapses after more than 3 consecutive years outside the European Union or 6 consecutive years outside France"
     quote: "la carte de résident portant la mention \" résident de longue durée-UE \" accordée par la France lorsque son titulaire a résidé en dehors du territoire des Etats membres de l'Union européenne pendant une période de plus de trois ans consécutifs. En outre, est périmée la carte de résident portant la mention \" résident de longue durée-UE \" accordée par la France lorsque son titulaire a, depuis sa délivrance, acquis ce statut dans un autre Etat membre de l'Union européenne, ou lorsqu'il a résidé en dehors du territoire national pendant une période de six ans consécutifs."
     source: law:LEGIARTI000042771458
-    verified_by: maintainer
-    verified_at: 2026-12-14
-  - id: aes-metiers-tension-conditions
-    permit: cst_salarie
-    nationality_scope: all
-    topic: residence_requirement
-    stage: working
-    label: {fr: "Admission exceptionnelle au séjour — métiers en tension (article L435-4, jusqu'au 31/12/2026)", en: "Exceptional admission to residence — shortage occupations (CESEDA art. L435-4, until 31 Dec 2026)"}
-    value: "au moins 12 mois d'emploi en métier en tension dans les 24 derniers mois et 3 années de résidence ininterrompue en France"
-    value_en: "at least 12 months worked in a shortage occupation during the last 24 months and 3 years of uninterrupted residence in France"
-    quote: "l'étranger qui a exercé une activité professionnelle salariée figurant dans la liste des métiers et zones géographiques caractérisés par des difficultés de recrutement définie à l'article L. 414-13 durant au moins douze mois, consécutifs ou non, au cours des vingt-quatre derniers mois, qui occupe un emploi relevant de ces métiers et zones et qui justifie d'une période de résidence ininterrompue d'au moins trois années en France peut se voir délivrer une carte de séjour temporaire"
-    source: law:LEGIARTI000049043979
     verified_by: maintainer
     verified_at: 2026-12-14

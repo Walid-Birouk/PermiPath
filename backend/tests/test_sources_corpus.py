@@ -53,7 +53,8 @@ def test_manifest_fixes_and_additions() -> None:
     # Bucket 3 pinned VIGUEUR articles (verified live 2026-12-14).
     assert ceseda_include["LEGIARTI000046872799"] == "L436-10"
     assert ceseda_include["LEGIARTI000043982311"] == "L435-1"
-    assert ceseda_include["LEGIARTI000049044146"] == "L435-4"
+    # L435-4 (experimental shortage-occupations AES) sunset on 2026-12-31.
+    assert "LEGIARTI000049044146" not in ceseda_include
     assert ceseda_include["LEGIARTI000042776510"] == "L425-9"
     assert ceseda_include["LEGIARTI000042776490"] == "L426-4"
     assert ceseda_include["LEGIARTI000049059458"] == "L411-5"

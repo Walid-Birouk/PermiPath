@@ -420,10 +420,6 @@ laws:
           label: L435-1
           journey_stages: []
           note: Admission exceptionnelle au séjour (humanitarian / exceptional grounds; 10-year commission referral).
-        - article_id: LEGIARTI000049044146
-          label: L435-4
-          journey_stages: [working, job_offer]
-          note: Admission exceptionnelle au séjour for shortage occupations (métiers en tension; 12 months in 24 + 3 years residence).
         - article_id: LEGIARTI000042776510
           label: L425-9
           journey_stages: []

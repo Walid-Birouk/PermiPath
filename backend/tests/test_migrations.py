@@ -277,8 +277,7 @@ def test_refresh_bm25_stats_not_executable_by_public_or_client_roles(
     with migrated_engine.connect() as conn:
         public_exec = conn.execute(
             text(
-                "SELECT has_function_privilege("
-                "'public', 'public.refresh_bm25_stats()', 'EXECUTE')"
+                "SELECT has_function_privilege('public', 'public.refresh_bm25_stats()', 'EXECUTE')"
             )
         ).scalar_one()
         assert public_exec is False

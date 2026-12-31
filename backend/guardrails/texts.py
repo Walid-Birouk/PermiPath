@@ -93,6 +93,7 @@ class TextsConfig(BaseModel):
                 raise ValueError(f"responses.{kind} must contain only {{topic}}")
         return self
 
+
 _FRENCH_WORDS = re.compile(
     r"\b(je|j'|tu|il|elle|nous|vous|mon|ma|mes|votre|notre|le|la|les|un|une|des|du|au|aux|"
     r"est|suis|sont|peut|peux|puis|dois|faut|quel|quelle|quels|quelles|comment|combien|quand|"
