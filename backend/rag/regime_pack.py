@@ -25,7 +25,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from db.models import Chunk
-from rag.precedence import order
+from rag.precedence import get_regime, order
 from rag.retrieval import RetrievedChunk
 from rag.search import SearchResult
 
@@ -99,7 +99,7 @@ REGIME_PACKS: dict[str, dict[str, tuple[tuple[str, str, bool], ...]]] = {
             _ref("treaty", "accord-franco-tunisien-1988:article-1", core=True),
             _ref("treaty", "accord-franco-tunisien-1988:article-5", core=True),
             _ref("treaty", "accord-franco-tunisien-1988:article-7"),
-            _ref("treaty", "accord-franco-tunisien-1988:article-9"),  # 10-year residence
+            _ref("treaty", "accord-franco-tunisien-1988:article-10"),  # 10-year residence in France
             _ref("treaty", "accord-franco-tunisien-1988:article-11"),  # residual CESEDA clause
         ),
         "work": (
@@ -356,7 +356,40 @@ def merge_pack(
         non_pack_hybrid.append(chunk)
 
     hybrid_slots = max(0, max_chunks - len(pack_ids))
-    kept_hybrid = order(non_pack_hybrid, found.decision)[:hybrid_slots] if hybrid_slots else []
+    if hybrid_slots:
+        if (
+            found.decision.exclusivity == "partial"
+            and found.decision.governing == "agreement"
+            and any(c.source_type == "treaty" for c in pack_chunks)
+        ):
+            # Partial-exclusivity regime whose pack already supplies governing treaty
+            # articles: preserve the regime's residual clause (if configured and not
+            # already in the pack) and give the remaining hybrid slots to non-treaty
+            # general-law chunks so extra non-pack treaty articles never evict CESEDA /
+            # Service-Public evidence for points the agreement leaves to French law.
+            residual_id = get_regime(found.decision.regime_id).residual_clause_source_id
+            pack_source_ids = {c.source_id for c in pack_chunks}
+            reserved_residual: list[RetrievedChunk] = []
+            if residual_id is not None and residual_id not in pack_source_ids:
+                candidate = next((c for c in non_pack_hybrid if c.source_id == residual_id), None)
+                if candidate is not None:
+                    reserved_residual.append(candidate)
+            reserved_ids = {c.id for c in reserved_residual}
+            general_hybrid = [
+                c for c in non_pack_hybrid if c.id not in reserved_ids and c.source_type != "treaty"
+            ]
+            other_treaty_hybrid = [
+                c for c in non_pack_hybrid if c.id not in reserved_ids and c.source_type == "treaty"
+            ]
+            kept_hybrid = [
+                *reserved_residual,
+                *order(general_hybrid, found.decision),
+                *order(other_treaty_hybrid, found.decision),
+            ][:hybrid_slots]
+        else:
+            kept_hybrid = order(non_pack_hybrid, found.decision)[:hybrid_slots]
+    else:
+        kept_hybrid = []
     merged = order([*pack_chunks, *kept_hybrid], found.decision)
     result = SearchResult(
         chunks=merged,

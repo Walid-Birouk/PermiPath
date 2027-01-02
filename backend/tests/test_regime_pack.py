@@ -220,6 +220,143 @@ def test_merge_pack_when_pack_meets_or_exceeds_max_chunks_keeps_all_pack_and_zer
     assert {c.id for c in merged_gt.chunks} == set(pack_ids_gt)
 
 
+def test_merge_pack_partial_exclusivity_keeps_residual_and_general_hybrid_chunks() -> None:
+    """Under a partial-exclusivity agreement (`tunisian_1988`) with a full 10-chunk pack
+    already supplying treaty coverage, extra non-pack treaty articles must NOT consume all
+    remaining `hybrid_slots` and evict general CESEDA / Service-Public chunks."""
+    decision = decide("Et si je change d'employeur ?", False, regime_id="tunisian_1988")
+    assert decision.exclusivity == "partial"
+    assert decision.governing == "agreement"
+
+    # Full 10-chunk pack: treaty work articles + generic common-work chunks
+    # (no article-11, no F15898).
+    pack = [
+        _chunk(
+            "treaty:accord-franco-tunisien-1988:article-3:0",
+            "Article 3 fictif.",
+            "treaty",
+            "tunisian",
+        ),
+        _chunk(
+            "treaty:accord-franco-tunisien-1988:protocole-2008-article-2-3:0",
+            "P2-3.",
+            "treaty",
+            "tunisian",
+        ),
+        _chunk(
+            "treaty:accord-franco-tunisien-1988:protocole-2008-annexe-1:0",
+            "Annexe 1.",
+            "treaty",
+            "tunisian",
+        ),
+        _chunk(
+            "treaty:accord-franco-tunisien-1988:article-3-bis:0", "Art 3 bis.", "treaty", "tunisian"
+        ),
+        _chunk(
+            "treaty:accord-franco-tunisien-1988:protocole-2008-article-2-2:0",
+            "P2-2.",
+            "treaty",
+            "tunisian",
+        ),
+        *[_chunk(f"law:L522{i}:0", f"Code travail fictif {i}.", "law", "all") for i in range(5)],
+    ]
+    assert len(pack) == 10
+
+    # Hybrid pool has 4 non-pack treaty chunks (including the configured residual clause article-11)
+    # plus 4 general CESEDA / Service-Public employer-change chunks.
+    residual = _chunk(
+        "treaty:accord-franco-tunisien-1988:article-11:0",
+        "Article 11 résiduel fictif.",
+        "treaty",
+        "tunisian",
+        score=0.9,
+    )
+    extra_treaties = [
+        _chunk(
+            f"treaty:accord-franco-tunisien-1988:article-{n}:0",
+            f"Art {n} fictif.",
+            "treaty",
+            "tunisian",
+            score=0.85,
+        )
+        for n in (1, 5, 7)
+    ]
+    general_employer = [
+        _chunk(
+            "fact_sheet:F15898:6",
+            "Changement d'employeur salarié fictif.",
+            "fact_sheet",
+            "all",
+            score=0.95,
+        ),
+        _chunk(
+            "fact_sheet:F15898:15",
+            "Renouvellement salarié fictif.",
+            "fact_sheet",
+            "all",
+            score=0.88,
+        ),
+        _chunk(
+            "law:LEGIARTI000042771000:0",
+            "CESEDA changement employeur fictif.",
+            "law",
+            "all",
+            score=0.80,
+        ),
+        _chunk(
+            "fact_sheet:F2728:12",
+            "Autorisation travail nouvel employeur fictif.",
+            "fact_sheet",
+            "all",
+            score=0.70,
+        ),
+    ]
+    retrieved = SearchResult([residual, *extra_treaties, *general_employer], decision, 5)
+
+    merged, pack_ids = merge_pack(retrieved, pack)
+    ids = {c.id for c in merged.chunks}
+
+    assert len(merged.chunks) == MERGED_MAX_CHUNKS == 14
+    assert pack_ids == [c.id for c in pack]
+    # Residual clause (configured in regimes.yaml) is preserved alongside 3 general-law chunks.
+    assert residual.id in ids
+    kept_general = [c.id for c in general_employer if c.id in ids]
+    assert len(kept_general) == 3
+    assert "fact_sheet:F15898:6" in kept_general
+    assert "fact_sheet:F15898:15" in kept_general
+    # Extra non-pack treaty articles did not evict the general-law chunks.
+    assert {c.id for c in extra_treaties}.isdisjoint(ids)
+
+
+def test_merge_pack_partial_residual_in_pack_gives_all_slots_to_general() -> None:
+    decision = decide("Conditions carte 10 ans ?", False, regime_id="tunisian_1988")
+    residual = _chunk(
+        "treaty:accord-franco-tunisien-1988:article-11:0",
+        "Article 11 résiduel fictif.",
+        "treaty",
+        "tunisian",
+    )
+    pack = [
+        _chunk("treaty:accord-franco-tunisien-1988:article-1:0", "Art 1.", "treaty", "tunisian"),
+        _chunk("treaty:accord-franco-tunisien-1988:article-10:0", "Art 10.", "treaty", "tunisian"),
+        residual,
+    ]
+    extra_treaty = _chunk(
+        "treaty:accord-franco-tunisien-1988:article-7:0", "Art 7.", "treaty", "tunisian"
+    )
+    general_chunks = [
+        _chunk("fact_sheet:F2208:0", "Carte résident fictive.", "fact_sheet", "all", score=0.9),
+        _chunk("fact_sheet:F15898:6", "Salarié fictif.", "fact_sheet", "all", score=0.8),
+    ]
+    merged, _ = merge_pack(
+        SearchResult([extra_treaty, *general_chunks], decision, 5), pack, max_chunks=5
+    )
+    ids = {c.id for c in merged.chunks}
+    assert len(merged.chunks) == 5
+    assert {"fact_sheet:F2208:0", "fact_sheet:F15898:6"} <= ids
+    assert extra_treaty.id not in ids
+
+
 def test_algerian_work_pack_contains_the_required_sources() -> None:
     entries = REGIME_PACKS["algerian_1968"]["work"]
     refs = {f"{st}:{sid}" for st, sid, _ in entries}
@@ -475,6 +612,12 @@ def test_core_sources_guaranteed_under_tiny_budget_all_regimes(regime_id: str) -
 def test_tunisian_1988_pack_refs() -> None:
     core_refs = {f"{st}:{sid}" for st, sid, _ in REGIME_PACKS["tunisian_1988"]["core"]}
     assert "treaty:accord-franco-tunisien-1988:article-1" in core_refs
+    assert (
+        "treaty:accord-franco-tunisien-1988:article-10" in core_refs
+    )  # 10-year residence in France
+    assert (
+        "treaty:accord-franco-tunisien-1988:article-9" not in core_refs
+    )  # French nationals in Tunisia
     assert "treaty:accord-franco-tunisien-1988:article-11" in core_refs  # residual clause
     work_refs = {f"{st}:{sid}" for st, sid, _ in REGIME_PACKS["tunisian_1988"]["work"]}
     assert "treaty:accord-franco-tunisien-1988:article-3" in work_refs

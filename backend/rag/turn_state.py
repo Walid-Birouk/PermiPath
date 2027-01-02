@@ -41,7 +41,14 @@ from rag.precedence import get_regime, load_regimes, regime_for_iso, regime_gove
 # ---------------------------------------------------------------------------
 
 AllowedPermitType = Literal[
-    "student", "employee", "pluriannual", "visitor", "private_family", "receipt", "other"
+    "student",
+    "employee",
+    "pluriannual",
+    "resident",
+    "visitor",
+    "private_family",
+    "receipt",
+    "other",
 ]
 Domain = Literal["immigration", "labor", "civil_status", "other"]
 NationalityLabel = Literal["algerian", "tunisian", "moroccan", "eu_eea", "other", "unknown"]

@@ -90,6 +90,7 @@ from rag.rules import RuleRow, RulesLookup, scoped_lookup
 from rag.search import Retriever, SearchResult, search
 from rag.tracing import NOOP, Tracer, text
 from rag.turn_state import (
+    AllowedPermitType,
     CaseProfile,
     ConversationState,
     DerivedProfile,
@@ -216,6 +217,15 @@ def _detect_stage(*texts: str) -> str | None:
 
 _PERMIT_TYPE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("student", re.compile(r"\b(étudiant|etudiant|student)\b", re.IGNORECASE)),
+    (
+        "resident",
+        re.compile(
+            r"carte de r[ée]sident|certificat de r[ée]sidence de (?:10|dix) ans|"
+            r"titre de s[ée]jour de (?:10|dix) ans|10-year resi|ten-year resi|"
+            r"long-term (?:eu )?resident",
+            re.IGNORECASE,
+        ),
+    ),
     ("employee", re.compile(r"\b(salari[ée]|employee|worker)\b", re.IGNORECASE)),
     ("pluriannual", re.compile(r"pluriannuel|pluri-annuel|pluriannual|multi-year", re.IGNORECASE)),
     ("visitor", re.compile(r"\bvisiteur\b|\bvisitor\b", re.IGNORECASE)),
@@ -261,6 +271,7 @@ _PERMIT_TYPE_LABELS: dict[str, dict[Literal["fr", "en"], str]] = {
     "student": {"fr": "titre de séjour étudiant", "en": "student residence permit"},
     "employee": {"fr": "titre de séjour salarié", "en": "employee residence permit"},
     "pluriannual": {"fr": "carte de séjour pluriannuelle", "en": "multi-year residence permit"},
+    "resident": {"fr": "carte de résident de 10 ans", "en": "10-year resident card"},
     "visitor": {"fr": "titre de séjour visiteur", "en": "visitor residence permit"},
     "private_family": {
         "fr": "titre de séjour vie privée et familiale",
@@ -286,6 +297,34 @@ def _question_mentions_permit_type(question: str, permit_type: str | None) -> bo
         if value == permit_type:
             return bool(pattern.search(question))
     return False
+
+
+def _mentioned_permit_types(question: str) -> list[AllowedPermitType]:
+    """All permit types literally named in `question`, in `_PERMIT_TYPE_PATTERNS` order."""
+    return [
+        cast(AllowedPermitType, value)
+        for value, pattern in _PERMIT_TYPE_PATTERNS
+        if pattern.search(question)
+    ]
+
+
+def _ground_subject_permit(question: str, delta: TurnDelta) -> TurnDelta:
+    """Generic grounding check for `delta.subject_permit` against `_PERMIT_TYPE_PATTERNS`.
+
+    If the extractor emits a `subject_permit` that is NOT mentioned in `question`, while
+    `question` literally names another permit type, prefer the permit literally named in
+    `question` (excluding `delta.profile_patch.get("current_permit")` when another permit is
+    also named, so cross-permit questions keep their target permit).
+    """
+    extracted = delta.subject_permit
+    if extracted is None or _question_mentions_permit_type(question, extracted):
+        return delta
+    mentioned = _mentioned_permit_types(question)
+    if not mentioned:
+        return delta
+    current = delta.profile_patch.get("current_permit")
+    candidates = [p for p in mentioned if p != current] or mentioned
+    return delta.model_copy(update={"subject_permit": candidates[0]})
 
 
 def _enrich_query_with_permit_type(
@@ -1303,9 +1342,9 @@ def build_graph(deps: Deps) -> Any:
         compatibility (evals, `_missing_context`, the answerer's dossier prompt)."""
         prior = state.get("conv_state") or ConversationState()
         ui_edits = state.get("ui_edits") or {}
-        delta = state.get("turn_delta") or TurnDelta()
-        jev = state.get("jev")
         question = state["question"]
+        delta = _ground_subject_permit(question, state.get("turn_delta") or TurnDelta())
+        jev = state.get("jev")
         lang = state.get("lang", "fr")
         history = state.get("history") or ()
         prev_q = history[-1][0] if history else ""

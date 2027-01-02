@@ -32,7 +32,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from ingestion.manifest import JourneyStage
 from rag._http import post_chat
 from rag.answer import DEEPSEEK_BASE_URL, DEEPSEEK_MODEL
-from rag.turn_state import TurnDelta
+from rag.turn_state import AllowedPermitType, TurnDelta
 from tools.runtime import CachedExecutor, ToolError
 
 log = logging.getLogger(__name__)
@@ -131,12 +131,7 @@ class ExtractedIntent(BaseModel):
     employer_query: str | None = Field(
         default=None, max_length=120, description="Employer name, SIREN or SIRET as stated."
     )
-    permit_type: (
-        Literal[
-            "student", "employee", "pluriannual", "visitor", "private_family", "receipt", "other"
-        ]
-        | None
-    ) = Field(
+    permit_type: AllowedPermitType | None = Field(
         default=None,
         description="Residence permit type explicitly stated by the user, possibly in an "
         "earlier turn (unlike job_query, it persists across the conversation).",
@@ -197,6 +192,12 @@ class IntentExtractor(Protocol):
 def _escape_xml(text: str) -> str:
     """Escape XML delimiters in untrusted data so it cannot break out of prompt tags."""
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _prompt_digest(path: Path | None = None) -> str:
+    """SHA-256 hex digest of the active extractor prompt file."""
+    target = path or EXTRACT_PROMPT_PATH
+    return hashlib.sha256(target.read_bytes()).hexdigest()
 
 
 def render_extract_messages(
@@ -275,11 +276,13 @@ class DeepSeekIntentExtractor:
         history: Sequence[tuple[str, str]],
         known_profile: str,
         active_topic: str,
+        prompt_digest: str | None = None,
     ) -> str:
-        """SHA-256 of the exact turn inputs (question + history + state): one cache entry
-        per thread turn."""
+        """SHA-256 of the exact turn inputs (prompt digest + question + history + state):
+        one cache entry per thread turn, invalidated automatically when the prompt changes."""
+        digest = prompt_digest if prompt_digest is not None else _prompt_digest()
         raw = json.dumps(
-            [question, [[q, a] for q, a in history], known_profile, active_topic],
+            [digest, question, [[q, a] for q, a in history], known_profile, active_topic],
             ensure_ascii=False,
             sort_keys=True,
         )

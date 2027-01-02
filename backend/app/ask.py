@@ -57,6 +57,7 @@ from rag.answer import DeepSeekAnswerer, MistralAnswerer
 from rag.extract import default_extractor
 from rag.graph import Deps, build_graph
 from rag.tracing import text
+from rag.turn_state import AllowedPermitType
 
 __all__ = [
     "_UNSET",
@@ -102,10 +103,6 @@ AllowedModel = Literal[
 """Allowlisted answer models: `mistral-5-flash` (Mistral API, EU, default when
 `MISTRAL_API_KEY` is set), direct `deepseek` (DeepSeek API, CN), and other Mistral-hosted
 EU models (see `app.models`)."""
-AllowedPermitType = Literal[
-    "student", "employee", "pluriannual", "visitor", "private_family", "receipt", "other"
-]
-"""Mirrors `rag.extract.ExtractedIntent.permit_type` (explicit request fields always win)."""
 MissingContext = Literal["nationality", "permit_type", "stage", "city"]
 Question = Annotated[str, StringConstraints(strip_whitespace=True, min_length=5, max_length=1000)]
 

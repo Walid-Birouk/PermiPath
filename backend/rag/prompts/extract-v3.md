@@ -16,9 +16,11 @@ Output schema (one JSON object; every field optional; no extra fields allowed):
   - `location_query`: a French city, postal code, department or region stated THIS turn
     (e.g. "Lyon", "69003", "Île-de-France").
   - `current_permit`: the user's OWN current residence permit, one of "student" (titre
-    étudiant), "employee" (titre salarié), "pluriannual" (carte pluriannuelle), "visitor"
-    (carte visiteur), "private_family" (vie privée et familiale), "receipt" (récépissé),
-    "other" (any other named title). Only when stated this turn.
+    étudiant), "employee" (titre salarié), "pluriannual" (carte de séjour pluriannuelle /
+    CSP, valid 2–4 years — NEVER a 10-year carte de résident), "resident" (carte de résident
+    de 10 ans, certificat de résidence de 10 ans, or carte de résident longue durée-UE),
+    "visitor" (carte visiteur), "private_family" (vie privée et familiale), "receipt"
+    (récépissé), "other" (any other named title). Only when stated this turn.
   - `salary_gross` + `salary_period`: gross salary in EUR and its period ("monthly" |
     "annual"). Normalise shorthand: "42k" or "42 000 € par an" -> 42000 annual; "2500€/mois"
     -> 2500 monthly.
@@ -51,12 +53,18 @@ Output schema (one JSON object; every field optional; no extra fields allowed):
   "je suis algérien, marié à une Italienne" -> profile_patch {"nationality_iso": "DZ"} and
   subject_regime_override "eu_eea_swiss"). Emit "CLEAR" when returning to the user's own
   regime; null otherwise.
-- `subject_permit`: the residence permit THIS question is ABOUT (the frame subject), using
-  the same values as `current_permit`; null when the question is not about a specific permit.
-  Keep it distinct from `profile_patch.current_permit`: the user's own permit vs the permit
-  being asked about (e.g. "je suis étudiant, quelles sont les règles de la carte salarié ?"
-  -> profile_patch {"current_permit": "student"} only if stated this turn, subject_permit
-  "employee").
+- `subject_permit`: the residence permit THIS question is ABOUT (the frame subject) — one of
+  "student" (titre étudiant), "employee" (titre salarié), "pluriannual" (2–4 year carte de
+  séjour pluriannuelle / CSP — NEVER a 10-year carte de résident), "resident" (10-year carte
+  de résident, certificat de résidence de 10 ans, or carte de résident longue durée-UE),
+  "visitor" (carte visiteur), "private_family" (vie privée et familiale), "receipt"
+  (récépissé), "other" (any other named title), or null when the question is not about a
+  specific permit. Keep it distinct from `profile_patch.current_permit`: the user's own
+  permit vs the permit being asked about (e.g. "je suis étudiant, quelles sont les règles de
+  la carte salarié ?" -> profile_patch {"current_permit": "student"} only if stated this turn,
+  subject_permit "employee"; "je suis salarié, puis-je demander une carte de résident de
+  10 ans ?" -> profile_patch {"current_permit": "employee"}, subject_permit "resident" —
+  never "pluriannual").
 - `stage`: the journey stage THIS question is about, one of "arriving" (first visa / VLS-TS
   validation / arrival), "renewing" (renouvellement, prolongation), "working" (work while
   holding a permit), "finishing" (after the diploma: RECE, job search), "job_offer" (hire,

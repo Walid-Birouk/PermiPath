@@ -237,6 +237,24 @@ def test_deepseek_extractor_caches_per_turn_inputs() -> None:
     assert all("Lyon" not in k and "p2" not in k for k in extractor._executor._mem)
 
 
+def test_deepseek_turn_key_changes_when_prompt_digest_changes(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    prompt_a = tmp_path / "extract-a.md"
+    prompt_b = tmp_path / "extract-b.md"
+    prompt_a.write_text("prompt version A", encoding="utf-8")
+    prompt_b.write_text("prompt version B", encoding="utf-8")
+
+    monkeypatch.setattr("rag.extract.EXTRACT_PROMPT_PATH", prompt_a)
+    key_a = DeepSeekIntentExtractor._turn_key("question", [], "none", "none")
+    key_a_again = DeepSeekIntentExtractor._turn_key("question", [], "none", "none")
+    assert key_a == key_a_again
+
+    monkeypatch.setattr("rag.extract.EXTRACT_PROMPT_PATH", prompt_b)
+    key_b = DeepSeekIntentExtractor._turn_key("question", [], "none", "none")
+    assert key_a != key_b
+
+
 def test_default_extractor_uses_deepseek_and_requires_key(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

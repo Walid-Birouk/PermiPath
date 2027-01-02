@@ -3402,3 +3402,417 @@ def test_missing_context_never_reasks_permit_type_when_current_permit_set_on_con
     assert res["conv_state"].profile.current_permit == "student"
     assert res["permit_type"] == "student"
     assert "permit_type" not in res["response"]["missing_context"]
+
+
+def test_tunisian_3turn_resident_employer_change_and_paris_docs() -> None:
+    """Regression for the 3-turn Tunisian chat:
+    1. Turn 1 ("carte de résident de 10 ans") classifies as `resident`, never `pluriannual`.
+    2. Turn 2 ("Et si je change d'employeur avant le renouvellement ?") under partial-exclusivity
+       `tunisian_1988` with a full 10-chunk regime pack preserves general-law employer-change
+       chunks alongside the residual clause (Article 11) and treaty articles.
+    3. Turn 3 ("Quels documents faut-il pour déposer le dossier à Paris ?") enriches retrieval
+       with `carte de résident de 10 ans` (never `carte de séjour pluriannuelle`)."""
+    from rag.turn_state import TurnDelta
+
+    tn_art3 = RetrievedChunk(
+        id="treaty:accord-franco-tunisien-1988:article-3:0",
+        source_type="treaty",
+        source_id="accord-franco-tunisien-1988:article-3",
+        title="Accord franco-tunisien 1988 — Article 3",
+        url="https://example.test/tn-art3",
+        text="Titre de séjour salarié tunisien et titre de 10 ans après 3 ans fictif.",
+        nationality_scope="tunisian",
+        authority="official",
+        score=0.92,
+        lexical_rank=1,
+        vector_rank=1,
+        fetched_at=datetime(2026, 11, 20, tzinfo=UTC),
+    )
+    tn_art11 = RetrievedChunk(
+        id="treaty:accord-franco-tunisien-1988:article-11:0",
+        source_type="treaty",
+        source_id="accord-franco-tunisien-1988:article-11",
+        title="Accord franco-tunisien 1988 — Article 11",
+        url="https://example.test/tn-art11",
+        text=(
+            "Les dispositions de l'Accord ne font pas obstacle à la législation française fictive."
+        ),
+        nationality_scope="tunisian",
+        authority="official",
+        score=0.90,
+        lexical_rank=2,
+        vector_rank=2,
+        fetched_at=datetime(2026, 11, 20, tzinfo=UTC),
+    )
+    extra_tn_treaties = [
+        RetrievedChunk(
+            id=f"treaty:accord-franco-tunisien-1988:article-{n}:0",
+            source_type="treaty",
+            source_id=f"accord-franco-tunisien-1988:article-{n}",
+            title=f"Accord franco-tunisien 1988 — Article {n}",
+            url=f"https://example.test/tn-art{n}",
+            text=f"Disposition fictive article {n}.",
+            nationality_scope="tunisian",
+            authority="official",
+            score=0.85,
+            lexical_rank=3,
+            vector_rank=3,
+            fetched_at=datetime(2026, 11, 20, tzinfo=UTC),
+        )
+        for n in (1, 5, 7)
+    ]
+    f15898_employer = RetrievedChunk(
+        id="fact_sheet:F15898:6",
+        source_type="fact_sheet",
+        source_id="F15898",
+        title="Travail d'un étranger en France : carte de séjour - salarié/travailleur temporaire",
+        url="https://example.test/F15898",
+        text=(
+            "En cas de changement d'employeur, une nouvelle autorisation de travail "
+            "est requise fictivement."
+        ),
+        nationality_scope="all",
+        authority="official",
+        score=0.95,
+        lexical_rank=1,
+        vector_rank=1,
+        fetched_at=datetime(2026, 11, 20, tzinfo=UTC),
+    )
+    f2208_docs = RetrievedChunk(
+        id="fact_sheet:F2208:4",
+        source_type="fact_sheet",
+        source_id="F2208",
+        title="Carte de résident de 10 ans d'un étranger en France",
+        url="https://example.test/F2208",
+        text=(
+            "Pièces justificatives pour déposer une demande de carte de résident de 10 ans fictive."
+        ),
+        nationality_scope="all",
+        authority="official",
+        score=0.96,
+        lexical_rank=1,
+        vector_rank=1,
+        fetched_at=datetime(2026, 11, 20, tzinfo=UTC),
+    )
+    full_work_pack = [
+        tn_art3,
+        *[
+            RetrievedChunk(
+                id=f"treaty:accord-franco-tunisien-1988:protocole-2008-item-{i}:0",
+                source_type="treaty",
+                source_id=f"accord-franco-tunisien-1988:protocole-2008-item-{i}",
+                title=f"Protocole 2008 — item {i}",
+                url=f"https://example.test/p{i}",
+                text=f"Clause protocole fictive {i}.",
+                nationality_scope="tunisian",
+                authority="official",
+                score=0.0,
+                lexical_rank=None,
+                vector_rank=None,
+                fetched_at=datetime(2026, 11, 20, tzinfo=UTC),
+            )
+            for i in range(4)
+        ],
+        *[
+            RetrievedChunk(
+                id=f"law:L522{i}:0",
+                source_type="law",
+                source_id=f"L522{i}",
+                title=f"Code du travail R. 5221-{i}",
+                url=f"https://example.test/l{i}",
+                text=f"Article travail fictif {i}.",
+                nationality_scope="all",
+                authority="official",
+                score=0.0,
+                lexical_rank=None,
+                vector_rank=None,
+                fetched_at=datetime(2026, 11, 20, tzinfo=UTC),
+            )
+            for i in range(5)
+        ],
+    ]
+    assert len(full_work_pack) == 10
+
+    class _RecordingRetriever:
+        def __init__(self, chunks: list[RetrievedChunk]) -> None:
+            self._chunks = chunks
+            self.queries: list[str] = []
+
+        def retrieve(
+            self,
+            question: str,
+            filters: Filters,
+            depth: int = 10,
+            query_vector: Sequence[float] | None = None,
+            lexical_query: str | None = None,
+        ) -> RetrievalResult:
+            self.queries.append(question)
+            found = [
+                c
+                for c in self._chunks
+                if c.nationality_scope in filters.nationality_scopes
+                and (filters.source_types is None or c.source_type in filters.source_types)
+            ]
+            return RetrievalResult(found[:depth], 5, len(found), len(found), [0.1])
+
+    class _SeqExtractor:
+        def __init__(self, deltas: list[TurnDelta]) -> None:
+            self._deltas = list(deltas)
+
+        def extract(
+            self,
+            question: str,
+            history: Sequence[tuple[str, str]] = (),
+            known_profile: str = "",
+            active_topic: str = "",
+        ) -> TurnDelta:
+            return self._deltas.pop(0) if self._deltas else TurnDelta()
+
+    class _SeqJev:
+        def __init__(self, routings: list[JevRouting]) -> None:
+            self._routings = list(routings)
+
+        def classify(
+            self,
+            question: str,
+            previous_question: str | None = None,
+            *,
+            known_profile: str = "",
+            active_topic: str = "",
+        ) -> JevRouting:
+            return self._routings.pop(0)
+
+    class _FakePackSource:
+        def pack_chunks(self, regime_id: str, context: str, on: date) -> list[RetrievedChunk]:
+            return list(full_work_pack)
+
+    class _RecordingAnswerer:
+        def __init__(self) -> None:
+            self.seen_questions: list[str] = []
+            self.seen_chunk_ids: list[list[str]] = []
+
+        def answer(
+            self,
+            question: str,
+            lang: Any,
+            chunks: Sequence[RetrievedChunk],
+            decision: Any,
+            rules: Sequence[Any] = (),
+            history: Sequence[tuple[str, str]] = (),
+            tool_facts: Sequence[Any] = (),
+            dossier: Any = None,
+            pack_chunk_ids: Any = (),
+        ) -> DraftAnswer:
+            self.seen_questions.append(question)
+            self.seen_chunk_ids.append([c.id for c in chunks])
+            return DraftAnswer(
+                False,
+                [AnswerSentence("Réponse fictive étayée.", (chunks[0].id,))],
+            )
+
+    retriever = _RecordingRetriever(
+        [tn_art3, tn_art11, *extra_tn_treaties, f15898_employer, f2208_docs]
+    )
+    answerer = _RecordingAnswerer()
+    extractor = _SeqExtractor(
+        [
+            TurnDelta(
+                profile_patch={"nationality_iso": "TN", "current_permit": "employee"},
+                domain="immigration",
+                subject_permit="resident",
+                stage="settling",
+                intent_topic="rights",
+            ),
+            TurnDelta(
+                domain="immigration",
+                stage="working",
+                intent_topic="rights",
+                search_query_fr="changement employeur titre de séjour salarié",
+            ),
+            TurnDelta(
+                profile_patch={"commune_code": "75056"},
+                domain="immigration",
+                intent_topic="procedure",
+                search_query_fr="documents dossier carte de résident 10 ans Paris",
+            ),
+        ]
+    )
+    jev = _SeqJev(
+        [
+            _jev(
+                regime="tunisian_1988",
+                stage="settling",
+                topic="rights",
+                turn_relation="pivot",
+                turn_conf=0.95,
+                updates_profile=0.95,
+                topic_conf=0.95,
+                stage_conf=0.95,
+                regime_conf=0.95,
+            ),
+            _jev(
+                regime="tunisian_1988",
+                stage="working",
+                topic="rights",
+                turn_relation="continue",
+                turn_conf=0.70,  # below skip threshold so extractor runs
+                updates_profile=0.10,
+                topic_conf=0.95,
+                stage_conf=0.95,
+                regime_conf=0.95,
+            ),
+            _jev(
+                regime="tunisian_1988",
+                stage="settling",
+                topic="procedure",
+                turn_relation="continue",
+                turn_conf=0.95,
+                updates_profile=0.95,
+                needs_slot_extraction=0.95,
+                topic_conf=0.95,
+                stage_conf=0.95,
+                regime_conf=0.95,
+            ),
+        ]
+    )
+    graph = build_graph(
+        Deps(
+            retriever=retriever,
+            answerer=answerer,
+            extractor=extractor,
+            jev=jev,
+            pack_source=_FakePackSource(),
+        )
+    )
+
+    q1 = (
+        "Je suis Tunisien, salarié en France depuis 3 ans. "
+        "Puis-je demander une carte de résident de 10 ans ?"
+    )
+    # Also verify the deterministic permit-type fallback (no extractor) classifies as `resident`.
+    from rag.graph import _detect_permit_type
+
+    assert _detect_permit_type(q1) == "resident"
+    r1 = graph.invoke({"question": q1, "lang": "fr", "on": ON})
+    assert r1["conv_state"].profile.nationality_iso == "TN"
+    assert r1["conv_state"].profile.current_permit == "employee"
+    assert r1["conv_state"].frame.subject_permit == "resident"
+    assert r1["permit_type"] == "resident"
+    assert r1["derived"].effective_regime_id == "tunisian_1988"
+
+    q2 = "Et si je change d'employeur avant le renouvellement ?"
+    r2 = graph.invoke(
+        {
+            "question": q2,
+            "lang": "fr",
+            "on": ON,
+            "state": r1["conv_state"].model_dump(mode="json"),
+            "history": [(q1, "Réponse fictive étayée.")],
+        }
+    )
+    turn2_chunks = set(answerer.seen_chunk_ids[1])
+    assert tn_art3.id in turn2_chunks
+    assert tn_art11.id in turn2_chunks
+    assert f15898_employer.id in turn2_chunks
+
+    q3 = "Quels documents faut-il pour déposer le dossier à Paris ?"
+    retriever_count_before_t3 = len(retriever.queries)
+    r3 = graph.invoke(
+        {
+            "question": q3,
+            "lang": "fr",
+            "on": ON,
+            "state": r2["conv_state"].model_dump(mode="json"),
+            "history": [
+                (q1, "Réponse fictive étayée."),
+                (q2, "Réponse fictive étayée."),
+            ],
+        }
+    )
+    assert r3["conv_state"].profile.commune_code == "75056"
+    assert r3["permit_type"] == "resident"
+    t3_queries = retriever.queries[retriever_count_before_t3:]
+    assert all("pluriannuelle" not in q.lower() for q in t3_queries)
+    assert any("carte de résident de 10 ans" in q.lower() for q in t3_queries)
+    assert "carte de séjour pluriannuelle" not in answerer.seen_questions[2].lower()
+    assert "carte de résident de 10 ans" in answerer.seen_questions[2].lower()
+
+
+def test_ground_subject_permit_keeps_grounded_cross_permit_and_fixes_ungrounded_mislabel() -> None:
+    """Generic permit grounding in `clarify()` across `_PERMIT_TYPE_PATTERNS`:
+    - Grounded cross-permit ("étudiant -> salarié"): extractor's `employee` IS mentioned in the
+      question and is kept untouched (never overwritten by the earlier `student` match).
+    - Ungrounded LLM mislabel ("salarié -> carte de résident" where extractor emits
+      `pluriannual`): `pluriannual` is absent from the question, so the literally named target
+      permit (`resident`, excluding `current_permit="employee"`) wins."""
+    from rag.turn_state import TurnDelta
+
+    class _FixedDeltaExtractor:
+        def __init__(self, delta: TurnDelta) -> None:
+            self._delta = delta
+
+        def extract(
+            self,
+            question: str,
+            history: Sequence[tuple[str, str]] = (),
+            known_profile: str = "",
+            active_topic: str = "",
+        ) -> TurnDelta:
+            return self._delta
+
+    # 1. Grounded cross-permit: "étudiant -> salarié" stays "employee".
+    g_cross = build_graph(
+        Deps(
+            retriever=FakeRetriever([SHEET]),
+            answerer=FakeAnswerer(SUPPORTED),
+            extractor=_FixedDeltaExtractor(
+                TurnDelta(
+                    profile_patch={"current_permit": "student"},
+                    domain="immigration",
+                    subject_permit="employee",
+                    stage="job_offer",
+                    intent_topic="rights",
+                )
+            ),
+        )
+    )
+    r_cross = g_cross.invoke(
+        {
+            "question": "Je suis étudiant, quelles sont les règles de la carte salarié ?",
+            "lang": "fr",
+            "on": ON,
+        }
+    )
+    assert r_cross["conv_state"].profile.current_permit == "student"
+    assert r_cross["conv_state"].frame.subject_permit == "employee"
+    assert r_cross["permit_type"] == "employee"
+
+    # 2. Ungrounded LLM mislabel: extractor emits "pluriannual" for "carte de résident de 10 ans".
+    g_mislabel = build_graph(
+        Deps(
+            retriever=FakeRetriever([SHEET]),
+            answerer=FakeAnswerer(SUPPORTED),
+            extractor=_FixedDeltaExtractor(
+                TurnDelta(
+                    profile_patch={"nationality_iso": "TN", "current_permit": "employee"},
+                    domain="immigration",
+                    subject_permit="pluriannual",
+                    stage="settling",
+                    intent_topic="rights",
+                )
+            ),
+        )
+    )
+    r_mislabel = g_mislabel.invoke(
+        {
+            "question": (
+                "Je suis Tunisien, salarié en France depuis 3 ans. "
+                "Puis-je demander une carte de résident de 10 ans ?"
+            ),
+            "lang": "fr",
+            "on": ON,
+        }
+    )
+    assert r_mislabel["conv_state"].profile.current_permit == "employee"
+    assert r_mislabel["conv_state"].frame.subject_permit == "resident"
+    assert r_mislabel["permit_type"] == "resident"

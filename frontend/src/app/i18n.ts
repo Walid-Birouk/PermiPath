@@ -12,6 +12,7 @@ export type PermitType =
   | "student"
   | "employee"
   | "pluriannual"
+  | "resident"
   | "visitor"
   | "private_family"
   | "receipt"
@@ -46,6 +47,7 @@ export const INLINE_PERMIT_TYPES: PermitType[] = [
   "student",
   "employee",
   "pluriannual",
+  "resident",
   "visitor",
   "private_family",
   "receipt",
@@ -501,6 +503,7 @@ export const COPY: Record<Lang, Copy> = {
         student: "Étudiant",
         employee: "Salarié",
         pluriannual: "Pluriannuel",
+        resident: "Carte de résident (10 ans)",
         visitor: "Visiteur",
         private_family: "Vie privée et familiale",
         receipt: "Récépissé",
@@ -835,6 +838,7 @@ export const COPY: Record<Lang, Copy> = {
       student: "Étudiant",
       employee: "Salarié",
       pluriannual: "Pluriannuel",
+      resident: "Carte de résident (10 ans)",
       visitor: "Visiteur",
       private_family: "Vie privée et familiale",
       receipt: "Récépissé",
@@ -956,6 +960,7 @@ export const COPY: Record<Lang, Copy> = {
         student: "Student",
         employee: "Employee",
         pluriannual: "Multi-year",
+        resident: "Resident card (10-year)",
         visitor: "Visitor",
         private_family: "Private and family life",
         receipt: "Receipt",
@@ -1290,6 +1295,7 @@ export const COPY: Record<Lang, Copy> = {
       student: "Student",
       employee: "Employee",
       pluriannual: "Multi-year",
+      resident: "Resident card (10-year)",
       visitor: "Visitor",
       private_family: "Private and family life",
       receipt: "Receipt",

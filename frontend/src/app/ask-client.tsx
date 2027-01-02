@@ -1559,6 +1559,7 @@ export function AskClient({ statusSlot }: AskClientProps) {
                         "student",
                         "employee",
                         "pluriannual",
+                        "resident",
                         "visitor",
                         "private_family",
                         "receipt",

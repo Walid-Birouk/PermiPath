@@ -74,7 +74,7 @@ fact_sheets:
       journey_stages: [finishing, job_offer]
     - id: F15898
       title: "Travail d'un étranger en France : carte de séjour - salarié/travailleur temporaire"
-      journey_stages: [job_offer]
+      journey_stages: [job_offer, working, renewing]
     - id: F16922
       title: "Carte talent : carte de séjour pluriannuelle d'un étranger en France"
       journey_stages: [job_offer]
